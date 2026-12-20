@@ -222,6 +222,15 @@ func (s *Server) Router() *http.Server {
 		downloads.DELETE("/:id", s.deleteDownload)
 	}
 
+	// 跨设备配置同步（瘦同步中枢：仅认证 + 配置/进度同步，不代理媒体）
+	configs := api.Group("/config")
+	{
+		configs.GET("", s.listConfigs)
+		configs.GET("/:key", s.getConfig)
+		configs.PUT("/:key", s.putConfig)
+		configs.DELETE("/:key", s.deleteConfig)
+	}
+
 	playback := api.Group("/playback")
 	{
 		playback.GET("/:id/state", s.getState)

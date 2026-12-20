@@ -130,6 +130,21 @@ type RevokedAccess struct {
 
 func (RevokedAccess) TableName() string { return "revoked_access" }
 
+// UserConfig 用户级跨设备配置（瘦同步中枢核心表）：
+// 文件源/影视服务器配置、首页类目、播放器偏好、客户端刮削出的媒体库索引。
+// 服务端不扫描、不刮削、不代理媒体流；实际连接由客户端直连 NAS/网盘/影视服务器。
+type UserConfig struct {
+	UserID      uuid.UUID `gorm:"type:uuid;primaryKey" json:"-"`
+	Key         string    `gorm:"type:text;primaryKey" json:"key"`
+	Payload     JSONMap   `gorm:"type:jsonb" json:"payload"`
+	Version     int64     `gorm:"default:0" json:"version"`
+	SyncEnabled bool      `gorm:"not null" json:"sync_enabled"`
+	DeviceID    string    `gorm:"type:text" json:"device_id"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (UserConfig) TableName() string { return "user_configs" }
+
 // BeforeCreate 自动填充 UUID
 func (m *MediaSource) BeforeCreate(tx *gorm.DB) error {
 	if m.ID == uuid.Nil {

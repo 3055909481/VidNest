@@ -54,5 +54,6 @@ func Migrate(db *gorm.DB) error {
 		&Device{},
 		&RefreshToken{},
 		&RevokedAccess{},
+		&UserConfig{},
 	)
 }

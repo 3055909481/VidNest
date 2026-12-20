@@ -193,6 +193,12 @@ export const api = {
   tasks: () => get<ListResponse<TaskStatus>>('/tasks'),
   runTask: (name: string) => post<{ accepted: boolean; task: string }>(`/tasks/${encodeURIComponent(name)}/run`),
   search: (q: string) => get<ListResponse<MediaItem>>(`/search?q=${encodeURIComponent(q)}`),
+  // ---- 跨设备配置同步（瘦同步中枢）----
+  configs: () => get<ListResponse<UserConfig>>('/config'),
+  getConfig: (key: string) => get<UserConfig>(`/config/${encodeURIComponent(key)}`),
+  putConfig: (key: string, body: { payload: Record<string, unknown>; version?: number; sync_enabled?: boolean; device_id?: string }) =>
+    put<UserConfig>(`/config/${encodeURIComponent(key)}`, body),
+  deleteConfig: (key: string) => del<{ deleted: boolean }>(`/config/${encodeURIComponent(key)}`),
   probe: (id: string) => get<ProbeResult>(`/stream/${id}/probe`),
   state: (id: string) => get<PlaybackState>(`/playback/${id}/state`),
   saveState: (id: string, body: Partial<PlaybackState> & { device_id?: string }) =>
@@ -350,4 +356,13 @@ export interface ProbeResult {
   directplay: boolean
   hdr: boolean
   chapters?: Chapter[]
+}
+
+export interface UserConfig {
+  key: string
+  payload: Record<string, unknown>
+  version: number
+  sync_enabled: boolean
+  device_id: string
+  updated_at: string
 }

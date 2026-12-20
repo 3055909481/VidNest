@@ -1,0 +1,221 @@
+// 客户端配置层：本地优先 + 登录后的跨设备配置同步（服务端只做认证与配置同步）
+import { api, deviceId, hasToken } from './api'
+
+export type SourceKind = 'local' | 'webdav' | 'alist' | 'smb' | 'emby' | 'jellyfin' | 'cloud'
+
+export interface FileSource {
+  id: string
+  name: string
+  kind: SourceKind
+  enabled: boolean
+  sync_enabled: boolean
+  folders: string[]
+  config: Record<string, string | number | boolean>
+  createdAt: number
+}
+
+export interface MediaServer {
+  id: string
+  name: string
+  kind: 'emby' | 'jellyfin' | 'plex' | 'fnos' | 'ugnas' | 'zspace' | 'other'
+  host: string
+  port: number
+  scheme: 'http' | 'https'
+  username?: string
+  password?: string
+  path?: string
+  sync_enabled: boolean
+  privacy?: boolean
+  lines?: string[]
+  currentLine?: string
+  addedAt: number
+}
+
+export interface LibraryItem {
+  id: string
+  sourceId: string
+  path: string
+  name: string
+  size: number
+  kind: 'movie' | 'episode' | 'other'
+  title: string
+  year?: number
+  season?: number
+  episode?: number
+  showId?: string
+  tmdbId?: number
+  poster?: string
+  backdrop?: string
+  overview?: string
+  rating?: number
+  genres?: string[]
+  cast?: string[]
+  addedAt: number
+}
+
+export interface SectionPref {
+  id: string
+  label: string
+  visible: boolean
+  order: number
+}
+
+export interface Preferences {
+  tmdbApiKey: string
+  sections: SectionPref[]
+  theme: 'auto' | 'light' | 'dark'
+  autoSkipIntro: boolean
+  rate: number
+  backgroundStyle: 'landscape' | 'portrait'
+}
+
+export const DEFAULT_SECTIONS: SectionPref[] = [
+  { id: 'recent', label: '最近添加', visible: true, order: 0 },
+  { id: 'movies', label: '电影', visible: true, order: 1 },
+  { id: 'shows', label: '电视剧', visible: true, order: 2 },
+  { id: 'unwatched', label: '未观看', visible: true, order: 3 },
+  { id: 'animation', label: '动画', visible: false, order: 4 },
+  { id: 'documentary', label: '纪录片', visible: false, order: 5 },
+  { id: 'variety', label: '综艺', visible: false, order: 6 },
+]
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  tmdbApiKey: '',
+  sections: DEFAULT_SECTIONS,
+  theme: 'dark',
+  autoSkipIntro: true,
+  rate: 1,
+  backgroundStyle: 'landscape',
+}
+
+export interface ClientConfig {
+  file_sources: FileSource[]
+  media_servers: MediaServer[]
+  library_index: LibraryItem[]
+  preferences: Preferences
+  playback: Record<string, { positionMs: number; durationMs: number; played: boolean; favorite: boolean }>
+  versions: Record<string, number>
+}
+
+const STORAGE_KEY = 'vidnest-client-config'
+
+export function emptyConfig(): ClientConfig {
+  return {
+    file_sources: [], media_servers: [], library_index: [],
+    preferences: { ...DEFAULT_PREFERENCES, sections: DEFAULT_SECTIONS.map((s) => ({ ...s })) },
+    playback: {}, versions: {},
+  }
+}
+
+export function loadConfig(): ClientConfig {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return emptyConfig()
+    const parsed = JSON.parse(raw) as Partial<ClientConfig>
+    const base = emptyConfig()
+    return {
+      file_sources: parsed.file_sources ?? base.file_sources,
+      media_servers: parsed.media_servers ?? base.media_servers,
+      library_index: parsed.library_index ?? base.library_index,
+      preferences: { ...base.preferences, ...parsed.preferences },
+      playback: parsed.playback ?? base.playback,
+      versions: parsed.versions ?? base.versions,
+    }
+  } catch {
+    return emptyConfig()
+  }
+}
+
+export function saveConfig(cfg: ClientConfig) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg))
+}
+
+// 同步开关：不同步的源/服务器只留在本机，不进入云端配置
+export function syncPayload(cfg: ClientConfig, key: string): Record<string, unknown> {
+  switch (key) {
+    case 'file_sources':
+      return { items: cfg.file_sources.filter((s) => s.sync_enabled) }
+    case 'media_servers':
+      // 自托管服务端按用户隔离；同步开关开启时凭据一并同步，其他设备才能直连同一服务器
+      return { items: cfg.media_servers.filter((s) => s.sync_enabled) }
+    case 'library_index':
+      return { items: cfg.library_index }
+    case 'preferences':
+      return { ...cfg.preferences }
+    case 'playback':
+      return { items: cfg.playback }
+    default:
+      return {}
+  }
+}
+
+// 云端配置覆盖本地（同账号其他设备），保留本地私有项
+export async function pullConfig(): Promise<ClientConfig> {
+  const cfg = loadConfig()
+  if (!hasToken()) return cfg
+  try {
+    const res = await api.configs()
+    for (const row of res.items) {
+      const items = row.payload?.items as unknown[] | undefined
+      switch (row.key) {
+        case 'file_sources': {
+          const remote = (items ?? []) as FileSource[]
+          cfg.file_sources = [...cfg.file_sources.filter((s) => !s.sync_enabled), ...remote]
+          break
+        }
+        case 'media_servers': {
+          const remote = (items ?? []) as MediaServer[]
+          cfg.media_servers = [...cfg.media_servers.filter((s) => !s.sync_enabled), ...remote]
+          break
+        }
+        case 'library_index':
+          cfg.library_index = (items ?? []) as LibraryItem[]
+          break
+        case 'preferences':
+          cfg.preferences = { ...cfg.preferences, ...(row.payload as Partial<Preferences>) }
+          break
+        case 'playback':
+          cfg.playback = (row.payload?.items ?? cfg.playback) as ClientConfig['playback']
+          break
+      }
+      cfg.versions[row.key] = row.version
+    }
+    saveConfig(cfg)
+  } catch { /* 离线时保留本地配置 */ }
+  return cfg
+}
+
+// 本地变更后推送到云端（乐观锁；冲突时拉取最新并重试一次）
+export async function pushConfig(key: string): Promise<void> {
+  if (!hasToken()) return
+  const cfg = loadConfig()
+  const version = cfg.versions[key] ?? 0
+  try {
+    const row = await api.putConfig(key, {
+      payload: syncPayload(cfg, key), version, sync_enabled: true, device_id: deviceId(),
+    })
+    cfg.versions[key] = row.version
+    saveConfig(cfg)
+  } catch (e) {
+    if (String(e).includes('409')) {
+      await pullConfig()
+      const fresh = loadConfig()
+      try {
+        const row = await api.putConfig(key, {
+          payload: syncPayload(fresh, key), version: fresh.versions[key] ?? 0,
+          sync_enabled: true, device_id: deviceId(),
+        })
+        fresh.versions[key] = row.version
+        saveConfig(fresh)
+      } catch { /* 放弃，下次变更再同步 */ }
+    }
+  }
+}
+
+export function sourceLabel(s: FileSource): string {
+  const labels: Record<SourceKind, string> = {
+    local: '本地目录', webdav: 'WebDAV / AList', alist: 'AList 网盘', smb: 'SMB / NAS',
+    emby: 'Emby', jellyfin: 'Jellyfin', cloud: '网盘直连',
+  }
+  return labels[s.kind] ?? s.kind
+}
