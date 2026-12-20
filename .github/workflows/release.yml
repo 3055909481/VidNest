@@ -196,7 +196,13 @@ jobs:
             level: info
           YAML
             cat > portable/使用说明.txt <<'TXT'
-          VidNest Windows 便携版
+          VidNest Windows 便携版（内含服务端 + 内置 Web 客户端）
+
+          说明：VidNest.exe / VidNest-Console.exe 是服务端（vidnestd），
+          只负责账号认证与跨设备配置同步，不存放也不转存媒体文件；
+          视频由客户端直连 NAS、网盘、Emby/Jellyfin 等服务器读取。
+          浏览器打开的就是随包内置的 Web 客户端；手机/TV 客户端可填
+          http://<本机IP>:8080 连到这个服务端。
 
           1. 双击 VidNest.exe（无控制台黑框，自动打开浏览器 http://127.0.0.1:8080）
           2. 首次打开注册账号，第一个用户自动成为 admin
@@ -234,3 +240,15 @@ jobs:
           draft: false
           prerelease: false
           files: artifacts/**
+      # 给每个产物打中文用途标签（尤其是标明哪个是 server），并写分组说明正文
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          clean: false
+      - name: Label release assets (mark which one is the server)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/label_release_assets.py --tag "$TAG"
+          python3 -m unittest discover -s .github/scripts

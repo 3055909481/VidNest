@@ -138,7 +138,26 @@ flutter analyze && flutter test && flutter build web
 - 构建 Web 静态包 `vidnest-web-<tag>.tar.gz` 与部署包 `vidnest-deploy-<tag>.tar.gz`（compose/nginx/env 示例/配置/Dockerfile）
 - 构建 **Android 手机 APK**（split-per-abi）与 **Android TV APK**，直接附加到 Release
 - 组装 **Windows 便携包** `vidnest-windows-amd64.zip`（`VidNest.exe` GUI 版 + Console 版 + `web/` + 便携 `configs/config.yaml` + 使用说明）
-- 汇总 `SHA256SUMS` 并创建 GitHub Release
+- 汇总 `SHA256SUMS` 并创建 GitHub Release；发布后自动给每个产物打中文用途标签（`label`），并在 Release 正文写入分组说明
+
+### Release 产物对照表：哪个是 server
+
+**服务端 = 所有 `vidnestd*` 文件**（`vidnestd` = VidNest Daemon），以及便携包里的 `VidNest.exe` / `VidNest-Console.exe`。它只负责账号认证与跨设备配置同步，不存放、不转存媒体文件；视频由客户端直连 NAS/网盘/Emby/Jellyfin 读取。Release 页面上每个产物名旁都带 `【服务端】`/`【Web 客户端】` 等标签。
+
+| 产物 | 角色 | 说明 |
+| --- | --- | --- |
+| `vidnest-windows-amd64.zip` | **服务端 + 内置 Web（推荐）** | 解压双击 `VidNest.exe`，自动打开 `http://127.0.0.1:8080` |
+| `vidnestd-gui.exe` | **服务端** | Windows 无黑框 GUI 版，双击启动并自动开浏览器 |
+| `vidnestd_windows_amd64.exe` | **服务端** | Windows 控制台版（有黑框，便于看日志） |
+| `vidnestd_linux_amd64` / `vidnestd_linux_arm64` | **服务端** | Linux x86_64 / ARM64，服务器、NAS、软路由 |
+| `vidnestd_darwin_amd64` / `vidnestd_darwin_arm64` | **服务端** | macOS Intel / Apple Silicon |
+| `vidnest-web-<tag>.tar.gz` | Web 客户端 | 静态 SPA，可交给 nginx 或由服务端 `web_dir` 托管 |
+| `vidnest-mobile-app-*-release.apk` | 手机客户端 | Android 分 ABI 包（arm64 / 32 位 / x86_64） |
+| `vidnest-tv-release.apk` | TV 客户端 | Android TV，遥控器方向键导航 |
+| `vidnest-deploy-<tag>.tar.gz` | 部署包 | compose / nginx / env 示例 / config / Dockerfile |
+| `SHA256SUMS` | 校验 | `sha256sum -c SHA256SUMS` |
+
+服务端零配置启动：`chmod +x vidnestd_linux_amd64 && ./vidnestd_linux_amd64`，浏览器打开 `http://127.0.0.1:8080`，首次注册的第一个用户为 admin；手机/TV 客户端在设置里填服务端地址（如 `http://192.168.1.10:8080`）。
 
 ### Windows 便携版（解决双击黑框闪退）
 
