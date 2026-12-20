@@ -194,6 +194,21 @@ Web 客户端直连第三方存储会被 CORS 与「`<video>` 不能携带 Autho
 git tag -a v1.4.0 -m "VidNest v1.4.0" && git push origin v1.4.0
 ```
 
+### 参考项目与借鉴（Apple 风界面 + 键位）
+
+对比 [NipaPlay-Reload](https://github.com/AimesSoft/NipaPlay-Reload) 与 [LinPlayer](https://github.com/zzzwannasleep/LinPlayer) 后，落地了以下能力：
+
+| 能力 | 来源 | 实现 |
+| --- | --- | --- |
+| Apple 风格设计系统 | NipaPlay 毛玻璃 / LinPlayer 克制扁平 | `apple.css`：SF 字体栈、毛玻璃顶栏/侧栏/菜单、系统蓝强调、分段控件、大标题、卡片悬浮抬升与按压缩放、`focus-visible` 焦点框、`prefers-reduced-motion`、完整浅色主题 |
+| 播放页键盘 + 遥控器操控 | LinPlayer 全键盘 / NipaPlay 自定义快捷键 | `shortcuts.ts`：空格/K 播放暂停、←→/J/L 10s、Shift+←→ 60s、↑↓ 音量、M 静音、F 全屏、P 画中画、S 截图、`[ ]` 倍速、`, .` 字幕延时、N/B 切换版本、Esc 逐层返回；兼容 `MediaPlayPause` 等 Android/TV 媒体键；`?`/H 打开快捷键提示层 |
+| 发现页与聚合视图 | LinPlayer 发现页/跨服聚合、NipaPlay 番剧管理 | `discover.ts` + 发现 Tab：今日推荐（当天稳定）、高分、收藏、观看历史、继续观看、类型分组、媒体库统计；全部基于本地数据，不依赖外部榜单 |
+| 打开视频链接 | NipaPlay 在线 URL 播放 | 文件源菜单「打开视频链接」→ Apple 风弹窗 → 直接进自绘播放器 |
+| 平台按键习惯 | Android/TV 惯例 | 手机端底部 5 Tab、≥44px 触摸目标、无 hover 依赖；桌面端 hover/键盘/右键；`Ctrl/⌘+K` 或 `/` 全局搜索，Esc 逐层关闭 |
+
+**暂不实现（需要原生内核或第三方服务，浏览器端硬做就是假功能）**：libmpv/FVP 播放内核、补帧与 Anime4K 超分、ASS 图形字幕特效、弹弹play 聚合弹幕、Bangumi 同步/新番日历、JS 插件沙盒、多线程下载与分段预取。后续阶段 B/C 将优先做能在当前架构真实落地的部分（本地 XML/JSON 弹幕渲染、下载管理 UI、应用内更新检查、外挂字幕增强等）。
+
+
 ## 已知限制
 
 - Android 手机/TV APK 由 `release.yml` 在打 tag 时构建并附加到 Release（默认 debug 签名，可安装；正式上架签名仍需配置 keystore）；当前不发布 iOS / macOS / Linux 客户端与服务端裸二进制

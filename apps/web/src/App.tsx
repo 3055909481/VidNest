@@ -16,8 +16,10 @@ import { SERVER_SPECS, parseServerAddress, serverDisplayName, serverSpecOf } fro
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
+import DiscoverPage from './DiscoverPage'
+import { matchShortcut, shortcutGroups, type ShortcutAction } from './shortcuts'
 
-type Tab = 'home' | 'sources' | 'servers' | 'settings'
+type Tab = 'home' | 'discover' | 'sources' | 'servers' | 'settings'
 type AuthUser = { id: string; username: string; role: string }
 type PlayerState = { url: string; title: string; itemId: string }
 type ImportPhase = 'idle' | 'loading' | 'ok' | 'error'
@@ -62,7 +64,10 @@ export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loginOpen, setLoginOpen] = useState(false)
   const [cfg, setCfg] = useState<ClientConfig>(() => loadConfig())
-  const [tab, setTab] = useState<Tab>('home')
+  const [tab, setTab] = useState<Tab>(() => {
+    const h = location.hash.replace(/^#/, '')
+    return h === 'discover' || h === 'sources' || h === 'servers' || h === 'settings' ? h as Tab : 'home'
+  })
   const [heroIndex, setHeroIndex] = useState(0)
   const [detail, setDetail] = useState<LibraryItem | null>(null)
   const [player, setPlayer] = useState<PlayerState | null>(null)
@@ -79,6 +84,8 @@ export default function App() {
   const [addSignal, setAddSignal] = useState(0)
   const [addKind, setAddKind] = useState<MediaServer['kind']>('emby')
   const toastTimer = useRef<number | null>(null)
+  const [linkOpen, setLinkOpen] = useState(false)
+  const [linkInput, setLinkInput] = useState('')
   const autoImported = useRef<Set<string>>(new Set())
   const importing = useRef(false)
   const cfgRef = useRef(cfg)
@@ -360,7 +367,10 @@ export default function App() {
     }
   }
 
-  const switchTab = (t: Tab) => { setTab(t); setSection(null); setSearchOpen(false) }
+  const switchTab = (t: Tab) => {
+    setTab(t); setSection(null); setSearchOpen(false)
+    try { window.history.replaceState(null, '', t === 'home' ? location.pathname + location.search : '#' + t) } catch { /* 忽略 */ }
+  }
   // 复刻 VidHub 的「···」/长按菜单，菜单项映射到真实动作
   const menuItems = (): MenuItem[] => {
     const say = (s: string) => () => notify(s)
@@ -401,10 +411,7 @@ export default function App() {
         return [
           { label: '获取云端文件源', icon: '☁', onClick: pulled },
           { label: '添加/修改文件源', icon: '＋', onClick: () => setWizard(true) },
-          { label: '打开视频链接', icon: '＋', onClick: () => {
-            const u = window.prompt('输入视频直链 (http/https)')
-            if (u) setPlayer({ url: u, title: '视频链接', itemId: u })
-          } },
+          { label: '打开视频链接', icon: '＋', onClick: () => { setLinkInput(''); setLinkOpen(true) } },
           { label: '打开本地视频', icon: '▤', onClick: say('本地视频请用 Windows 客户端打开') },
           { label: '编辑', icon: '✎', onClick: () => { switchTab('sources'); notify('长按/右键文件源卡片可重命名、禁用、删除') } },
           { label: '', sep: true },
@@ -443,6 +450,29 @@ export default function App() {
   }
 
 
+  // 全局快捷键：Ctrl/⌘+K 或 / 搜索；Esc 逐层关闭浮层（播放器打开时由 PlayerView 接管）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
+      if (player || typing) return
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearchOpen(true); return }
+      if (e.key === '/' && !mod && !searchOpen) { e.preventDefault(); setSearchOpen(true); return }
+      if (e.key === 'Escape') {
+        if (searchOpen) setSearchOpen(false)
+        else if (linkOpen) setLinkOpen(false)
+        else if (loginOpen) setLoginOpen(false)
+        else if (detail) setDetail(null)
+        else if (menu) setMenu(null)
+        else if (section) setSection(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [player, searchOpen, linkOpen, loginOpen, detail, menu, section])
+
+
   return (
     <div className="app-shell">
       {hero && <div className="ambient" style={{ backgroundImage: `url(${posterOf(hero)})` }} />}
@@ -459,6 +489,13 @@ export default function App() {
             <span className="vh-spacer" />
             <button className="vh-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
             <button className="vh-circle" onClick={() => setMenu('more')}>···</button>
+          </>
+        ) : tab === 'discover' ? (
+          <>
+            <span className="vh-logo">V</span>
+            <span className="vh-title">发现</span>
+            <span className="vh-spacer" />
+            <button className="vh-circle" onClick={() => setSearchOpen(true)} aria-label="搜索">⌕</button>
           </>
         ) : tab === 'sources' ? (
           <>
@@ -485,8 +522,8 @@ export default function App() {
       </header>
       <nav className="tabbar">
         {([
-          ['home', '媒体库', '▶'], ['sources', '文件源', '▣'],
-          ['servers', '影视服务器', '⬡'], ['settings', '设置', '⚙'],
+          ['home', '媒体库', '▶'], ['discover', '发现', '✦'], ['sources', '文件源', '▣'],
+          ['servers', '服务器', '⬡'], ['settings', '设置', '⚙'],
         ] as [Tab, string, string][]).map(([id, label, icon]) => (
           <button key={id} className={tab === id ? 'tab active' : 'tab'} onClick={() => switchTab(id)}>
             <span className="tab-icon">{icon}</span><span>{label}</span>
@@ -520,6 +557,9 @@ export default function App() {
         ) : section ? (
           <SectionGrid label={sections.find((s) => s.id === section)?.label || '全部影片'}
             items={sectionItems(section)} onBack={() => setSection(null)} onOpen={openDetail} playback={playback} />
+        ) : tab === 'discover' ? (
+          <DiscoverPage items={items} playback={playback} onOpen={openDetail} onPlay={startPlay}
+            onSearch={() => setSearchOpen(true)} onAdd={() => setWizard(true)} />
         ) : tab === 'home' ? (
           <HomePage heroes={heroes} hero={hero} heroIndex={heroIndex} setHeroIndex={setHeroIndex}
             sections={sections} sectionItems={sectionItems} onSection={setSection}
@@ -646,6 +686,25 @@ export default function App() {
           void pullConfig().then(applyRemote)
           notify(`已登录 ${u.username}，跨设备同步已开启`)
         }} />}
+      {linkOpen && <div className="vh-dialog-mask" onClick={() => setLinkOpen(false)}>
+        <form className="vh-dialog" onClick={(e) => e.stopPropagation()} onSubmit={(e) => {
+          e.preventDefault()
+          const u = linkInput.trim()
+          if (!/^https?:\/\//i.test(u)) { notify('请输入 http:// 或 https:// 开头的视频直链'); return }
+          const name = decodeURIComponent(u.split('/').pop()?.split('?')[0] || '') || '视频链接'
+          setLinkOpen(false); setLinkInput('')
+          setPlayer({ url: u, title: name, itemId: u })
+        }}>
+          <h3>打开视频链接</h3>
+          <p>支持 http/https 直链（mp4 / m3u8 / webm 等）；需要特殊鉴权的上游链接可能无法在浏览器中播放。</p>
+          <input autoFocus value={linkInput} onChange={(e) => setLinkInput(e.target.value)}
+            placeholder="https://example.com/movie.mp4" aria-label="视频链接" />
+          <div className="vh-dialog-actions">
+            <button type="button" onClick={() => setLinkOpen(false)}>取消</button>
+            <button className="primary" type="submit">播放</button>
+          </div>
+        </form>
+      </div>}
       {menu && <PopupMenu items={menuItems()} side={menu === 'account' ? 'left' : 'right'} onClose={() => setMenu(null)} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
@@ -1461,6 +1520,77 @@ function PlayerView(props: {
   }, [subStyle])
 
   const openPopup = (p: typeof popup) => { setPopup(popup === p ? null : p); setPanel(null); touch() }
+  const [helpOpen, setHelpOpen] = useState(false)
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else {
+      const req = document.documentElement.requestFullscreen?.()
+      if (req && typeof req.catch === 'function') req.catch(() => note('当前环境不支持全屏'))
+    }
+  }
+  const switchVariant = (step: number) => {
+    if (variants.length < 2) { note('当前没有其它版本'); return }
+    const i = Math.max(0, variants.findIndex((v) => v.id === state.itemId))
+    const next = variants[(i + step + variants.length) % variants.length]
+    if (next) { onSwitch?.(next); note(`切换到 ${next.name}`) }
+  }
+  const changeSpeed = (delta: number) => {
+    setSpeed((sp) => {
+      const n = Math.min(4, Math.max(0.25, Math.round((sp + delta) * 100) / 100))
+      note(`倍速 ${n.toFixed(2)}x`)
+      return n
+    })
+  }
+  const setVol = (delta: number) => {
+    const v = ref.current
+    if (!v) return
+    v.muted = false
+    v.volume = Math.min(1, Math.max(0, Math.round((v.volume + delta) * 100) / 100))
+    note(`音量 ${Math.round(v.volume * 100)}%`)
+  }
+
+  // 播放页键盘操控（Windows 习惯）与 Android/TV 媒体键；输入框聚焦时不接管
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      const act: ShortcutAction | null = matchShortcut(e)
+      if (!act) return
+      e.preventDefault()
+      const v = ref.current
+      switch (act) {
+        case 'toggle': toggle(); break
+        case 'seekBack': skip(-10); break
+        case 'seekForward': skip(10); break
+        case 'seekBigBack': skip(-60); break
+        case 'seekBigForward': skip(60); break
+        case 'volumeUp': setVol(0.1); break
+        case 'volumeDown': setVol(-0.1); break
+        case 'mute': if (v) { v.muted = !v.muted; note(v.muted ? '已静音' : '取消静音') } break
+        case 'fullscreen': toggleFullscreen(); break
+        case 'speedUp': changeSpeed(0.25); break
+        case 'speedDown': changeSpeed(-0.25); break
+        case 'screenshot': screenshot(); break
+        case 'subtitleBack': shiftCues(-0.5); break
+        case 'subtitleForward': shiftCues(0.5); break
+        case 'next': switchVariant(1); break
+        case 'prev': switchVariant(-1); break
+        case 'pip': void pip(); break
+        case 'help': setHelpOpen((h) => !h); break
+        case 'close':
+          if (helpOpen) setHelpOpen(false)
+          else if (popup) setPopup(null)
+          else if (panel) setPanel(null)
+          else if (locked) setLocked(false)
+          else onClose()
+          break
+        default: break
+      }
+      touch()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [helpOpen, popup, panel, locked, variants, state.itemId]) // eslint-disable-line react-hooks/exhaustive-deps
   const openPanel = (p: typeof panel) => { setPanel(panel === p ? null : p); setPopup(null); touch() }
 
   return (
@@ -1471,6 +1601,24 @@ function PlayerView(props: {
         onClick={(e) => { e.stopPropagation(); setControls(!controls) }}>
         {subUrl && <track kind="subtitles" src={subUrl} label={subLabel} srcLang="zh" default={subEnabled} />}
       </video>
+
+      {helpOpen && <div className="vh-shortcuts" onClick={(e) => { e.stopPropagation(); setHelpOpen(false) }}>
+        <div className="vh-shortcuts-card" onClick={(e) => e.stopPropagation()}>
+          <h3>快捷键</h3>
+          <p>Windows 键盘与 Android / Android TV 遥控器媒体键均可使用 · 按 ? 或 Esc 关闭</p>
+          <div className="vh-shortcuts-grid">
+            {shortcutGroups().map((g) => (
+              <div className="vh-shortcuts-group" key={g.group}>
+                <h4>{g.group}</h4>
+                {g.items.map((sc) => (
+                  <div className="vh-shortcuts-line" key={sc.action}><span>{sc.label}</span><kbd>{sc.keys.join(' / ')}</kbd></div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <button className="vh-shortcuts-close" onClick={() => setHelpOpen(false)}>关闭</button>
+        </div>
+      </div>}
 
       {controls && !locked && <div className="vh-player-ui" onClick={(e) => e.stopPropagation()}>
         <div className="vh-player-top">
@@ -1547,6 +1695,7 @@ function PlayerView(props: {
           <button className="vh-popup-item" onClick={() => openPanel('audio')}>音频设置</button>
           <button className="vh-popup-item" onClick={() => openPanel('subtitle')}>字幕设置</button>
           <button className="vh-popup-item" onClick={() => { note('下载/离线缓存请用客户端'); setPopup(null) }}>下载</button>
+          <button className="vh-popup-item" onClick={() => { setPopup(null); setHelpOpen(true) }}>快捷键提示（?）</button>
         </>}
       </div>}
       <input ref={subInput} type="file" accept=".srt,.vtt,.ass,.ssa" hidden

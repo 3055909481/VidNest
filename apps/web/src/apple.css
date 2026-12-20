@@ -1,0 +1,204 @@
+/* Apple 风格设计系统层：SF 字体栈 / 大标题 / 毛玻璃 / 分段控件 / 系统蓝强调 /
+   浅色主题 / 8pt 网格 / 按压与焦点反馈。作为最后一层覆盖，手机端基础布局不变。 */
+:root {
+  --apple-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+  --apple-ease: cubic-bezier(.32, .72, 0, 1);
+  --apple-accent: #0a84ff;
+  --apple-accent-dark: #409cff;
+  --apple-radius: 14px;
+  --apple-hairline: rgba(255, 255, 255, .08);
+  --apple-shadow: 0 16px 42px rgba(0, 0, 0, .28);
+}
+html, body, button, input, select, textarea { font-family: var(--apple-font); }
+button, .vh-quick, .poster-card, .vh-server-card { -webkit-tap-highlight-color: transparent; }
+button { transition: background-color .18s var(--apple-ease), color .18s var(--apple-ease),
+  border-color .18s var(--apple-ease), transform .18s var(--apple-ease), opacity .18s var(--apple-ease); }
+button:active { transform: scale(.97); }
+:where(button, a, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--apple-accent-dark); outline-offset: 2px; border-radius: 8px;
+}
+::selection { background: rgba(10, 132, 255, .32); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(142, 142, 147, .35); border-radius: 99px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* 触摸目标：Android 手机 / TV 遥控器习惯，最小 44px */
+:root[data-platform="mobile"] .tabbar .tab { min-height: 44px; }
+:root[data-platform="mobile"] .vh-circle,
+:root[data-platform="mobile"] .vh-top-btn,
+:root[data-platform="mobile"] .vh-row-head .link { min-width: 44px; min-height: 44px; }
+:root[data-platform="mobile"] .vh-quick { padding: 11px 16px; }
+
+/* ---------- 桌面：毛玻璃与系统蓝 ---------- */
+:root[data-platform="desktop"] {
+  --vh-accent: var(--apple-accent-dark);
+  --vh-accent-soft: rgba(10, 132, 255, .15);
+}
+:root[data-platform="desktop"] .topbar {
+  background: rgba(13, 17, 23, .68);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border-bottom: 1px solid var(--apple-hairline);
+}
+:root[data-platform="desktop"] .tabbar {
+  background: rgba(14, 18, 25, .72);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border-right: 1px solid var(--apple-hairline);
+}
+:root[data-platform="desktop"] .vh-desktop-search,
+:root[data-platform="desktop"] .vh-account {
+  background: rgba(255, 255, 255, .06);
+  border: 1px solid var(--apple-hairline);
+  backdrop-filter: blur(18px);
+}
+:root[data-platform="desktop"] .tabbar .tab.active { background: var(--vh-accent-soft); color: var(--vh-accent); }
+:root[data-platform="desktop"] .tabbar .tab.active .tab-icon { color: var(--vh-accent); }
+:root[data-platform="desktop"] .vh-side-icon { background: var(--vh-accent-soft); color: var(--vh-accent); }
+:root[data-platform="desktop"] .vh-quick-icon,
+:root[data-platform="desktop"] .vh-import-running,
+:root[data-platform="desktop"] .link { color: var(--vh-accent); }
+:root[data-platform="desktop"] .vh-side-toggle:hover { color: var(--vh-accent); border-color: rgba(10,132,255,.45); }
+:root[data-platform="desktop"] .vh-spinner { border-color: rgba(10,132,255,.25); border-top-color: var(--vh-accent); }
+:root[data-platform="desktop"] .primary,
+:root[data-platform="desktop"] .vh-bigbtn { background: var(--apple-accent-dark); }
+:root[data-platform="desktop"] .vh-hero { box-shadow: var(--apple-shadow); }
+:root[data-platform="desktop"] .vh-continue { border: 1px solid var(--apple-hairline); }
+:root[data-platform="desktop"] .vh-continue:hover,
+:root[data-platform="desktop"] .vh-quick:hover { transform: translateY(-2px); border-color: rgba(10,132,255,.42); }
+:root[data-platform="desktop"] .poster-box { transition: transform .24s var(--apple-ease), box-shadow .24s var(--apple-ease); }
+:root[data-platform="desktop"] .poster-card:hover .poster-box {
+  transform: translateY(-4px); box-shadow: 0 14px 30px rgba(0,0,0,.45);
+  border: 1px solid rgba(10,132,255,.35);
+}
+:root[data-platform="desktop"] .vh-menu,
+:root[data-platform="desktop"] .vh-player-popup,
+:root[data-platform="desktop"] .vh-player-panel {
+  backdrop-filter: blur(28px) saturate(180%); -webkit-backdrop-filter: blur(28px) saturate(180%);
+}
+:root[data-platform="desktop"] .vh-row-head h2 { letter-spacing: -.2px; }
+:root[data-platform="desktop"] .vh-side-title { letter-spacing: 1.2px; }
+
+/* 分段控件（iOS Segmented Control） */
+.vh-segmented { display: inline-flex; gap: 2px; padding: 3px; background: rgba(118, 118, 128, .16); border-radius: 10px; }
+.vh-segmented button {
+  background: transparent; border: none; color: #a1a7b3; border-radius: 8px;
+  padding: 7px 16px; font-size: 13px; font-weight: 500; white-space: nowrap;
+}
+.vh-segmented button.on { background: rgba(255,255,255,.14); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.22); font-weight: 600; }
+:root[data-theme="light"] .vh-segmented button { color: #6b7280; }
+:root[data-theme="light"] .vh-segmented button.on { background: #fff; color: #111827; }
+
+/* ---------- 快捷键提示层 ---------- */
+.vh-shortcuts { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .62); backdrop-filter: blur(10px); color: #fff; }
+.vh-shortcuts-card { width: min(720px, 88vw); max-height: 78vh; overflow: auto; background: #1c212b;
+  border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 22px 26px; box-shadow: var(--apple-shadow); }
+.vh-shortcuts-card h3 { margin: 0 0 4px; font-size: 20px; font-weight: 650; }
+.vh-shortcuts-card > p { color: #98a2b1; font-size: 12px; margin: 0 0 18px; }
+.vh-shortcuts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 26px; }
+.vh-shortcuts-group h4 { color: var(--apple-accent-dark); font-size: 12px; margin: 0 0 8px; font-weight: 650; }
+.vh-shortcuts-line { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 5px 0; font-size: 12.5px; color: #d5dae2; border-bottom: 1px solid rgba(255,255,255,.05); }
+.vh-shortcuts-line kbd { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.14);
+  border-radius: 6px; padding: 3px 7px; font-size: 11px; font-family: var(--apple-font); color: #fff; }
+.vh-shortcuts-close { display: block; margin: 18px auto 0; background: rgba(255,255,255,.12);
+  border: none; color: #fff; border-radius: 999px; padding: 9px 26px; font-size: 13px; }
+
+/* ---------- 发现页 ---------- */
+.vh-discover { padding: 0 16px 90px; }
+:root[data-platform="desktop"] .vh-discover { padding: 22px 30px 48px; }
+.vh-discover-hero { position: relative; border-radius: 18px; overflow: hidden; min-height: 280px;
+  display: flex; align-items: flex-end; padding: 26px; color: #fff; margin-bottom: 22px;
+  background-size: cover; background-position: center 30%; border: 1px solid var(--apple-hairline); }
+.vh-discover-hero::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(0deg, rgba(6,9,13,.92), rgba(6,9,13,.15) 70%); }
+.vh-discover-hero > div { position: relative; z-index: 1; }
+.vh-discover-kicker { color: var(--apple-accent-dark); font-size: 11px; font-weight: 700; letter-spacing: 1.6px; }
+.vh-discover-hero h1 { font-size: 32px; font-weight: 650; margin: 8px 0; }
+.vh-discover-hero p { color: #c7ced8; font-size: 13px; margin: 0 0 16px; max-width: 560px; line-height: 1.7; }
+.vh-discover-stats { display: flex; gap: 18px; margin: 0 0 18px; flex-wrap: wrap; }
+.vh-discover-stat { background: rgba(255,255,255,.06); border: 1px solid var(--apple-hairline);
+  border-radius: 12px; padding: 10px 16px; min-width: 96px; }
+.vh-discover-stat b { display: block; font-size: 20px; font-weight: 650; }
+.vh-discover-stat small { color: #98a2b1; font-size: 11px; }
+.vh-discover-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; margin-bottom: 16px; }
+.vh-discover-head h2 { font-size: 17px; font-weight: 600; margin: 0; }
+.vh-discover-section { margin-top: 26px; }
+.vh-discover-section h3 { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
+.vh-discover .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 12px; }
+:root[data-platform="desktop"] .vh-discover .grid { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 24px 18px; }
+
+/* ---------- 浅色主题（桌面完整适配） ---------- */
+:root[data-platform="desktop"][data-theme="light"] {
+  --vh-bg: #f2f3f7; --vh-card: #ffffff; --vh-card-2: #e9ebf0;
+  --vh-line: rgba(0, 0, 0, .08); --vh-text: #111827; --vh-muted: #6b7280;
+  --vh-accent: var(--apple-accent); --vh-accent-soft: rgba(10, 132, 255, .12);
+  --apple-hairline: rgba(0, 0, 0, .08); --apple-shadow: 0 16px 42px rgba(31, 41, 55, .14);
+}
+:root[data-platform="desktop"][data-theme="light"] body,
+:root[data-platform="desktop"][data-theme="light"] .app-shell { background: #f2f3f7; }
+:root[data-platform="desktop"][data-theme="light"] .topbar { background: rgba(250, 250, 252, .74); }
+:root[data-platform="desktop"][data-theme="light"] .tabbar { background: rgba(246, 247, 250, .82); }
+:root[data-platform="desktop"][data-theme="light"] .tabbar .tab { color: #6b7280; }
+:root[data-platform="desktop"][data-theme="light"] .tabbar .tab:hover { background: rgba(0,0,0,.04); color: #111827; }
+:root[data-platform="desktop"][data-theme="light"] .tabbar .tab.active { color: var(--apple-accent); }
+:root[data-platform="desktop"][data-theme="light"] .vh-desktop-search,
+:root[data-platform="desktop"][data-theme="light"] .vh-account { background: rgba(255,255,255,.7); }
+:root[data-platform="desktop"][data-theme="light"] .vh-side-title,
+:root[data-platform="desktop"][data-theme="light"] .vh-side-cache { color: #8a93a0; }
+:root[data-platform="desktop"][data-theme="light"] .vh-side-server { color: #4b5563; }
+:root[data-platform="desktop"][data-theme="light"] .vh-side-server.active { background: rgba(0,0,0,.05); color: #111827; }
+:root[data-platform="desktop"][data-theme="light"] .vh-side-toggle { background: #fff; color: #6b7280; border-color: rgba(0,0,0,.1); }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero::after {
+  background: linear-gradient(0deg, rgba(248,249,252,.96) 0%, rgba(248,249,252,.5) 40%, transparent 82%);
+}
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-title,
+:root[data-platform="desktop"][data-theme="light"] .vh-row-head h2,
+:root[data-platform="desktop"][data-theme="light"] .vh-discover-head h2,
+:root[data-platform="desktop"][data-theme="light"] .vh-discover-section h3 { color: #111827; }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta,
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-overview { color: #374151; }
+:root[data-platform="desktop"][data-theme="light"] .vh-quick,
+:root[data-platform="desktop"][data-theme="light"] .vh-continue { background: #fff; color: #111827; border-color: rgba(0,0,0,.08); }
+:root[data-platform="desktop"][data-theme="light"] .vh-segmented { background: rgba(118,118,128,.12); }
+:root[data-platform="desktop"][data-theme="light"] .poster-card,
+:root[data-platform="desktop"][data-theme="light"] .poster-title { color: #111827; }
+:root[data-platform="desktop"][data-theme="light"] .vh-import-status,
+:root[data-platform="desktop"][data-theme="light"] .vh-diag { color: #4b5563; }
+
+/* ---------- 弹窗（Apple 风 Alert） ---------- */
+.vh-dialog-mask { position: fixed; inset: 0; z-index: 75; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .45); backdrop-filter: blur(8px); padding: 20px; }
+.vh-dialog { width: min(440px, 100%); background: #1c212b; border: 1px solid rgba(255,255,255,.1);
+  border-radius: 18px; padding: 22px 22px 18px; box-shadow: var(--apple-shadow); color: #fff; }
+:root[data-theme="light"] .vh-dialog { background: #fff; color: #111827; }
+.vh-dialog h3 { margin: 0 0 6px; font-size: 17px; font-weight: 650; }
+.vh-dialog p { margin: 0 0 14px; color: #98a2b1; font-size: 12px; line-height: 1.65; }
+:root[data-theme="light"] .vh-dialog p { color: #6b7280; }
+.vh-dialog input { width: 100%; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+  color: inherit; border-radius: 10px; padding: 12px 13px; font-size: 14px; outline: none; }
+:root[data-theme="light"] .vh-dialog input { background: #f3f4f6; border-color: rgba(0,0,0,.1); }
+.vh-dialog input:focus { border-color: var(--apple-accent-dark); }
+.vh-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.vh-dialog-actions button { border: none; border-radius: 10px; padding: 9px 18px; font-size: 13px;
+  background: rgba(255,255,255,.1); color: inherit; cursor: pointer; }
+.vh-dialog-actions button.primary { background: var(--apple-accent-dark); color: #fff; font-weight: 600; }
+
+/* 手机端 5 Tab：缩小图标与字号，保证「影视服务器」不挤压 */
+:root[data-platform="mobile"] .tabbar .tab { font-size: 9px; gap: 2px; padding: 5px 0; }
+:root[data-platform="mobile"] .tabbar .tab-icon { font-size: 17px; }
+:root[data-platform="mobile"] .tabbar .tab span:last-child { white-space: nowrap; }
+
+/* 浅色主题下深色叠加标签保持白字 */
+.vh-time { color: #fff; font-variant-numeric: tabular-nums; }
+
+/* 手机端不显示桌面专属控件，5 Tab 允许收缩不溢出 */
+:root[data-platform="mobile"] .vh-desktop-search,
+:root[data-platform="mobile"] .vh-sidebar-servers { display: none; }
+.tabbar .tab { min-width: 0; }
+.tabbar .tab span:last-child { overflow: hidden; text-overflow: ellipsis; }
