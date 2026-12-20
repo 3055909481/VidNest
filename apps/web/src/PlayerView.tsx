@@ -1,0 +1,752 @@
+// 沉浸式播放器：Apple / VidHub 风自绘控制层（HTML5 内核；逻辑与 UI 分离，便于后续接入 libmpv / media_kit）
+import {
+  useEffect, useMemo, useRef, useState,
+  type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type TouchEvent as RTouchEvent,
+} from 'react'
+import type { LibraryItem } from './config'
+import { gestureModeFor, seekDeltaFor, volumeForDrag, brightnessForDrag } from './gesture'
+import { matchShortcut, shortcutGroups, type ShortcutAction } from './shortcuts'
+import { activeDanmaku, danmakuDensity, filterDanmaku, parseBlockWords, parseDanmaku, type DanmakuItem } from './danmaku'
+import { assToVtt, looksLikeAss } from './ass'
+import {
+  bufferedRatio, clamp, dblTapZone, fmtClock, formatRate, ratioFromClientX, stepRate, stepVolume,
+} from './playerControl'
+import {
+  IconPlay, IconPause, IconBack10, IconForward10, IconNext, IconVolumeHigh, IconVolumeMute,
+  IconFullscreen, IconExitFullscreen, IconPip, IconCamera, IconMore, IconCc, IconAudio, IconDanmaku,
+  IconLock, IconChevronLeft, IconChapters,
+} from './playerIcons'
+
+export type PlayerState = { url: string; title: string; itemId: string }
+
+interface Props {
+  state: PlayerState
+  rate: number
+  onClose: () => void
+  onProgress: (posMs: number, durMs: number) => void
+  items?: LibraryItem[]
+  onSwitch?: (item: LibraryItem) => void
+  notify?: (msg: string) => void
+  autoSkipIntro?: boolean
+  onDownload?: () => void
+  onServerSubtitle?: (item: LibraryItem, index: number) => Promise<string>
+}
+
+export default function PlayerView(props: Props) {
+  const { state, rate, onClose, onProgress, items = [], onSwitch, notify, autoSkipIntro, onDownload, onServerSubtitle } = props
+  const currentItem = items.find((i) => i.id === state.itemId)
+  const ref = useRef<HTMLVideoElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const subInput = useRef<HTMLInputElement>(null)
+  const dmInput = useRef<HTMLInputElement>(null)
+  const hideTimer = useRef<number | null>(null)
+  const hudTimer = useRef<number | null>(null)
+  const clickTimer = useRef<number | null>(null)
+  const lastClickAt = useRef(0)
+  const lastReport = useRef(0)
+
+  const [playing, setPlaying] = useState(true)
+  const [pos, setPos] = useState(0)
+  const [dur, setDur] = useState(0)
+  const [buffered, setBuffered] = useState(0)
+  const [speed, setSpeed] = useState(rate || 1)
+  const [controls, setControls] = useState(true)
+  const [locked, setLocked] = useState(false)
+  const [popup, setPopup] = useState<'subtitle' | 'quality' | 'speed' | 'chapters' | 'more' | null>(null)
+  const [panel, setPanel] = useState<'video' | 'audio' | 'subtitle' | 'danmaku' | null>(null)
+  const [aspect, setAspect] = useState<'默认' | '拉伸' | '填充' | '16:9' | '4:3'>('默认')
+  const [autoSkip, setAutoSkip] = useState(!!autoSkipIntro)
+  const [introSec, setIntroSec] = useState(0)
+  const [subLabel, setSubLabel] = useState('')
+  const [subUrl, setSubUrl] = useState('')
+  const [subDelay, setSubDelay] = useState(0)
+  const [audioDelay, setAudioDelay] = useState(0)
+  const [subStyle, setSubStyle] = useState({ color: '#ffffff', border: '#000000', width: 4, size: 1, position: 1 })
+  const [subEnabled, setSubEnabled] = useState(true)
+  const [danmaku, setDanmaku] = useState<DanmakuItem[]>([])
+  const [dmOn, setDmOn] = useState(true)
+  const [dmNow, setDmNow] = useState(0)
+  const [dmOpacity, setDmOpacity] = useState(0.85)
+  const [dmFontSize, setDmFontSize] = useState(24)
+  const [dmSpeed, setDmSpeed] = useState(12)
+  const [dmBlock, setDmBlock] = useState('')
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [bright, setBright] = useState(1)
+  const [hud, setHud] = useState('')
+  const [volume, setVolume] = useState(1)
+  const [muted, setMuted] = useState(false)
+  const [isFs, setIsFs] = useState(false)
+  const [dragMs, setDragMs] = useState<number | null>(null)
+  const [hoverMs, setHoverMs] = useState<number | null>(null)
+
+  const dragMsRef = useRef<number | null>(null)
+  const popupRef = useRef(popup); popupRef.current = popup
+  const panelRef = useRef(panel); panelRef.current = panel
+  const playingRef = useRef(playing); playingRef.current = playing
+  const lockedRef = useRef(locked); lockedRef.current = locked
+  const helpRef = useRef(helpOpen); helpRef.current = helpOpen
+
+  const note = (s: string) => notify?.(s)
+
+  const touch = () => {
+    setControls(true)
+    if (hideTimer.current !== null) clearTimeout(hideTimer.current)
+    if (popupRef.current || panelRef.current || !playingRef.current || lockedRef.current || helpRef.current || dragMsRef.current !== null) return
+    hideTimer.current = window.setTimeout(() => setControls(false), 3500)
+  }
+
+  useEffect(() => {
+    touch()
+    return () => { if (hideTimer.current !== null) clearTimeout(hideTimer.current) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, popup, panel, locked, helpOpen])
+
+  useEffect(() => {
+    const v = ref.current
+    if (v) v.playbackRate = speed
+  }, [speed])
+
+  useEffect(() => {
+    const onFs = () => setIsFs(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', onFs)
+    return () => document.removeEventListener('fullscreenchange', onFs)
+  }, [])
+
+  useEffect(() => () => {
+    if (clickTimer.current !== null) clearTimeout(clickTimer.current)
+    if (hudTimer.current !== null) clearTimeout(hudTimer.current)
+    if (subUrl) URL.revokeObjectURL(subUrl)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const showHud = (text: string) => {
+    setHud(text)
+    if (hudTimer.current !== null) clearTimeout(hudTimer.current)
+    hudTimer.current = window.setTimeout(() => setHud(''), 1300)
+  }
+
+  const syncBuffered = () => {
+    const v = ref.current
+    if (v) setBuffered(bufferedRatio(v.buffered, v.duration))
+  }
+
+  const onTime = () => {
+    const v = ref.current
+    if (!v) return
+    const ms = v.currentTime * 1000
+    setPos(ms)
+    syncBuffered()
+    if (autoSkip && introSec > 0 && v.currentTime < introSec - 0.3) { v.currentTime = introSec; return }
+    const now = Date.now()
+    if (now - lastReport.current > 5000 && v.duration) {
+      lastReport.current = now
+      onProgress(ms, v.duration * 1000)
+    }
+  }
+
+  const seek = (ms: number) => {
+    const v = ref.current
+    if (v && Number.isFinite(v.duration) && v.duration > 0) {
+      const next = clamp(ms, 0, v.duration * 1000)
+      v.currentTime = next / 1000
+      setPos(next)
+    }
+  }
+  const skip = (sec: number) => {
+    const v = ref.current
+    if (v) v.currentTime = clamp(v.currentTime + sec, 0, v.duration || 0)
+  }
+  const toggle = () => {
+    const v = ref.current
+    if (!v) return
+    if (v.paused) { void v.play(); setPlaying(true) } else { v.pause(); setPlaying(false) }
+  }
+
+  const screenshot = () => {
+    const v = ref.current
+    if (!v) return
+    try {
+      const c = document.createElement('canvas')
+      c.width = v.videoWidth; c.height = v.videoHeight
+      c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height)
+      const a = document.createElement('a')
+      a.href = c.toDataURL('image/png')
+      a.download = `${state.title || 'screenshot'}-${fmtClock(pos).replace(/:/g, '-')}.png`
+      a.click()
+      note('截图已保存')
+    } catch { note('截图失败：该视频源不允许跨域读取画面，请用客户端截图功能') }
+  }
+
+  const pip = async () => {
+    const v = ref.current
+    if (!v) return
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture()
+      else await v.requestPictureInPicture()
+    } catch { note('当前浏览器不支持画中画') }
+  }
+
+  const srtToVtt = (text: string): string => {
+    const body = text.replace(/\r/g, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
+    return body.startsWith('WEBVTT') ? body : 'WEBVTT\n\n' + body
+  }
+
+  const loadSubtitle = async (f: File) => {
+    const text = await f.text()
+    let body: string
+    const isAss = looksLikeAss(text)
+    if (isAss) {
+      const vtt = assToVtt(text)
+      if (!vtt) { note('ASS 字幕解析失败：没有可用的 Dialogue 行'); return }
+      body = vtt
+    } else {
+      body = srtToVtt(text)
+    }
+    if (subUrl) URL.revokeObjectURL(subUrl)
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/vtt' }))
+    setSubUrl(url); setSubLabel(f.name); setSubEnabled(true); setPopup(null)
+    note(isAss ? `已加载 ASS 字幕（已转为 VTT 基础样式）：${f.name}` : `已加载字幕：${f.name}`)
+  }
+
+  const loadServerSub = async (index: number, label: string) => {
+    if (!currentItem || !onServerSubtitle) { note('服务器字幕需要影视服务器条目'); return }
+    try {
+      const vtt = await onServerSubtitle(currentItem, index)
+      if (subUrl) URL.revokeObjectURL(subUrl)
+      const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
+      setSubUrl(url); setSubLabel(label); setSubEnabled(true); setPopup(null)
+      note(`已加载服务器字幕：${label}`)
+    } catch (e) { note(`字幕加载失败：${String(e).replace(/^Error:/, '').trim()}`) }
+  }
+
+  const loadDanmaku = async (f: File) => {
+    try {
+      const text = await f.text()
+      const list = parseDanmaku(f.name, text).sort((a, b) => a.time - b.time)
+      if (!list.length) { note('没有解析到弹幕：支持 B 站 XML 与通用 JSON'); return }
+      setDanmaku(list); setDmOn(true); setPopup(null); setPanel('danmaku')
+      note(`已加载 ${list.length} 条弹幕（约 ${danmakuDensity(list)} 条/分钟）`)
+    } catch (e) { note(`弹幕解析失败：${String(e)}`) }
+  }
+
+  const dmFiltered = useMemo(() => filterDanmaku(danmaku, parseBlockWords(dmBlock)), [danmaku, dmBlock])
+  useEffect(() => {
+    if (!dmOn || !dmFiltered.length) return
+    const t = window.setInterval(() => setDmNow(ref.current?.currentTime || 0), 120)
+    return () => window.clearInterval(t)
+  }, [dmOn, dmFiltered.length])
+  const dmLineH = Math.round(dmFontSize * 1.5)
+  const dmLanes = Math.max(4, Math.min(14, Math.floor((typeof window !== 'undefined' ? window.innerHeight * 0.5 : 400) / dmLineH)))
+  const dmActive = dmOn && dmFiltered.length
+    ? activeDanmaku(dmFiltered, dmNow, { scrollDuration: dmSpeed, fixedDuration: 4.5, laneCount: dmLanes })
+    : []
+
+  const shiftCues = (delta: number) => {
+    const v = ref.current
+    const track = v?.textTracks?.[0]
+    if (!track?.cues) { note('没有可调整的字幕'); return }
+    for (const cue of Array.from(track.cues) as VTTCue[]) { cue.startTime += delta; cue.endTime += delta }
+    setSubDelay((d) => Math.round((d + delta) * 10) / 10)
+  }
+
+  const variants = items.filter((i) => i.title === state.title || i.id === state.itemId)
+  const aspectStyle: CSSProperties = aspect === '填充' ? { objectFit: 'cover' }
+    : aspect === '拉伸' ? { objectFit: 'fill' }
+      : aspect === '16:9' ? { objectFit: 'contain', aspectRatio: '16/9' }
+        : aspect === '4:3' ? { objectFit: 'contain', aspectRatio: '4/3' }
+          : { objectFit: 'contain' }
+
+  useEffect(() => {
+    const style = document.createElement('style')
+    style.textContent = `.vp-root video::cue { color: ${subStyle.color}; font-size: ${subStyle.size}em; text-shadow: 0 0 ${subStyle.width}px ${subStyle.border}, 0 0 ${subStyle.width}px ${subStyle.border}; }`
+    document.head.appendChild(style)
+    return () => { document.head.removeChild(style) }
+  }, [subStyle])
+
+  const openPopup = (p: typeof popup) => { setPopup(popup === p ? null : p); setPanel(null); touch() }
+  const openPanel = (p: typeof panel) => { setPanel(panel === p ? null : p); setPopup(null); touch() }
+
+  // ---------- 触屏手势：双击快进 / 左右滑进度 / 左音量 / 右亮度 ----------
+  const touchRef = useRef<{
+    x: number; y: number; vol: number; bright: number; side: 'left' | 'right'
+    dx: number; dy: number; mode: 'none' | 'seek' | 'vol' | 'bright'; lastTap: number; lastX: number
+  } | null>(null)
+  const onTouchStart = (e: RTouchEvent) => {
+    if (e.touches.length !== 1) return
+    const t = e.touches[0]
+    const v = ref.current
+    const now = Date.now()
+    const prev = touchRef.current
+    const side: 'left' | 'right' = t.clientX < window.innerWidth / 2 ? 'left' : 'right'
+    if (prev && now - prev.lastTap < 300 && Math.abs(t.clientX - prev.lastX) < 80) {
+      const delta = side === 'left' ? -10 : 10
+      skip(delta)
+      showHud(delta < 0 ? '« 后退 10 秒' : '前进 10 秒 »')
+      touchRef.current = { ...prev, lastTap: 0, mode: 'none', x: t.clientX, y: t.clientY, dx: 0, dy: 0 }
+      return
+    }
+    touchRef.current = {
+      x: t.clientX, y: t.clientY, vol: v?.volume ?? 1, bright, side,
+      dx: 0, dy: 0, mode: 'none', lastTap: now, lastX: t.clientX,
+    }
+  }
+  const onTouchMove = (e: RTouchEvent) => {
+    const s = touchRef.current
+    if (!s) return
+    const t = e.touches[0]
+    const dx = t.clientX - s.x, dy = t.clientY - s.y
+    if (s.mode === 'none') {
+      const m = gestureModeFor(dx, dy, s.side)
+      if (m === 'none') return
+      s.mode = m
+    }
+    const span = Math.max(240, typeof window !== 'undefined' ? window.innerHeight * 0.7 : 480)
+    const width = typeof window !== 'undefined' ? window.innerWidth : 640
+    if (s.mode === 'vol') {
+      const v = ref.current
+      if (!v) return
+      const next = volumeForDrag(s.vol, dy, span)
+      v.muted = false; v.volume = next
+      showHud(`音量 ${Math.round(next * 100)}%`)
+    } else if (s.mode === 'bright') {
+      const next = brightnessForDrag(s.bright, dy, span)
+      setBright(next); showHud(`亮度 ${Math.round(next * 100)}%`)
+    } else if (s.mode === 'seek') {
+      s.dx = dx
+      const delta = seekDeltaFor(dx, width)
+      showHud(`${delta >= 0 ? '+' : ''}${Math.round(delta)} 秒`)
+    }
+  }
+  const onTouchEnd = () => {
+    const s = touchRef.current
+    touchRef.current = null
+    if (s && s.mode === 'seek') {
+      const delta = seekDeltaFor(s.dx, typeof window !== 'undefined' ? window.innerWidth : 640)
+      if (Math.abs(delta) > 3) skip(delta)
+    }
+    touch()
+  }
+
+  // ---------- 桌面点击：单击显隐控件，双击两侧快退/快进 10 秒、中间切换播放 ----------
+  const onRootClick = (e: RMouseEvent) => {
+    const target = e.target as HTMLElement | null
+    if (target?.closest('button, input, select, textarea, label, .vh-player-popup, .vh-player-panel, .vp-progress, .vh-shortcuts, .vh-unlock, .vp-top, .vp-bottom')) return
+    if (locked) return
+    if (helpOpen) { setHelpOpen(false); return }
+    if (popup) { setPopup(null); return }
+    if (panel) { setPanel(null); return }
+    const now = Date.now()
+    const root = rootRef.current
+    if (now - lastClickAt.current < 300 && root) {
+      if (clickTimer.current !== null) { clearTimeout(clickTimer.current); clickTimer.current = null }
+      lastClickAt.current = 0
+      const rect = root.getBoundingClientRect()
+      const zone = dblTapZone(e.clientX, rect.left, rect.width)
+      if (zone === 'back') { skip(-10); showHud('« 后退 10 秒') }
+      else if (zone === 'forward') { skip(10); showHud('前进 10 秒 »') }
+      else toggle()
+      return
+    }
+    lastClickAt.current = now
+    clickTimer.current = window.setTimeout(() => {
+      clickTimer.current = null
+      setControls((c) => !c)
+    }, 240)
+  }
+
+  // ---------- 进度条拖动 ----------
+  const barMsFromX = (clientX: number): number => {
+    const el = barRef.current
+    if (!el || !dur) return 0
+    const rect = el.getBoundingClientRect()
+    return ratioFromClientX(clientX, rect.left, rect.width) * dur
+  }
+  const onBarDown = (e: RPointerEvent) => {
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    const ms = barMsFromX(e.clientX)
+    dragMsRef.current = ms
+    setDragMs(ms)
+    setControls(true)
+  }
+  const onBarMove = (e: RPointerEvent) => {
+    if (!dur) return
+    const ms = barMsFromX(e.clientX)
+    setHoverMs(ms)
+    if (dragMsRef.current !== null) { dragMsRef.current = ms; setDragMs(ms) }
+  }
+  const onBarUp = (e: RPointerEvent) => {
+    if (dragMsRef.current === null) return
+    e.stopPropagation()
+    const ms = barMsFromX(e.clientX)
+    dragMsRef.current = null
+    setDragMs(null)
+    seek(ms)
+    touch()
+  }
+  const onBarLeave = () => { if (dragMsRef.current === null) setHoverMs(null) }
+
+  const toggleFullscreen = () => {
+    const root = rootRef.current
+    if (document.fullscreenElement) { void document.exitFullscreen(); return }
+    if (root?.requestFullscreen) {
+      const req = root.requestFullscreen()
+      if (req && typeof req.catch === 'function') req.catch(() => note('当前环境不支持全屏'))
+    } else note('当前环境不支持全屏')
+  }
+  const switchVariant = (step: number) => {
+    if (variants.length < 2) { note('当前没有其它版本'); return }
+    const i = Math.max(0, variants.findIndex((v) => v.id === state.itemId))
+    const next = variants[(i + step + variants.length) % variants.length]
+    if (next) { onSwitch?.(next); note(`切换到 ${next.name}`) }
+  }
+  const changeSpeed = (delta: number) => {
+    setSpeed((sp) => { const n = stepRate(sp, delta); note(`倍速 ${formatRate(n)}`); return n })
+  }
+  const setVol = (delta: number) => {
+    const v = ref.current
+    if (!v) return
+    v.muted = false
+    v.volume = stepVolume(v.volume, delta)
+    note(`音量 ${Math.round(v.volume * 100)}%`)
+  }
+  const toggleMute = () => {
+    const v = ref.current
+    if (!v) return
+    v.muted = !v.muted
+    note(v.muted ? '已静音' : '取消静音')
+  }
+  const onVolumeInput = (val: number) => {
+    const v = ref.current
+    if (!v) return
+    v.muted = false
+    v.volume = clamp(val, 0, 1)
+  }
+
+  // 播放页键盘操控（Windows 习惯）与 Android/TV 媒体键；输入框聚焦时不接管
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      const act: ShortcutAction | null = matchShortcut(e)
+      if (!act) return
+      e.preventDefault()
+      const v = ref.current
+      switch (act) {
+        case 'toggle': toggle(); break
+        case 'seekBack': skip(-10); break
+        case 'seekForward': skip(10); break
+        case 'seekBigBack': skip(-60); break
+        case 'seekBigForward': skip(60); break
+        case 'volumeUp': setVol(0.1); break
+        case 'volumeDown': setVol(-0.1); break
+        case 'mute': if (v) { v.muted = !v.muted; note(v.muted ? '已静音' : '取消静音') } break
+        case 'fullscreen': toggleFullscreen(); break
+        case 'speedUp': changeSpeed(0.25); break
+        case 'speedDown': changeSpeed(-0.25); break
+        case 'screenshot': screenshot(); break
+        case 'subtitleBack': shiftCues(-0.5); break
+        case 'subtitleForward': shiftCues(0.5); break
+        case 'next': switchVariant(1); break
+        case 'prev': switchVariant(-1); break
+        case 'pip': void pip(); break
+        case 'danmaku': setDmOn((x) => { note(x ? '弹幕已关闭' : '弹幕已开启'); return !x }); break
+        case 'help': setHelpOpen((h) => !h); break
+        case 'close':
+          if (helpOpen) setHelpOpen(false)
+          else if (popup) setPopup(null)
+          else if (panel) setPanel(null)
+          else if (locked) setLocked(false)
+          else onClose()
+          break
+        default: break
+      }
+      touch()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [helpOpen, popup, panel, locked, variants, state.itemId])
+
+  const fmtPos = dragMs ?? hoverMs ?? pos
+  const shownMs = dragMs ?? pos
+  const shownPct = dur > 0 ? clamp(shownMs / dur * 100, 0, 100) : 0
+  const tipPct = dur > 0 && (hoverMs !== null || dragMs !== null) ? clamp(fmtPos / dur * 100, 0, 100) : null
+  const chapterMarks = currentItem?.chapters?.length
+    ? currentItem.chapters.filter((c) => c.start > 0 && dur > 0 && c.start * 1000 < dur).map((c) => clamp(c.start * 1000 / dur * 100, 0, 100))
+    : []
+  const subReady = subEnabled && !!subUrl
+
+  return (
+    <div ref={rootRef} className={`vp-root ${controls ? 'ui-on' : 'ui-off'} ${locked ? 'is-locked' : ''}`}
+      onMouseMove={touch} onClick={onRootClick}
+      onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+      <video ref={ref} className="vp-video" src={state.url} autoPlay playsInline
+        style={{ ...aspectStyle, filter: bright !== 1 ? `brightness(${bright})` : undefined }}
+        onLoadedMetadata={(e) => setDur(e.currentTarget.duration * 1000)}
+        onDurationChange={(e) => setDur(e.currentTarget.duration * 1000)}
+        onTimeUpdate={onTime}
+        onProgress={syncBuffered}
+        onVolumeChange={(e) => { setVolume(e.currentTarget.volume); setMuted(e.currentTarget.muted) }}
+        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}>
+        {subUrl && <track key={subUrl} kind="subtitles" src={subUrl} label={subLabel} srcLang="zh" default={subEnabled} />}
+      </video>
+
+      {dmOn && dmActive.length > 0 && <div className="vh-dm-layer" aria-hidden="true">
+        {dmActive.map((d) => d.item.mode === 'scroll'
+          ? <div key={d.key} className="vh-dm-item vh-dm-scroll"
+              style={{ top: d.lane * dmLineH + 8, fontSize: dmFontSize, color: d.item.color,
+                opacity: dmOpacity, animationDuration: `${dmSpeed}s` }}>{d.item.text}</div>
+          : <div key={d.key} className="vh-dm-item vh-dm-fixed"
+              style={d.item.mode === 'top'
+                ? { top: d.lane * dmLineH + 8, fontSize: dmFontSize, color: d.item.color, opacity: dmOpacity }
+                : { bottom: d.lane * dmLineH + 96, fontSize: dmFontSize, color: d.item.color, opacity: dmOpacity }}>{d.item.text}</div>)}
+      </div>}
+
+      {hud && <div className="vp-hud">{hud}</div>}
+
+      {!playing && !locked && !popup && !panel && !helpOpen && (
+        <button className="vp-center-play" onClick={(e) => { e.stopPropagation(); toggle() }} aria-label="播放">
+          <IconPlay size={34} />
+        </button>
+      )}
+
+      {helpOpen && <div className="vh-shortcuts" onClick={(e) => { e.stopPropagation(); setHelpOpen(false) }}>
+        <div className="vh-shortcuts-card" onClick={(e) => e.stopPropagation()}>
+          <h3>快捷键</h3>
+          <p>Windows 键盘与 Android / Android TV 遥控器媒体键均可使用 · 按 ? 或 Esc 关闭</p>
+          <div className="vh-shortcuts-grid">
+            {shortcutGroups().map((g) => (
+              <div className="vh-shortcuts-group" key={g.group}>
+                <h4>{g.group}</h4>
+                {g.items.map((sc) => (
+                  <div className="vh-shortcuts-line" key={sc.action}><span>{sc.label}</span><kbd>{sc.keys.join(' / ')}</kbd></div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <button className="vh-shortcuts-close" onClick={() => setHelpOpen(false)}>关闭</button>
+        </div>
+      </div>}
+
+      {!locked && <div className="vp-top">
+        <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); onClose() }} aria-label="返回" title="返回 (Esc)">
+          <IconChevronLeft size={24} />
+        </button>
+        <div className="vp-title">
+          <strong>{state.title}</strong>
+          <span>{variants.length > 1 ? `共 ${variants.length} 个资源` : '原画'}{isFs ? ' · 全屏' : ''}</span>
+        </div>
+        <div className="vp-top-right">
+          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); screenshot() }} aria-label="截图" title="截图 (S)"><IconCamera size={19} /></button>
+          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); void pip() }} aria-label="画中画" title="画中画 (P)"><IconPip size={19} /></button>
+          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); openPopup('more') }} aria-label="更多" title="更多">
+            <IconMore size={20} />
+          </button>
+        </div>
+      </div>}
+
+      {!locked && <div className="vp-bottom">
+        <div ref={barRef} className={`vp-progress ${dragMs !== null ? 'drag' : ''}`}
+          role="slider" aria-label="播放进度" aria-valuemin={0} aria-valuemax={Math.round(dur / 1000)} aria-valuenow={Math.round(shownMs / 1000)}
+          onPointerDown={onBarDown} onPointerMove={onBarMove} onPointerUp={onBarUp} onPointerCancel={onBarUp}
+          onPointerLeave={onBarLeave} onClick={(e) => e.stopPropagation()}>
+          <div className="vp-progress-track">
+            <div className="vp-progress-buffer" style={{ width: `${clamp(buffered * 100, 0, 100)}%` }} />
+            <div className="vp-progress-played" style={{ width: `${shownPct}%` }} />
+            {chapterMarks.map((m, i) => <span key={i} className="vp-progress-chapter" style={{ left: `${m}%` }} />)}
+            <div className="vp-progress-thumb" style={{ left: `${shownPct}%` }} />
+          </div>
+          {tipPct !== null && <div className="vp-progress-tip" style={{ left: `${tipPct}%` }}>{fmtClock(fmtPos)}</div>}
+        </div>
+        <div className="vp-row">
+          <div className="vp-group">
+            <button className="vp-btn vp-btn-play" onClick={(e) => { e.stopPropagation(); toggle() }}
+              aria-label={playing ? '暂停' : '播放'} title={playing ? '暂停 (Space)' : '播放 (Space)'}>
+              {playing ? <IconPause size={26} /> : <IconPlay size={26} />}
+            </button>
+            <button className="vp-btn" onClick={(e) => { e.stopPropagation(); skip(-10) }} aria-label="后退 10 秒" title="后退 10 秒 (←)">
+              <IconBack10 size={22} />
+            </button>
+            <button className="vp-btn" onClick={(e) => { e.stopPropagation(); skip(10) }} aria-label="前进 10 秒" title="前进 10 秒 (→)">
+              <IconForward10 size={22} />
+            </button>
+            {variants.length > 1 && (
+              <button className="vp-btn vp-btn-next" onClick={(e) => { e.stopPropagation(); switchVariant(1) }} aria-label="下一个资源" title="下一个资源 (N)">
+                <IconNext size={20} />
+              </button>
+            )}
+            <span className="vp-time">{fmtClock(shownMs)}<em>/</em>{fmtClock(dur)}</span>
+          </div>
+          <div className="vp-group vp-group-right">
+            <div className="vp-vol">
+              <button className="vp-btn" onClick={(e) => { e.stopPropagation(); toggleMute() }} aria-label={muted ? '取消静音' : '静音'} title="静音 (M)">
+                {muted || volume === 0 ? <IconVolumeMute size={21} /> : <IconVolumeHigh size={21} />}
+              </button>
+              <input className="vp-vol-range" type="range" min={0} max={1} step={0.05}
+                value={muted ? 0 : volume} aria-label="音量"
+                onChange={(e) => onVolumeInput(Number(e.target.value))} onClick={(e) => e.stopPropagation()} />
+            </div>
+            <button className={`vp-btn ${subReady ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPopup('subtitle') }}
+              aria-label="字幕" title="字幕 / 音轨"><IconCc size={22} /></button>
+            <button className="vp-btn vp-btn-audio" onClick={(e) => { e.stopPropagation(); openPanel('audio') }} aria-label="音轨与音频设置" title="音轨与音频设置">
+              <IconAudio size={21} />
+            </button>
+            <button className={`vp-btn ${dmOn && danmaku.length ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPanel('danmaku') }}
+              aria-label="弹幕" title="弹幕 (D)"><IconDanmaku size={22} /></button>
+            <button className="vp-chip" onClick={(e) => { e.stopPropagation(); openPopup('speed') }} title="倍速 ( [ / ] )">
+              {formatRate(speed)}
+            </button>
+            <button className="vp-btn vp-btn-chapters" onClick={(e) => { e.stopPropagation(); openPopup('chapters') }} aria-label="章节" title="章节">
+              <IconChapters size={21} />
+            </button>
+            <button className="vp-btn" onClick={(e) => { e.stopPropagation(); toggleFullscreen() }}
+              aria-label={isFs ? '退出全屏' : '全屏'} title={isFs ? '退出全屏 (F)' : '全屏 (F)'}>
+              {isFs ? <IconExitFullscreen size={21} /> : <IconFullscreen size={21} />}
+            </button>
+          </div>
+        </div>
+      </div>}
+
+      {locked && <button className="vh-unlock" onClick={(e) => { e.stopPropagation(); setLocked(false) }}>
+        <IconLock size={16} /> 点击解锁
+      </button>}
+
+      {popup && <div className="vh-player-popup vp-popup" onClick={(e) => e.stopPropagation()}>
+        {popup === 'subtitle' && <>
+          <div className="vh-popup-head">字幕 / 音轨</div>
+          {subLabel ? <button className="vh-popup-item checked" onClick={() => { setSubEnabled(!subEnabled); setPopup(null) }}>✓ {subLabel}</button>
+            : <div className="vh-popup-empty">当前没有外挂字幕</div>}
+          <div className="sep" />
+          {currentItem?.subtitles?.length
+            ? currentItem.subtitles.map((tr) => (
+              <button className="vh-popup-item" key={tr.index} onClick={() => void loadServerSub(tr.index, tr.label)}>
+                ☁ {tr.label}{tr.external ? '（外挂）' : ''}
+              </button>
+            ))
+            : <div className="vh-popup-empty">服务器未提供字幕轨</div>}
+          <div className="sep" />
+          <button className="vh-popup-item" onClick={() => note('在线字幕搜索需配置 OpenSubtitles，并在客户端中使用')}>搜索在线字幕…</button>
+          <button className="vh-popup-item" onClick={() => subInput.current?.click()}>加载本地字幕（SRT / VTT / ASS）…</button>
+        </>}
+        {popup === 'quality' && <>
+          <div className="vh-popup-head">资源</div>
+          {variants.length ? variants.map((v) => (
+            <button className="vh-popup-item" key={v.id} onClick={() => { onSwitch?.(v); setPopup(null) }}>
+              {v.id === state.itemId ? '✓ ' : ''}{v.name}
+            </button>
+          )) : <div className="vh-popup-empty">未找到其它版本</div>}
+        </>}
+        {popup === 'speed' && <>
+          <div className="vh-popup-head">倍速</div>
+          {[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((r) => (
+            <button className={`vh-popup-item ${r === speed ? 'checked' : ''}`} key={r}
+              onClick={() => { setSpeed(r); setPopup(null) }}>{r === speed ? '✓ ' : ''}{formatRate(r)}</button>
+          ))}
+        </>}
+        {popup === 'chapters' && <>
+          <div className="vh-popup-head">章节</div>
+          {currentItem?.chapters?.length
+            ? currentItem.chapters.map((c, idx) => (
+              <button className="vh-popup-item" key={idx} onClick={() => { seek(c.start * 1000); setPopup(null); note(`跳转到 ${c.name}`) }}>
+                {fmtClock(c.start * 1000)} · {c.name}
+              </button>
+            ))
+            : <div className="vh-popup-empty">当前视频没有章节数据（需影视服务器提供章节信息）</div>}
+        </>}
+        {popup === 'more' && <>
+          <div className="vh-popup-head">更多</div>
+          <button className="vh-popup-item" onClick={() => openPopup('chapters')}>章节 / 跳过片头</button>
+          <button className="vh-popup-item" onClick={() => openPanel('video')}>视频设置（比例 / 片头）</button>
+          <button className="vh-popup-item" onClick={() => openPanel('audio')}>音频设置</button>
+          <button className="vh-popup-item" onClick={() => openPanel('subtitle')}>字幕设置</button>
+          <button className="vh-popup-item" onClick={() => openPanel('danmaku')}>弹幕设置（D）</button>
+          <button className="vh-popup-item" onClick={() => { setPopup(null); setLocked(true) }}>锁定控制层</button>
+          <button className="vh-popup-item" onClick={() => { setPopup(null); onDownload?.() }}>下载当前影片</button>
+          <button className="vh-popup-item" onClick={() => { setPopup(null); setHelpOpen(true) }}>快捷键提示（?）</button>
+        </>}
+      </div>}
+      <input ref={subInput} type="file" accept=".srt,.vtt,.ass,.ssa" hidden
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadSubtitle(f); e.target.value = '' }} />
+      <input ref={dmInput} type="file" accept=".xml,.json" hidden
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadDanmaku(f); e.target.value = '' }} />
+
+      {panel && <div className="vh-player-panel vp-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="vh-panel-tabs">
+          {(['video', 'audio', 'subtitle', 'danmaku'] as const).map((p) => (
+            <button key={p} className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>
+              {p === 'video' ? '视频' : p === 'audio' ? '音频' : p === 'subtitle' ? '字幕' : '弹幕'}
+            </button>
+          ))}
+          <button className="vh-panel-close" onClick={() => setPanel(null)}>✕</button>
+        </div>
+        {panel === 'video' && <div className="vh-panel-body">
+          <div className="vh-panel-label">屏幕宽高比</div>
+          <div className="vh-panel-chips">
+            {(['默认', '拉伸', '填充', '16:9', '4:3'] as const).map((a) => (
+              <button className={aspect === a ? 'on' : ''} key={a} onClick={() => setAspect(a)}>{a}</button>
+            ))}
+          </div>
+          <div className="vh-panel-line"><span>自动跳过片头片尾</span>
+            <button className={`vh-switch ${autoSkip ? 'on' : ''}`} onClick={() => setAutoSkip(!autoSkip)} /></div>
+          <div className="vh-panel-label">自定义片头秒数</div>
+          <div className="vh-stepper"><span>{introSec}</span><button onClick={() => setIntroSec(Math.max(0, introSec - 5))}>−</button>
+            <button onClick={() => setIntroSec(introSec + 5)}>＋</button>
+            <button className="wide" onClick={() => setIntroSec(Math.floor((ref.current?.currentTime || 0)))}>使用当前时间</button></div>
+          <div className="vh-panel-hint">片头秒数仅对本次播放生效；开启后进入片头区间会自动跳到该时间点。</div>
+        </div>}
+        {panel === 'audio' && <div className="vh-panel-body">
+          <div className="vh-panel-label">音轨</div>
+          <div className="vh-panel-value">由浏览器解码，内封音轨切换需原生客户端</div>
+          <div className="vh-panel-label">音频延迟</div>
+          <div className="vh-stepper"><span>{audioDelay.toFixed(1)}</span>
+            <button onClick={() => setAudioDelay((d) => Math.round((d - 0.1) * 10) / 10)}>−</button>
+            <button onClick={() => setAudioDelay((d) => Math.round((d + 0.1) * 10) / 10)}>＋</button></div>
+          <div className="vh-panel-hint">浏览器无法对音轨单独延时，数值仅供记录。</div>
+        </div>}
+        {panel === 'danmaku' && <div className="vh-panel-body">
+          <div className="vh-panel-line"><span>显示弹幕（{dmFiltered.length} 条）</span>
+            <button className={`vh-switch ${dmOn ? 'on' : ''}`} onClick={() => setDmOn(!dmOn)} /></div>
+          <div className="vh-panel-label">本地弹幕文件</div>
+          <button className="vh-panel-green" onClick={() => dmInput.current?.click()}>
+            {danmaku.length ? `已加载 ${danmaku.length} 条 · 更换文件` : '选择 .xml / .json 弹幕文件…'}
+          </button>
+          <div className="vh-panel-hint">支持 B 站弹幕 XML 与通用 JSON（[{'{'} time, text, mode, color {'}'}]）；在线弹幕源（弹弹play 等）需原生客户端。</div>
+          <div className="vh-panel-line"><span>字号 {dmFontSize}px</span>
+            <input type="range" min={14} max={40} step={1} value={dmFontSize} onChange={(e) => setDmFontSize(Number(e.target.value))} /></div>
+          <div className="vh-panel-line"><span>透明度 {Math.round(dmOpacity * 100)}%</span>
+            <input type="range" min={0.2} max={1} step={0.05} value={dmOpacity} onChange={(e) => setDmOpacity(Number(e.target.value))} /></div>
+          <div className="vh-panel-line"><span>滚动时长 {dmSpeed}s</span>
+            <input type="range" min={6} max={20} step={1} value={dmSpeed} onChange={(e) => setDmSpeed(Number(e.target.value))} /></div>
+          <div className="vh-panel-label">屏蔽词（逗号或空格分隔）</div>
+          <input className="vh-dm-block" value={dmBlock} onChange={(e) => setDmBlock(e.target.value)} placeholder="例如：剧透 广告 233" />
+          {danmaku.length > 0 && <div className="form-actions"><button onClick={() => { setDanmaku([]); setDmBlock('') }}>清除弹幕</button></div>}
+        </div>}
+        {panel === 'subtitle' && <div className="vh-panel-body">
+          <div className="vh-panel-label">主字幕</div>
+          <button className="vh-panel-green" onClick={() => subInput.current?.click()}>{subLabel || '加载本地字幕…'}</button>
+          <div className="vh-panel-label">字幕延时 {subDelay.toFixed(1)}s</div>
+          <div className="vh-stepper"><span>{subDelay.toFixed(1)}</span>
+            <button onClick={() => shiftCues(-0.1)}>−</button><button onClick={() => shiftCues(0.1)}>＋</button></div>
+          <div className="vh-panel-label">字幕样式</div>
+          <div className="vh-panel-line"><span>字体颜色</span><input type="color" value={subStyle.color}
+            onChange={(e) => setSubStyle({ ...subStyle, color: e.target.value })} /></div>
+          <div className="vh-panel-line"><span>边框颜色</span><input type="color" value={subStyle.border}
+            onChange={(e) => setSubStyle({ ...subStyle, border: e.target.value })} /></div>
+          <div className="vh-panel-line"><span>边框宽度 {subStyle.width.toFixed(1)}</span>
+            <input type="range" min={0} max={10} step={0.5} value={subStyle.width}
+              onChange={(e) => setSubStyle({ ...subStyle, width: Number(e.target.value) })} />
+            <button onClick={() => setSubStyle({ ...subStyle, width: 4 })}>重置</button></div>
+          <div className="vh-panel-line"><span>字幕尺寸 {subStyle.size.toFixed(1)}</span>
+            <input type="range" min={0.5} max={2} step={0.1} value={subStyle.size}
+              onChange={(e) => setSubStyle({ ...subStyle, size: Number(e.target.value) })} />
+            <button onClick={() => setSubStyle({ ...subStyle, size: 1 })}>重置</button></div>
+          <div className="vh-panel-line"><span>字幕位置 {subStyle.position.toFixed(1)}</span>
+            <input type="range" min={0} max={2} step={0.1} value={subStyle.position}
+              onChange={(e) => setSubStyle({ ...subStyle, position: Number(e.target.value) })} /></div>
+        </div>}
+      </div>}
+    </div>
+  )
+}

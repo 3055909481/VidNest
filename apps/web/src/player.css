@@ -1,0 +1,162 @@
+/* ================= 沉浸式播放器（Apple / VidHub 风自绘控制层） =================
+   仅作用于 .vp-root 内部；弹层沿用 .vh-player-popup / .vh-player-panel 的列表项样式并在此覆盖外观。 */
+
+.vp-root {
+  position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #000; color: #fff;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  font-family: var(--apple-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.vp-root:fullscreen { width: 100vw; height: 100vh; }
+.vp-root.ui-off { cursor: none; }
+.vp-video { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; background: #000; }
+
+/* 顶部与底部渐变（随控件显隐淡入淡出） */
+.vp-root::before, .vp-root::after {
+  content: ''; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none;
+  transition: opacity .28s ease;
+}
+.vp-root::before { top: 0; height: 136px; background: linear-gradient(rgba(0,0,0,.68) 0%, rgba(0,0,0,.34) 46%, transparent 100%); }
+.vp-root::after { bottom: 0; height: 196px; background: linear-gradient(transparent 0%, rgba(0,0,0,.46) 46%, rgba(0,0,0,.84) 100%); }
+.vp-root.ui-off::before, .vp-root.ui-off::after { opacity: 0; }
+
+/* 顶栏 */
+.vp-top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 18px 22px 0; transition: opacity .28s ease, transform .28s ease;
+}
+.vp-root.ui-off .vp-top { opacity: 0; transform: translateY(-6px); pointer-events: none; }
+.vp-title { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.vp-title strong {
+  font-size: 16px; font-weight: 600; letter-spacing: -.1px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; text-shadow: 0 1px 10px rgba(0,0,0,.45);
+}
+.vp-title span { font-size: 12px; color: rgba(255,255,255,.62); letter-spacing: .1px; }
+.vp-top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+
+/* 按钮 */
+.vp-btn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; flex: none;
+  border: none; border-radius: 50%; background: transparent; color: rgba(255,255,255,.92); cursor: pointer;
+  transition: background .16s ease, color .16s ease, transform .14s ease;
+}
+.vp-btn:hover { background: rgba(255,255,255,.16); color: #fff; }
+.vp-btn:active { transform: scale(.93); }
+.vp-btn.on { color: #2fd3c8; }
+.vp-btn.on:hover { background: rgba(47,211,200,.16); }
+.vp-btn:focus-visible, .vp-chip:focus-visible, .vp-center-play:focus-visible { outline: 2px solid rgba(47,211,200,.85); outline-offset: 2px; }
+.vp-glass {
+  background: rgba(34,34,38,.5); border: 1px solid rgba(255,255,255,.08);
+  backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+.vp-glass:hover { background: rgba(54,54,60,.64); }
+.vp-btn-play { width: 46px; height: 46px; }
+
+/* 底栏 */
+.vp-bottom {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column; gap: 4px;
+  padding: 0 22px 16px; transition: opacity .28s ease, transform .28s ease;
+}
+.vp-root.ui-off .vp-bottom { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.vp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.vp-group { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
+.vp-group-right { gap: 4px; flex: none; }
+.vp-time {
+  margin-left: 10px; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.9);
+  font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 1px 6px rgba(0,0,0,.4);
+}
+.vp-time em { font-style: normal; opacity: .42; margin: 0 4px; }
+.vp-chip {
+  height: 30px; padding: 0 11px; margin: 0 2px; flex: none; border: 1px solid rgba(255,255,255,.1); border-radius: 9px;
+  background: rgba(255,255,255,.13); color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  font-variant-numeric: tabular-nums; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  transition: background .16s ease;
+}
+.vp-chip:hover { background: rgba(255,255,255,.24); }
+
+/* 音量（桌面悬停展开） */
+.vp-vol { display: flex; align-items: center; }
+.vp-vol-range {
+  width: 0; height: 4px; margin: 0; padding: 0; border: none; opacity: 0; overflow: hidden;
+  accent-color: #fff; cursor: pointer; transition: width .2s ease, opacity .2s ease, margin .2s ease;
+}
+.vp-vol:hover .vp-vol-range, .vp-vol:focus-within .vp-vol-range { width: 86px; opacity: 1; margin: 0 8px 0 4px; }
+
+/* 进度条 */
+.vp-progress {
+  position: relative; height: 24px; display: flex; align-items: center; cursor: pointer;
+  touch-action: none; padding: 0 2px;
+}
+.vp-progress-track { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(255,255,255,.24); transition: height .16s ease; }
+.vp-progress:hover .vp-progress-track, .vp-progress.drag .vp-progress-track { height: 6px; }
+.vp-progress-buffer { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: rgba(255,255,255,.34); }
+.vp-progress-played { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: #fff; }
+.vp-progress-chapter { position: absolute; top: -1px; bottom: -1px; width: 2px; border-radius: 1px; background: rgba(0,0,0,.38); }
+.vp-progress-thumb {
+  position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+  background: #fff; transform: translateY(-50%) scale(0); transition: transform .16s ease;
+  box-shadow: 0 1px 8px rgba(0,0,0,.45);
+}
+.vp-progress:hover .vp-progress-thumb, .vp-progress.drag .vp-progress-thumb { transform: translateY(-50%) scale(1); }
+.vp-progress-tip {
+  position: absolute; bottom: 26px; left: 0; transform: translateX(-50%); padding: 4px 9px; border-radius: 8px;
+  background: rgba(28,28,30,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  font-size: 12px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+}
+
+/* 中央播放键 / 手势 HUD */
+.vp-center-play {
+  position: absolute; left: 50%; top: 50%; z-index: 3; transform: translate(-50%, -50%);
+  width: 76px; height: 76px; padding: 0 0 0 4px; display: grid; place-items: center; cursor: pointer;
+  border-radius: 50%; border: 1px solid rgba(255,255,255,.14); color: #fff;
+  background: rgba(30,30,32,.5); backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%);
+  transition: transform .18s ease, background .18s ease;
+}
+.vp-center-play:hover { transform: translate(-50%, -50%) scale(1.06); background: rgba(46,46,50,.64); }
+.vp-hud {
+  position: absolute; left: 50%; top: 46%; z-index: 5; transform: translate(-50%, -50%);
+  min-width: 96px; padding: 12px 22px; border-radius: 16px; text-align: center; pointer-events: none;
+  font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: rgba(28,28,30,.8); border: 1px solid rgba(255,255,255,.08);
+  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+
+/* 弹层外观覆盖（结构沿用 .vh-player-popup / .vh-player-panel） */
+.vp-root .vh-player-popup.vp-popup {
+  position: absolute; top: auto; right: 24px; bottom: 92px; z-index: 6; width: 276px; max-height: 60vh;
+  padding: 6px 0; border-radius: 16px; border: 1px solid rgba(255,255,255,.1);
+  background: rgba(36,36,40,.86); box-shadow: 0 22px 60px rgba(0,0,0,.55);
+  backdrop-filter: blur(30px) saturate(170%); -webkit-backdrop-filter: blur(30px) saturate(170%);
+}
+.vp-root .vh-player-panel.vp-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(420px, 92vw); overflow: auto;
+  border-left: 1px solid rgba(255,255,255,.08); background: rgba(24,24,27,.92);
+  box-shadow: -20px 0 60px rgba(0,0,0,.5); backdrop-filter: blur(32px) saturate(170%); -webkit-backdrop-filter: blur(32px) saturate(170%);
+}
+.vp-root .vh-unlock { z-index: 5; display: inline-flex; align-items: center; gap: 6px; }
+.vp-root .vh-shortcuts { z-index: 7; }
+
+/* 移动端（按平台标记切换，避免媒体查询叠加导致布局错乱） */
+:root[data-platform="mobile"] .vp-top { padding: 12px 14px 0; gap: 8px; }
+:root[data-platform="mobile"] .vp-title strong { font-size: 15px; }
+:root[data-platform="mobile"] .vp-top-right { gap: 4px; }
+:root[data-platform="mobile"] .vp-btn { width: 36px; height: 36px; }
+:root[data-platform="mobile"] .vp-btn-play { width: 40px; height: 40px; }
+:root[data-platform="mobile"] .vp-bottom { padding: 0 12px 12px; }
+:root[data-platform="mobile"] .vp-row { gap: 6px; }
+:root[data-platform="mobile"] .vp-group { gap: 0; }
+:root[data-platform="mobile"] .vp-group-right { gap: 2px; }
+:root[data-platform="mobile"] .vp-time { margin-left: 4px; font-size: 11px; letter-spacing: -.2px; }
+:root[data-platform="mobile"] .vp-time em { margin: 0 2px; }
+:root[data-platform="mobile"] .vp-chip { height: 28px; padding: 0 8px; margin: 0; font-size: 12px; }
+:root[data-platform="mobile"] .vp-vol,
+:root[data-platform="mobile"] .vp-btn-audio,
+:root[data-platform="mobile"] .vp-btn-chapters,
+:root[data-platform="mobile"] .vp-btn-next { display: none; }
+:root[data-platform="mobile"] .vp-progress { height: 28px; }
+:root[data-platform="mobile"] .vp-progress-thumb { transform: translateY(-50%) scale(1); width: 12px; height: 12px; margin-left: -6px; }
+:root[data-platform="mobile"] .vp-root .vh-player-popup.vp-popup { left: 10px; right: 10px; bottom: 84px; width: auto; }
+:root[data-platform="mobile"] .vp-root .vh-player-panel.vp-panel {
+  top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 72vh; border-left: none;
+  border-radius: 18px 18px 0 0; border-top: 1px solid rgba(255,255,255,.1);
+}
+:root[data-platform="mobile"] .vp-center-play { width: 66px; height: 66px; }
