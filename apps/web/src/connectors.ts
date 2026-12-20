@@ -3,14 +3,22 @@
 // 播放优先使用上游直链（AList raw_url / Emby api_key / Plex token），只有需要 Basic 认证的
 // WebDAV 才用短时签名令牌走桥。桌面端/移动端使用原生网络栈，完全不经过桥。
 import { api, absUrl } from './api'
-import { identityHeaders, embyAuthorization } from './identity'
+import { identityHeaders, embyAuthorization, embyAuthHeader } from './identity'
 import { normalizeUrl, joinHostPort } from './storageCatalog'
 import { isNative, nativeInvoke, convertFileSrc, type NativeEntry } from './native'
 import {
-  serverBaseCandidates, serviceReachable, mapLimit, type ServerCandidate, type DiagEntry,
+  serverBaseCandidates, serviceReachable, mapLimit, candidateConfig, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
 import type { FileSource, MediaChapter, MediaServer, SubtitleTrack } from './config'
 import { embyChapters, embySubtitles, embySubtitleUrl, type EmbyItem } from './embyMeta'
+import {
+  detectProtocol, parseRetryAfter, cooldownRemaining, rateLimitMessage, privateProtocolHint,
+  probePaths, protocolLabel, type ServerProtocol,
+} from './serverProtocol'
+import {
+  buildCustomLoginRequest, extractCustomToken, buildCustomLibrariesRequest, buildCustomItemsRequest,
+  parseCustomLibraries, parseCustomItems, buildCustomStreamUrl, isCustomAdapter, type CustomAdapterSpec,
+} from './customAdapter'
 
 export interface DirEntry { path: string; name: string; isDir: boolean; size?: number }
 export interface VideoFile {
@@ -139,88 +147,109 @@ async function call(c: Call): Promise<Reply> {
   }
 }
 
-export interface ProbeResult { candidate: ServerCandidate; status: number; body: string }
+export interface ProbeResult {
+  candidate: ServerCandidate; status: number; body: string
+  protocol?: ServerProtocol; product?: string; version?: string; compat?: boolean
+}
 
 /**
- * 逐个候选地址探测免鉴权端点，找到真正可达的地址并回报修正参数。
- * 解决历史配置把 https 站点存成 http:8096 / 端口或反代路径不对导致的「读取没反应」。
+ * 逐个候选地址探测免鉴权端点，识别协议（Emby / Jellyfin / Plex / 兼容模式）并回报修正参数。
+ * 私有品牌（飞牛 / 绿联 / 极空间 / KinoFlow）会按顺序尝试兼容路径，失败时给出对应操作引导。
  */
 export async function probeServer(ms: MediaServer, verifiedBase?: string): Promise<ProbeResult> {
   const candidates = serverBaseCandidates(ms)
   if (!candidates.length) throw new Error('服务器地址为空，请到「影视服务器」页编辑配置')
-  const path = ms.kind === 'plex' ? '/identity' : '/System/Info/Public'
+  if (isCustomAdapter(ms)) {
+    const c = candidates.find((x) => x.primary) || candidates[0]
+    diag('info', '地址探测', `自定义适配器：跳过协议探测，使用 ${c.url}`)
+    return { candidate: c, status: 200, body: '', protocol: 'custom' }
+  }
+  const paths = probePaths(ms.kind)
   const headers = { ...identityHeaders(), ...serverHeaders(ms, ms.token || '') }
   const errors: string[] = []
   const strong: ProbeResult[] = []
   const weak: ProbeResult[] = []
   const viaLabel = mode === 'bridge' ? '（连接桥）' : ''
 
-  // 上次已验证可用的地址优先直连命中，跳过全部候选探测（常规刷新只发 1 个请求）
+  const tryOne = async (c: ServerCandidate, path: string): Promise<Reply | null> => {
+    const req: Call = { url: c.url + path, method: 'GET', headers }
+    try {
+      return mode === 'bridge' ? await viaBridge(req, PROBE_TIMEOUT) : await direct(req, PROBE_TIMEOUT)
+    } catch (e) {
+      errors.push(`${c.url}${path} → ${String(e)}`)
+      diag('error', '地址探测', `${c.url}${path}：${String(e)}`)
+      return null
+    }
+  }
+
+  const inspect = (c: ServerCandidate, path: string, r: Reply, cost: number): ProbeResult | null => {
+    const info = detectProtocol(ms.kind, r.body, r.status)
+    if (info) {
+      const result: ProbeResult = {
+        candidate: c, status: r.status, body: r.body,
+        protocol: info.protocol, product: info.product, version: info.version, compat: info.compat,
+      }
+      diag('ok', '地址探测', `${c.url}${path} 已识别 ${info.product}${info.version ? ' ' + info.version : ''}${info.compat ? '（兼容模式）' : ''}`, cost)
+      return result
+    }
+    if (serviceReachable(r.status)) {
+      weak.push({ candidate: c, status: r.status, body: r.body })
+      diag('info', '地址探测', `${c.url}${path} 返回 HTTP ${r.status}${viaLabel}，未识别到协议标识`, cost)
+    } else {
+      errors.push(`${c.url}${path} → HTTP ${r.status}`)
+      diag('error', '地址探测', `${c.url}${path} → HTTP ${r.status}${viaLabel}`, cost)
+    }
+    return null
+  }
+
+  // 已验证地址快路径：命中即跳过其余候选
   if (verifiedBase) {
     const known = candidates.find((c) => c.url === verifiedBase)
     if (known) {
-      const req: Call = { url: known.url + path, method: 'GET', headers }
-      try {
-        const r = mode === 'bridge'
-          ? await viaBridge(req, PROBE_TIMEOUT)
-          : await direct(req, PROBE_TIMEOUT)
-        if (r.status === 200 && /ServerName|LocalAddress|MediaContainer|Version|Id"/i.test(r.body)) {
-          diag('ok', '地址探测', `命中已验证地址 ${known.url}`)
-          return { candidate: known, status: r.status, body: r.body }
-        }
-        diag('info', '地址探测', `已验证地址 ${known.url} 返回 HTTP ${r.status}，改走候选探测`)
-      } catch (e) { diag('info', '地址探测', `已验证地址 ${known.url} 不可用：${String(e)}，改走候选探测`) }
+      for (const path of paths) {
+        const started = Date.now()
+        const r = await tryOne(known, path)
+        if (!r) continue
+        const hit = inspect(known, path, r, Date.now() - started)
+        if (hit) { diag('ok', '地址探测', `命中已验证地址 ${known.url}`); return hit }
+      }
     }
   }
 
-  // 候选地址并发探测（有界并发 4）：不再逐个等超时，整体最多一个超时周期
+  // 候选地址并发（每个候选内按路径顺序尝试）
   await mapLimit(candidates, 4, async (c) => {
-    const started = Date.now()
-    const req: Call = { url: c.url + path, method: 'GET', headers }
-    diag('info', '地址探测', `尝试 ${shortUrl(req.url)}`)
-    try {
-      const r = mode === 'bridge'
-        ? await viaBridge(req, PROBE_TIMEOUT)
-        : await direct(req, PROBE_TIMEOUT)
-      const result: ProbeResult = { candidate: c, status: r.status, body: r.body }
-      const identified = r.status === 200 && /ServerName|LocalAddress|MediaContainer|Version|Id"/i.test(r.body)
-      if (identified) {
-        strong.push(result)
-        diag('ok', '地址探测', `${c.url} 可用${viaLabel}（HTTP ${r.status}，已识别服务器）`, Date.now() - started)
-      } else if (serviceReachable(r.status)) {
-        weak.push(result)
-        diag('info', '地址探测', `${c.url} 返回 HTTP ${r.status}${viaLabel}`, Date.now() - started)
-      } else {
-        errors.push(`${c.url} → HTTP ${r.status}`)
-        diag('error', '地址探测', `${c.url} → HTTP ${r.status}${viaLabel}`, Date.now() - started)
-      }
-    } catch (e) {
-      errors.push(`${c.url} → ${String(e)}`)
-      diag('error', '地址探测', `${c.url}：${String(e)}`, Date.now() - started)
+    if (verifiedBase && c.url === verifiedBase) return
+    for (const path of paths) {
+      const started = Date.now()
+      diag('info', '地址探测', `尝试 ${shortUrl(c.url + path)}`)
+      const r = await tryOne(c, path)
+      if (!r) continue
+      const hit = inspect(c, path, r, Date.now() - started)
+      if (hit) { strong.push(hit); break }
     }
   })
 
-  // 浏览器 CORS 场景：直连全失败时只对原配置试一次连接桥
+  // CORS：直连全失败时对第一个候选试一次桥
   if (!strong.length && !weak.length && mode === 'auto') {
     const c = candidates[0]
-    try {
-      const r = await viaBridge({ url: c.url + path, method: 'GET', headers }, PROBE_TIMEOUT)
-      if (serviceReachable(r.status)) {
-        diag('ok', '地址探测', `${c.url} 经连接桥可用（HTTP ${r.status}）`)
-        return { candidate: c, status: r.status, body: r.body }
-      }
-    } catch (bridgeErr) { diag('info', '连接桥', `不可用：${String(bridgeErr)}`) }
+    for (const path of paths) {
+      try {
+        const r = await viaBridge({ url: c.url + path, method: 'GET', headers }, PROBE_TIMEOUT)
+        const hit = inspect(c, path, r, 0)
+        if (hit) return hit
+        if (serviceReachable(r.status)) break
+      } catch (bridgeErr) { diag('info', '连接桥', `不可用：${String(bridgeErr)}`) }
+    }
   }
-  // 原配置优先，其次按候选顺序；强匹配（识别到服务器标识）优先于弱匹配
   const rank = (x: ProbeResult) => candidates.findIndex((c) => c.url === x.candidate.url)
   strong.sort((a, b) => rank(a) - rank(b))
-  weak.sort((a, b) => rank(a) - rank(b))
+  weak.sort((a, b) => candidates.findIndex((c) => c.url === a.candidate.url) - candidates.findIndex((c) => c.url === b.candidate.url))
   if (strong.length) return strong[0]
   if (weak.length) {
-    diag('ok', '地址探测', `未找到强匹配，采用可响应的 ${weak[0].candidate.url}（HTTP ${weak[0].status}）`)
+    diag('ok', '地址探测', `未识别到协议标识，采用可响应的 ${weak[0].candidate.url}（HTTP ${weak[0].status}）`)
     return weak[0]
   }
-  throw new Error(`所有候选地址均不可达：\n${errors.join('\n')}`)
+  throw new Error(`所有候选地址均不可达：\n${errors.join('\n')}\n提示：${privateProtocolHint(ms.kind)}`)
 }
 
 function checked(r: Reply, what: string): Reply {
@@ -507,18 +536,43 @@ export function serverHeaders(ms: MediaServer, token = ''): Record<string, strin
       'X-Plex-Product': 'VidHub', 'X-Plex-Version': '1.0.0', 'X-Plex-Device': 'VidHub',
     }
   }
+  if (isCustomAdapter(ms)) {
+    return { ...identityHeaders(), Accept: 'application/json', ...(ms.adapter?.headers || {}) }
+  }
   const t = token || ms.token || ''
   return {
     ...identityHeaders(), 'X-Emby-Authorization': EMBY_AUTH, 'X-Emby-Token': t,
-    ...(t ? { Authorization: `MediaBrowser Token="${t}"` } : {}),
+    // Jellyfin 10.9+ 需要完整 MediaBrowser 授权头（含 Client / Device / DeviceId / Version）；
+    // 同时保留 X-Emby-Token 兼容旧版 Emby。
+    ...(t ? { Authorization: embyAuthHeader(t) } : {}),
     Accept: 'application/json',
   }
 }
 
+// 限流冷却：按服务器记录 429 后的冷却截止时间，期间直接提示剩余秒数，避免继续打服务器触发风控
+const cooldowns = new Map<string, number>()
+const cooldownKey = (ms: MediaServer) => `${ms.id}|${serverBase(ms)}`
+function assertNotCooling(ms: MediaServer) {
+  const left = cooldownRemaining(cooldowns.get(cooldownKey(ms)) || 0)
+  if (left > 0) throw new Error(rateLimitMessage(ms.kind, left))
+}
+function retryAfterOf(r: Reply): string | undefined {
+  return r.headers['retry-after'] ?? r.headers['Retry-After'] ?? r.headers['x-ratelimit-reset'] ?? r.headers['X-RateLimit-Reset']
+}
+
 async function serverCall(ms: MediaServer, path: string, token = '', init?: { method?: 'GET' | 'POST'; body?: string }): Promise<Reply> {
+  assertNotCooling(ms)
   const method = init?.method || 'GET'
   const headers = { ...serverHeaders(ms, token), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) }
-  return checked(await call({ url: serverBase(ms) + path, method, headers, body: init?.body }), '影视服务器请求')
+  const r = await call({ url: serverBase(ms) + path, method, headers, body: init?.body })
+  if (r.status === 429 || r.status === 503) {
+    const until = parseRetryAfter(retryAfterOf(r))
+    cooldowns.set(cooldownKey(ms), until)
+    const left = cooldownRemaining(until)
+    diag('error', '限流冷却', `${shortUrl(serverBase(ms) + path)} → HTTP ${r.status}，冷却 ${left} 秒`)
+    if (r.status === 429) throw new Error(rateLimitMessage(ms.kind, left))
+  }
+  return checked(r, '影视服务器请求')
 }
 
 async function embyToken(ms: MediaServer): Promise<string> {
@@ -535,6 +589,28 @@ async function embyToken(ms: MediaServer): Promise<string> {
 }
 
 export async function serverLogin(ms: MediaServer): Promise<string> {
+  if (isCustomAdapter(ms)) {
+    const spec = ms.adapter as CustomAdapterSpec
+    const base = serverBase(ms)
+    if (spec.login?.path) {
+      const req = buildCustomLoginRequest(spec, base, ms.username || '', ms.password || '')
+      if (!req) throw new Error('自定义适配器缺少 login 配置')
+      assertNotCooling(ms)
+      const r = await call({ url: req.url, method: req.method, headers: req.headers, body: req.body })
+      if (r.status === 429) throw new Error(rateLimitMessage(ms.kind, cooldownRemaining(parseRetryAfter(retryAfterOf(r)))))
+      if (r.status < 200 || r.status >= 300) {
+        throw new Error(`自定义适配器登录失败：HTTP ${r.status}${r.body ? ' · ' + r.body.slice(0, 120) : ''}`)
+      }
+      let json: unknown = null
+      try { json = r.json() } catch { /* 非 JSON 响应 */ }
+      const token = extractCustomToken(spec, json)
+      if (!token) throw new Error('自定义适配器登录成功但未找到令牌字段，请检查 login.tokenPath')
+      diag('ok', '自定义适配器', `登录成功：${shortUrl(req.url)}`)
+      return token
+    }
+    if (!ms.token) throw new Error('自定义适配器未配置 login，请填写「API 密钥 / 令牌」')
+    return ms.token
+  }
   if (isPlex(ms)) {
     if (!ms.token) throw new Error('Plex 必须填写 X-Plex-Token（在 plex.tv/web 打开影片的「查看 XML」，URL 里 X-Plex-Token= 即为令牌）')
     // 用 /identity 验证令牌与连通性
@@ -546,13 +622,27 @@ export async function serverLogin(ms: MediaServer): Promise<string> {
   return token
 }
 
-export async function serverTest(ms: MediaServer): Promise<{ token: string; folders: number }> {
-  const token = await serverLogin(ms)
-  const folders = await serverFolders(ms, token)
-  return { token, folders: folders.length }
+export async function serverTest(ms: MediaServer): Promise<{ token: string; folders: number; protocolInfo: string }> {
+  const probe = await probeServer(ms)
+  const active: MediaServer = { ...ms, ...candidateConfig(probe.candidate) }
+  const token = await serverLogin(active)
+  const folders = await serverFolders(active, token)
+  const protocolInfo = probe.protocol === 'custom'
+    ? '自定义适配器'
+    : probe.protocol
+      ? `${probe.product || protocolLabel(probe.protocol)}${probe.version ? ' ' + probe.version : ''}${probe.compat ? '（兼容模式）' : ''}`
+      : '未识别协议'
+  return { token, folders: folders.length, protocolInfo }
 }
 
 export async function serverFolders(ms: MediaServer, token: string): Promise<ServerMediaFolder[]> {
+  if (isCustomAdapter(ms)) {
+    const spec = ms.adapter as CustomAdapterSpec
+    const req = buildCustomLibrariesRequest(spec, serverBase(ms), token)
+    assertNotCooling(ms)
+    const r = await call({ url: req.url, method: req.method, headers: req.headers })
+    return parseCustomLibraries(spec, checked(r, '自定义适配器库列表请求').json())
+  }
   if (isPlex(ms)) {
     const r = await serverCall(ms, '/library/sections', token)
     const dirs = r.json().MediaContainer?.Directory ?? []
@@ -577,6 +667,7 @@ export async function serverFolders(ms: MediaServer, token: string): Promise<Ser
 export async function fetchServerSubtitle(
   ms: MediaServer, token: string, itemId: string, index: number, mediaSourceId?: string,
 ): Promise<string> {
+  if (isCustomAdapter(ms)) throw new Error('自定义适配器暂不支持服务器字幕，请加载本地字幕')
   const r = await call({ url: embySubtitleUrl(serverBase(ms), itemId, index, mediaSourceId, token), method: 'GET', headers: serverHeaders(ms, token) })
   if (r.status < 200 || r.status >= 300) throw new Error(`字幕读取失败：HTTP ${r.status}`)
   const body = r.body || ''
@@ -585,6 +676,14 @@ export async function fetchServerSubtitle(
 }
 
 export async function serverItems(ms: MediaServer, token: string, folderId?: string): Promise<VideoFile[]> {
+  if (isCustomAdapter(ms)) {
+    if (!folderId) return []
+    const spec = ms.adapter as CustomAdapterSpec
+    const req = buildCustomItemsRequest(spec, serverBase(ms), token, folderId)
+    assertNotCooling(ms)
+    const r = await call({ url: req.url, method: req.method, headers: req.headers })
+    return parseCustomItems(spec, checked(r, '自定义适配器条目请求').json(), serverBase(ms), token)
+  }
   if (isPlex(ms)) {
     if (!folderId) return []
     const r = await serverCall(ms, `/library/sections/${encodeURIComponent(folderId)}/all`, token)
@@ -602,13 +701,20 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       }]
     })
   }
-  const q = new URLSearchParams({
-    Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-    Fields: 'Path,MediaSources,Overview,Genres,Chapters', Limit: '500',
-  })
-  if (folderId) q.set('ParentId', folderId)
-  const r = await serverCall(ms, '/Items?' + q.toString(), token)
-  const items = r.json().Items ?? []
+  // 分页读取（每页 500，最多 4 页 / 2000 条），避免大库只拿到第一页
+  const items: EmbyItem[] = []
+  for (let page = 0, start = 0; page < 4; page++) {
+    const q = new URLSearchParams({
+      Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
+      Fields: 'Path,MediaSources,Overview,Genres,Chapters', Limit: '500', StartIndex: String(start),
+    })
+    if (folderId) q.set('ParentId', folderId)
+    const r = await serverCall(ms, '/Items?' + q.toString(), token)
+    const pageItems = (r.json().Items ?? []) as EmbyItem[]
+    items.push(...pageItems)
+    if (pageItems.length < 500) break
+    start += pageItems.length
+  }
   return items.map((x: EmbyItem) => ({
     path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
     size: x.MediaSources?.[0]?.Size ?? 0,
@@ -621,6 +727,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
 }
 
 export function serverPlayUrl(ms: MediaServer, token: string, itemId: string): string {
+  if (isCustomAdapter(ms)) return buildCustomStreamUrl(ms.adapter as CustomAdapterSpec, serverBase(ms), token, itemId)
   if (isPlex(ms)) return `${serverBase(ms)}${itemId.startsWith('/') ? '' : '/'}${itemId}?X-Plex-Token=${encodeURIComponent(token)}`
   return `${serverBase(ms)}/Videos/${encodeURIComponent(itemId)}/stream?Static=true&api_key=${encodeURIComponent(token)}`
 }

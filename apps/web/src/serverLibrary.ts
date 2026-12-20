@@ -3,6 +3,7 @@
 import type { LibraryItem, MediaServer } from './config'
 import { probeServer, serverFolders, serverItems, serverLogin, type VideoFile } from './connectors'
 import { candidateConfig, cleanHost, mapLimit, readSyncMeta } from './serverProbe'
+import { protocolLabel } from './serverProtocol'
 import { makeItem, parseName, type MetaResult } from './scraper'
 
 export const serverSourceId = (ms: MediaServer): string => `server:${ms.id}`
@@ -43,6 +44,8 @@ export interface ServerImportResult {
   fixed?: Partial<MediaServer>
   base: string
   errors: string[]
+  /** 探测识别出的协议描述（如 Jellyfin 10.9.1 / 兼容模式），用于界面提示 */
+  protocolInfo?: string
 }
 
 export interface ImportReady {
@@ -82,6 +85,11 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
   const folders = await serverFolders(active, token)
   const patch = probe.candidate.primary ? undefined : { ...fixed, host: cleanHost(ms.host) }
   events.onReady?.({ token, base: probe.candidate.url, fixed: patch, folders: folders.length })
+  const protocolInfo = probe.protocol === 'custom'
+    ? '自定义适配器'
+    : probe.protocol
+      ? `${probe.product || protocolLabel(probe.protocol)}${probe.version ? ' ' + probe.version : ''}${probe.compat ? '（兼容模式）' : ''}`
+      : undefined
   step(`共 ${folders.length} 个媒体库，${Math.min(FOLDER_CONCURRENCY, folders.length)} 路并发读取`)
 
   const byPath = new Map<string, VideoFile>()
@@ -104,7 +112,7 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
   if (folders.length && !byPath.size && errors.length) throw new Error(`所有媒体库读取失败：${errors[0]}`)
   step(`完成：导入 ${byPath.size} 部影片`)
   return {
-    token, folders: folders.length, base: probe.candidate.url, errors,
+    token, folders: folders.length, base: probe.candidate.url, errors, protocolInfo,
     items: [...byPath.values()].map((v) => serverItemToLibraryItem(active, v)),
     ...(patch ? { fixed: patch } : {}),
   }

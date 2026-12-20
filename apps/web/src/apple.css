@@ -254,3 +254,10 @@ button:active { transform: scale(.97); }
 .vh-gesture-hud { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 5;
   background: rgba(0,0,0,.62); color: #fff; padding: 10px 20px; border-radius: 999px; font-size: 14px;
   pointer-events: none; backdrop-filter: blur(10px); }
+
+/* ---------- 自定义适配器 JSON 编辑 ---------- */
+.vh-adapter-json { width: 100%; min-height: 220px; resize: vertical; background: #12161d; border: 1px solid rgba(255,255,255,.1);
+  border-radius: 10px; padding: 12px; color: #d8dee9; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px; line-height: 1.55; outline: none; tab-size: 2; }
+.vh-adapter-json:focus { border-color: var(--apple-accent-dark); }
+:root[data-theme="light"] .vh-adapter-json { background: #f6f7f9; border-color: rgba(0,0,0,.1); color: #1f2937; }

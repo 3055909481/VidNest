@@ -24,6 +24,7 @@ import { matchShortcut, shortcutGroups, type ShortcutAction } from './shortcuts'
 import { activeDanmaku, danmakuDensity, filterDanmaku, parseBlockWords, parseDanmaku, type DanmakuItem } from './danmaku'
 import { assToVtt, looksLikeAss } from './ass'
 import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
+import { CUSTOM_ADAPTER_TEMPLATE, validateCustomAdapter } from './customAdapter'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
 
 type Tab = 'home' | 'discover' | 'sources' | 'servers' | 'settings'
@@ -324,13 +325,14 @@ export default function App() {
       })
       writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
       void pushConfig('library_index', cfgRef.current)
+      const proto = r.protocolInfo ? `；已识别 ${r.protocolInfo}` : ''
       const text = r.items.length
-        ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片${r.fixed ? `；地址已自动修正为 ${r.base}` : ''}${r.errors.length ? `（${r.errors.length} 个媒体库读取失败）` : ''}`
-        : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目；请检查账号权限，或到「影视服务器」页编辑配置`
+        ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片${proto}${r.fixed ? `；地址已自动修正为 ${r.base}` : ''}${r.errors.length ? `（${r.errors.length} 个媒体库读取失败）` : ''}`
+        : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目${proto}；请检查账号权限，或到「影视服务器」页编辑配置`
       if (!silent) {
         setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
         setServerError(r.items.length ? '' : text)
-        notify(r.items.length ? `已导入 ${r.items.length} 部影片` : '未读取到影片，首页已显示诊断信息')
+        notify(r.items.length ? `已导入 ${r.items.length} 部影片${r.protocolInfo ? `（${r.protocolInfo}）` : ''}` : '未读取到影片，首页已显示诊断信息')
         switchTab('home')
       } else if (r.items.length && received) {
         notify(`后台已更新 ${received} 部影片`)
@@ -1209,6 +1211,9 @@ function ServersPage(props: {
       scheme: (form.scheme === 'https' ? 'https' : 'http'),
       path: form.path || parsed?.path || '', username: form.username || '', password: form.password || '',
       token: form.token || '', auth_mode: form.token ? 'token' : 'password', sync_enabled: form.sync !== 'false',
+      ...(kind === 'custom' && form.adapter ? (() => {
+        try { return { adapter: JSON.parse(form.adapter) } } catch { return {} }
+      })() : {}),
     }
   }
 
@@ -1228,6 +1233,7 @@ function ServersPage(props: {
       name: serverDisplayName(ms), host: ms.host, port: String(ms.port), scheme: ms.scheme,
       path: ms.path || '', username: ms.username || '', password: ms.password || '',
       token: ms.token || '', sync: ms.sync_enabled === false ? 'false' : 'true',
+      adapter: ms.adapter ? JSON.stringify(ms.adapter, null, 2) : '',
     })
     setError(''); setOk(''); setFormOpen(true)
   }
@@ -1235,6 +1241,12 @@ function ServersPage(props: {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!form.host) { setError('请填写服务器地址'); return }
+    if (kind === 'custom') {
+      let parsedSpec: unknown
+      try { parsedSpec = JSON.parse(form.adapter || '') } catch (err) { setError(`适配器 JSON 解析失败：${String(err)}`); return }
+      const bad = validateCustomAdapter(parsedSpec)
+      if (bad) { setError(`适配器配置有误：${bad}`); return }
+    }
     onSave(draft(), editingId || undefined)
     setFormOpen(false); setError(''); setOk('')
   }
@@ -1243,7 +1255,7 @@ function ServersPage(props: {
     setBusy(true); setError(''); setOk('')
     try {
       const r = await serverTest({ ...draft(), id: 'test', addedAt: Date.now() })
-      setOk(`连接成功：识别到 ${r.folders} 个媒体库（VidHub 身份）`)
+      setOk(`连接成功：识别到 ${r.folders} 个媒体库 · ${r.protocolInfo}`)
     } catch (e) { setError(`连接失败：${String(e)}`) }
     finally { setBusy(false) }
   }
@@ -1282,9 +1294,9 @@ function ServersPage(props: {
             <button className="vh-top-btn" type="submit">{editingId ? '保存' : '添加'}</button>
           </div>
           <div className="server-kind-tabs">
-            {SERVER_SPECS.slice(0, 7).map((s) => <button type="button" key={s.kind}
+            {SERVER_SPECS.map((s) => <button type="button" key={s.kind}
               className={kind === s.kind ? 'chip active' : 'chip'}
-              onClick={() => { setKind(s.kind); setForm((f) => ({ ...f, port: s.defaultPort, scheme: s.defaultScheme })) }}>{s.label}</button>)}
+              onClick={() => { setKind(s.kind); setForm((f) => ({ ...f, port: s.defaultPort, scheme: s.defaultScheme, adapter: s.kind === 'custom' ? (f.adapter || JSON.stringify(CUSTOM_ADAPTER_TEMPLATE, null, 2)) : f.adapter })) }}>{s.label}</button>)}
           </div>
           {field('name', '名称', '选填(自动获取)')}
           <div className="vh-toggle-row"><span>是否允许云端同步</span>
@@ -1299,6 +1311,15 @@ function ServersPage(props: {
           {field('username', '用户名', '必填')}
           {field('password', '密码', '选填', 'password')}
           {field('token', 'API 密钥 / X-Plex-Token', '选填，免账号密码登录', 'password')}
+          {kind === 'custom' && (
+            <label className="vh-field" key="adapter">
+              <span>适配器配置（JSON）</span>
+              <textarea className="vh-adapter-json" rows={14} value={form.adapter || ''} spellCheck={false}
+                placeholder="点击上方「自定义适配器」可载入示例模板"
+                onChange={(e) => { setForm((f) => ({ ...f, adapter: e.target.value })); setError(''); setOk('') }} />
+              <small className="field-help">{'变量：{{username}} {{password}} {{token}} {{libraryId}} {{itemId}} {{base}}，加 |url 做 URL 编码；声明式 HTTP 映射，不执行脚本。'}</small>
+            </label>
+          )}
           <div className="hint">可直接粘贴 https://emby.example.com 或 http://ip:8096/emby 自动识别协议与端口；{spec.help}</div>
           <div className="form-actions">
             <button className="primary" type="submit">{editingId ? '保存并刷新' : '添加'}</button>

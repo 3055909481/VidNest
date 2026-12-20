@@ -219,6 +219,14 @@ git tag -a v1.4.0 -m "VidNest v1.4.0" && git push origin v1.4.0
 | 服务器字幕轨（B8） | 导入时保留 `MediaStreams` 中的字幕轨（Index / 语言 / 外挂标记）；播放器字幕弹窗列出服务器字幕，点击经直连/桥读取 `Stream.vtt` 加载。 |
 | 移动端手势（B11） | 左半屏上下滑调音量、右半屏上下滑调亮度（0.4–1.6）、横向滑动快退/快进（最多 180 秒）、双击左右半屏 ±10 秒，带居中 HUD；与 Windows 键盘/鼠标操作并存。 |
 
+### 影视服务器协议适配（P0 / P1 / P2）
+
+| 阶段 | 内容 |
+| --- | --- |
+| P0 标准协议 | `serverProtocol.ts` 统一识别 Emby / Jellyfin / Plex（`/System/Info/Public` 的 `ProductName/Version`、Plex `MediaContainer`）；Jellyfin 10.9+ 使用带 `Client/Device/DeviceId/Version/Token` 的完整 `Authorization`（同时保留 `X-Emby-Token`）；429/503 按服务器记录冷却并提示剩余秒数（带 `Retry-After` 解析）；Emby `/Items` 分页读取（每页 500，最多 2000 条）；`serverTest` 与导入结果回传协议描述（如「Jellyfin Server 10.9.1（兼容模式）」）；无法识别协议时按品牌给出私有协议引导。 |
+| P1 私有品牌 | 飞牛 / 绿联 / 极空间 / KinoFlow 会依次尝试兼容路径（`/System/Info/Public`、`/emby/...`、`/jellyfin/...`），兼容模式可直连；原生私有接口未公开文档，不做猜测实现，界面给出对应操作路径（绿联媒体服务器开关与 9443、飞牛兼容层、极空间 SMB/WebDAV）并推荐改用文件层或自定义适配器。 |
+| P2 自定义适配器 | 新增「自定义适配器（高级）」类型：用 JSON 声明登录、库列表、条目、播放地址、海报地址模板（`{{username}} {{password}} {{token}} {{libraryId}} {{itemId}} {{base}}`，`|url` 编码），纯声明式 HTTP 映射、不执行脚本；带校验、示例模板、表单编辑与测试连接；随账号配置同步。 |
+
 **暂不实现（需要原生内核或第三方服务，浏览器端硬做就是假功能）**：libmpv/FVP 播放内核、补帧与 Anime4K 超分、ASS 图形字幕特效、弹弹play 聚合弹幕、Bangumi 同步/新番日历、JS 插件沙盒、多线程下载与分段预取。后续阶段 B/C 将优先做能在当前架构真实落地的部分（本地 XML/JSON 弹幕渲染、下载管理 UI、应用内更新检查、外挂字幕增强等）。
 
 

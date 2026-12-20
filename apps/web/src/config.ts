@@ -18,7 +18,7 @@ export interface FileSource {
 export interface MediaServer {
   id: string
   name: string
-  kind: 'emby' | 'jellyfin' | 'plex' | 'fnos' | 'ugnas' | 'zspace' | 'other'
+  kind: 'emby' | 'jellyfin' | 'plex' | 'fnos' | 'ugnas' | 'zspace' | 'kinoflow' | 'custom' | 'other'
   host: string
   port: number
   scheme: 'http' | 'https'
@@ -35,6 +35,8 @@ export interface MediaServer {
   lines?: string[]
   currentLine?: string
   addedAt: number
+  /** 「自定义适配器」类型的接口映射（P2）；与其他字段一样随账号同步 */
+  adapter?: import('./customAdapter').CustomAdapterSpec
 }
 
 export interface MediaChapter { start: number; name: string }
