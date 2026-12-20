@@ -106,7 +106,10 @@ func (s *Server) Router() *http.Server {
 	api := r.Group("/api", s.authRequired())
 	api.GET("/auth/me", s.me)
 
-	sources := api.Group("/sources")
+	// 管理类端点：仅 admin（媒体源/扫描/刮削/搜索重建）
+	admin := api.Group("", s.requireAdmin())
+
+	sources := admin.Group("/sources")
 	{
 		sources.GET("", s.listSources)
 		sources.POST("", s.createSource)
@@ -128,7 +131,8 @@ func (s *Server) Router() *http.Server {
 	}
 
 	api.GET("/search", s.search)
-	api.POST("/search/reindex", s.reindex)
+	api.GET("/system/capabilities", s.capabilities)
+	admin.POST("/search/reindex", s.reindex)
 	api.GET("/stream/:id", s.stream)
 	api.GET("/stream/:id/direct", s.streamDirect)
 	api.GET("/stream/:id/probe", s.streamProbe)
@@ -155,7 +159,7 @@ func (s *Server) Router() *http.Server {
 		sync.GET("/devices", s.listDevices)
 	}
 
-	meta := api.Group("/metadata")
+	meta := admin.Group("/metadata")
 	{
 		meta.POST("/scrape", s.scrapeAll)
 		meta.POST("/scrape/:id", s.scrapeOne)
@@ -1372,4 +1376,10 @@ func (s *Server) continueWatching(c *gin.Context) {
 		}
 	}
 	c.JSON(200, gin.H{"items": out, "total": len(out)})
+}
+
+// capabilities 系统能力（可用转码编码器等）
+func (s *Server) capabilities(c *gin.Context) {
+	list, picked := media.DetectEncoders(c.Request.Context())
+	c.JSON(200, gin.H{"encoders": list, "default_encoder": picked})
 }

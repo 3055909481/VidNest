@@ -24,6 +24,7 @@ type TranscodeTask struct {
 	ID         string `json:"id"`
 	ItemID     string `json:"item_id"`
 	Status     string `json:"status"` // running | done | failed
+	Encoder    string `json:"encoder,omitempty"`
 	Playlist   string `json:"playlist,omitempty"`
 	HLSURL     string `json:"hls_url,omitempty"`
 	Error      string `json:"error,omitempty"`
@@ -48,9 +49,24 @@ func NewTranscoder(outputRoot string, workers int) *Transcoder {
 
 // TranscodeOptions 转码选项
 type TranscodeOptions struct {
-	AudioIndex int  `json:"audio_index"` // 音频流序数（0-based，路径 0:a:<n>）；<0 用默认
-	HDRToSDR   bool `json:"hdr_to_sdr"`  // HDR→SDR tone mapping
-	MaxHeight  int  `json:"max_height"`  // 0 = 不限制
+	AudioIndex   int    `json:"audio_index"`   // 音频流序数（0-based，路径 0:a:<n>）；<0 用默认
+	HDRToSDR     bool   `json:"hdr_to_sdr"`    // HDR→SDR tone mapping
+	MaxHeight    int    `json:"max_height"`    // 0 = 不限制
+	VideoEncoder string `json:"video_encoder"` // 空 = 自动（硬解优先，否则 libx264）
+}
+
+// encoderArgs 返回视频编码参数（纯函数）
+func encoderArgs(encoder string) []string {
+	switch encoder {
+	case "h264_nvenc":
+		return []string{"-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23"}
+	case "h264_qsv":
+		return []string{"-c:v", "h264_qsv", "-global_quality", "23"}
+	case "h264_videotoolbox":
+		return []string{"-c:v", "h264_videotoolbox", "-b:v", "6M"}
+	default:
+		return []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "22"}
+	}
 }
 
 // BuildTranscodeArgs 构造 ffmpeg HLS 转码参数（纯函数，便于测试）
@@ -62,9 +78,9 @@ func BuildTranscodeArgs(sourcePath, outDir string, opts TranscodeOptions) []stri
 	args := []string{
 		"-y", "-i", sourcePath,
 		"-map", "0:v:0", "-map", audioMap,
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-		"-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1",
 	}
+	args = append(args, encoderArgs(opts.VideoEncoder)...)
+	args = append(args, "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1")
 	// 视频滤镜：HDR→SDR tone mapping（zscale+tonemap）与缩放
 	filters := []string{}
 	if opts.HDRToSDR {
@@ -87,7 +103,10 @@ func BuildTranscodeArgs(sourcePath, outDir string, opts TranscodeOptions) []stri
 
 // Start 异步启动 HLS 转码任务；cleanup 在转码结束（成功或失败）后调用，可为 nil
 func (t *Transcoder) Start(ctx context.Context, taskID, itemID, sourcePath string, cleanup func(), opts TranscodeOptions) (*TranscodeTask, error) {
-	task := &TranscodeTask{ID: taskID, ItemID: itemID, Status: "running", StartedAt: time.Now()}
+	if opts.VideoEncoder == "" {
+		opts.VideoEncoder = DefaultEncoder().Name
+	}
+	task := &TranscodeTask{ID: taskID, ItemID: itemID, Status: "running", StartedAt: time.Now(), Encoder: opts.VideoEncoder}
 	t.mu.Lock()
 	t.tasks[taskID] = task
 	t.mu.Unlock()

@@ -46,9 +46,16 @@ vidnest/
 
 ```bash
 cd deploy
-docker compose up -d
+cp .env.example .env          # 按需修改 MEDIA_ROOT / JWT_SECRET / TMDB_API_KEY
+cd .. && (cd apps/web && npm run build)   # 生成 Web 静态资源供 nginx 托管
+cd deploy && docker compose up -d --build
+# Web: http://localhost (nginx: 托管前端 + 反代 /api /ws /data)
 # API: http://localhost:8080/api/health
+# 首次打开 Web 注册，第 1 个用户自动成为 admin，后续为 member
 ```
+
+**权限**：admin 可管理媒体源/扫描/刮削/重建索引；member 只能浏览、播放、保存进度与同步。
+**硬解**：转码自动探测 `h264_nvenc` → `h264_qsv` → `h264_videotoolbox` → `libx264`，可用 `GET /api/system/capabilities` 查看；也支持 `video_encoder` 显式指定。
 
 ## 多端构建
 
@@ -67,6 +74,11 @@ cd apps/mobile && flutter pub get
 flutter analyze && flutter test
 flutter build web                                # 无 SDK 时的编译验证
 # flutter build apk / flutter build ios          # 需 Android SDK / macOS Xcode
+
+# TV 端（Flutter 3；遥控器方向键焦点导航 + 确定键播放）
+cd apps/tv && flutter pub get
+flutter analyze && flutter test && flutter build web
+# flutter build apk                              # 需 Android SDK（Android TV）
 ```
 
 > 桌面端通过 `http://127.0.0.1:8080` 访问本机服务端；移动端登录页可配置服务器地址（Android 模拟器默认 `http://10.0.2.2:8080`）。

@@ -29,7 +29,8 @@ func (s *Server) authRequired() gin.HandlerFunc {
 		if token == "" {
 			if !s.cfg.Auth.Required {
 				c.Set(ctxUserID, demoUserID)
-				c.Set(ctxRole, "member")
+				// 未开启认证（开发/测试）视作管理员，避免本地调试被权限拦截
+				c.Set(ctxRole, "admin")
 				c.Next()
 				return
 			}
@@ -72,6 +73,27 @@ func (s *Server) currentUserID(c *gin.Context) uuid.UUID {
 		}
 	}
 	return demoUserID
+}
+
+// currentRole 取当前请求角色；未设置时视为 member（保守默认）
+func (s *Server) currentRole(c *gin.Context) string {
+	if v, ok := c.Get(ctxRole); ok {
+		if r, ok := v.(string); ok && r != "" {
+			return r
+		}
+	}
+	return "member"
+}
+
+// requireAdmin 管理员权限中间件：必须已通过 authRequired 且角色为 admin
+func (s *Server) requireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if s.currentRole(c) != "admin" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "admin role required"})
+			return
+		}
+		c.Next()
+	}
 }
 
 type userResponse struct {

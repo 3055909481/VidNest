@@ -14,9 +14,35 @@ services:
       redis: { condition: service_started }
       meili: { condition: service_started }
     environment:
+      - VIDNEST_SERVER_MODE=release
+      - VIDNEST_DATABASE_DRIVER=postgres
       - VIDNEST_DATABASE_DSN=host=db user=vidnest password=vidnest dbname=vidnest port=5432 sslmode=disable
       - VIDNEST_REDIS_ADDR=redis:6379
       - VIDNEST_MEILISEARCH_URL=http://meili:7700
+      - VIDNEST_MEILISEARCH_API_KEY=${MEILI_KEY:-vidnest_dev_master_key}
+      - VIDNEST_JWT_SECRET=${JWT_SECRET:-change-me-in-production}
+      - VIDNEST_AUTH_REQUIRED=true
+      - VIDNEST_AUTH_ALLOW_REGISTER=${ALLOW_REGISTER:-true}
+      - VIDNEST_TMDB_API_KEY=${TMDB_API_KEY:-}
+      - VIDNEST_STORAGE_TRANSCODE_DIR=/app/data/transcode
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../apps/web/dist:/usr/share/nginx/html:ro
+    depends_on:
+      server:
+        condition: service_healthy
     restart: unless-stopped
 
   db:
