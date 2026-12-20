@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   KIND_SPECS, KIND_GROUPS, CLOUD_PROVIDERS, SERVER_SPECS, SERVER_FIELDS,
-  specOf, visibleFields, defaultsOf, validateFields, serverSpecOf, normalizeUrl, joinHostPort,
+  specOf, visibleFields, defaultsOf, validateFields, serverSpecOf, normalizeUrl, joinHostPort, parseServerAddress,
 } from '../src/storageCatalog.ts'
 
 test('目录覆盖截图中的三个分组且 kind 唯一', () => {
@@ -37,12 +37,18 @@ test('每个必填字段都有示例或帮助，避免用户不知道怎么填',
   }
 })
 
-test('条件字段按网盘类型切换', () => {
+test('网盘默认不需手填 Cookie，只有手动模式才出现凭据字段', () => {
   const cloud = specOf('cloud')!
-  const quark = visibleFields(cloud, { provider: 'quark' })
+  const defaults = defaultsOf(cloud)
+  assert.equal(defaults.auth_method, 'client')
+  const friendly = visibleFields(cloud, { ...defaults, provider: 'quark' })
+  assert.ok(!friendly.some((f) => f.key === 'cookie'))
+  assert.ok(friendly.some((f) => f.key === 'auth_method'))
+  // 手动模式 + 具体网盘 才显示对应凭据
+  const quark = visibleFields(cloud, { ...defaults, provider: 'quark', auth_method: 'manual' })
   assert.ok(quark.some((f) => f.key === 'cookie'))
   assert.ok(!quark.some((f) => f.key === 'username'))
-  const pikpak = visibleFields(cloud, { provider: 'pikpak' })
+  const pikpak = visibleFields(cloud, { ...defaults, provider: 'pikpak', auth_method: 'manual' })
   assert.ok(pikpak.some((f) => f.key === 'username'))
   assert.ok(pikpak.some((f) => f.key === 'password'))
   assert.ok(!pikpak.some((f) => f.key === 'cookie'))
@@ -57,7 +63,8 @@ test('表单默认值与校验', () => {
   assert.match(validateFields(webdav, { url: 'http://[bad' }) || '', /格式/)
   assert.equal(validateFields(webdav, { url: 'http://192.168.1.10:5244/dav' }), null)
   assert.match(validateFields(specOf('smb')!, { host: 'smb://nas', share: 'media' }) || '', /smb:\/\//)
-  assert.match(validateFields(specOf('cloud')!, {}) || '', /网盘类型/)
+  assert.equal(defaultsOf(specOf('cloud')!).auth_method, 'client')
+  assert.equal(validateFields(specOf('cloud')!, {}), null)
 })
 
 test('影视服务器默认端口/协议符合主流配置', () => {
@@ -74,4 +81,22 @@ test('URL 拼装', () => {
   assert.equal(normalizeUrl('dav.example.com'), 'http://dav.example.com')
   assert.equal(joinHostPort('192.168.1.10', 8096, 'http'), 'http://192.168.1.10:8096')
   assert.equal(joinHostPort('https://emby.example.com', '8920', 'https', '/emby'), 'https://emby.example.com:8920/emby')
+})
+
+test('粘贴完整服务器地址自动识别协议 / 端口 / 反代路径', () => {
+  assert.equal(parseServerAddress('192.168.1.10'), null)
+  assert.equal(parseServerAddress('emby.example.com'), null)
+  assert.deepEqual(parseServerAddress('https://ekzom.li'), {
+    host: 'ekzom.li', scheme: 'https', port: '443', path: '',
+  })
+  assert.deepEqual(parseServerAddress('http://192.168.1.10:8096'), {
+    host: '192.168.1.10', scheme: 'http', port: '8096', path: '',
+  })
+  assert.deepEqual(parseServerAddress('https://emby.example.com:8920/emby/'), {
+    host: 'emby.example.com', scheme: 'https', port: '8920', path: '/emby',
+  })
+  assert.deepEqual(parseServerAddress('192.168.1.10:8096/jellyfin'), {
+    host: '192.168.1.10', scheme: 'http', port: '8096', path: '/jellyfin',
+  })
+  assert.equal(parseServerAddress('ftp://x'), null)
 })

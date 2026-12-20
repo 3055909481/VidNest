@@ -29,6 +29,8 @@ export interface MediaServer {
   auth_mode?: 'password' | 'token'
   path?: string
   sync_enabled: boolean
+  /** 是否在首页媒体库展示该服务器导入的影片（对应 VidHub 的「选择/停用服务器」） */
+  enabled?: boolean
   privacy?: boolean
   lines?: string[]
   currentLine?: string

@@ -12,7 +12,9 @@ export function FieldForm(props: {
   return (
     <div className={columns === 2 ? 'form-grid' : 'form-grid one'}>
       {shown.map((f) => (
-        <label className="field" key={f.key + (f.when?.key || '')}>
+        <label className="field" key={f.key + (Array.isArray(f.when)
+          ? f.when.map((c) => `${c.key}:${c.equals}`).join('|')
+          : f.when ? `${f.when.key}:${f.when.equals}` : '')}>
           <span className="field-label">{f.label}{f.required && <i className="req">*</i>}</span>
           {f.type === 'select' ? (
             <select value={values[f.key] ?? f.default ?? ''} onChange={(e) => onChange({ ...values, [f.key]: e.target.value })}>

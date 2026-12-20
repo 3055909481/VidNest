@@ -7,11 +7,11 @@ import {
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
-  listVideos, playUrl, serverBase, serverLogin, serverFolders, serverItems, serverPlayUrl, serverTest,
-  CORS_NOTE, type ServerMediaFolder,
+  listVideos, playUrl, serverBase, serverLogin, serverPlayUrl, serverTest, CORS_NOTE,
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
-import { SERVER_FIELDS, SERVER_SPECS, serverSpecOf } from './storageCatalog'
+import { importServerLibrary, isServerItem, serverIdOf, serverSourceId } from './serverLibrary'
+import { SERVER_FIELDS, SERVER_SPECS, parseServerAddress, serverSpecOf } from './storageCatalog'
 import { FieldForm, HelpPanel } from './StorageForm'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
@@ -19,7 +19,6 @@ import Login from './Login'
 type Tab = 'home' | 'sources' | 'servers' | 'settings'
 type AuthUser = { id: string; username: string; role: string }
 type PlayerState = { url: string; title: string; itemId: string }
-type ServerBrowse = { ms: MediaServer; token: string; folders: ServerMediaFolder[] }
 
 const PALETTE = ['#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#f59e0b', '#6366f1']
 const SEARCH_HISTORY_KEY = 'vidnest-search-history'
@@ -51,7 +50,6 @@ export default function App() {
   })
   const [toast, setToast] = useState('')
   const [excludedServers, setExcludedServers] = useState<string[]>([])
-  const [serverBrowse, setServerBrowse] = useState<ServerBrowse | null>(null)
   const toastTimer = useRef<number | null>(null)
 
   const notify = useCallback((msg: string) => {
@@ -113,7 +111,13 @@ export default function App() {
     return () => { closed = true; ws?.close() }
   }, [user])
 
-  const heroes = useMemo(() => cfg.library_index.filter((i) => posterOf(i)).slice(0, 5), [cfg.library_index])
+  // 统一媒体库：文件源与影视服务器条目都在这里，停用的服务器只隐藏其影片
+  const items = useMemo(() => cfg.library_index.filter((it) => {
+    if (!isServerItem(it)) return true
+    const ms = cfg.media_servers.find((m) => m.id === serverIdOf(it))
+    return !ms || ms.enabled !== false
+  }), [cfg.library_index, cfg.media_servers])
+  const heroes = useMemo(() => items.filter((i) => posterOf(i)).slice(0, 5), [items])
   const hero = heroes[heroIndex % Math.max(1, heroes.length)]
   useEffect(() => {
     const root = document.documentElement
@@ -135,7 +139,6 @@ export default function App() {
     setPlayer(null)
   }, [])
 
-  const items = cfg.library_index
   const sections = [...cfg.preferences.sections].sort((a, b) => a.order - b.order)
   const playback = cfg.playback
 
@@ -155,11 +158,33 @@ export default function App() {
   const openDetail = (it: LibraryItem) => { setDetail(it); setSection(null); setSearchOpen(false) }
 
   const startPlay = async (it: LibraryItem) => {
-    const src = cfg.file_sources.find((s) => s.id === it.sourceId)
-    if (!src) { notify('找不到该影片对应的文件源'); return }
     try {
+      if (isServerItem(it)) {
+        const ms = cfg.media_servers.find((m) => m.id === serverIdOf(it))
+        if (!ms) { notify('找不到该影片对应的影视服务器'); return }
+        const token = ms.token || await serverLogin(ms)
+        setPlayer({ url: serverPlayUrl(ms, token, it.path), title: it.title, itemId: it.id })
+        return
+      }
+      const src = cfg.file_sources.find((s) => s.id === it.sourceId)
+      if (!src) { notify('找不到该影片对应的文件源'); return }
       setPlayer({ url: await playUrl(src, it.path), title: it.title, itemId: it.id })
     } catch (e) { notify(`无法播放：${String(e)}`) }
+  }
+
+  // 服务器媒体库导入主页海报墙：添加/编辑/刷新服务器后都会自动执行
+  const refreshServer = async (ms: MediaServer) => {
+    notify(`正在读取「${ms.name}」的媒体库…`)
+    try {
+      const r = await importServerLibrary(ms)
+      update((d) => {
+        const x = d.media_servers.find((m) => m.id === ms.id)
+        if (x) { x.token = r.token; if (x.enabled === undefined) x.enabled = true }
+        d.library_index = [...d.library_index.filter((i) => i.sourceId !== serverSourceId(ms)), ...r.items]
+      }, ['media_servers', 'library_index'])
+      notify(`已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片，返回首页即可观看`)
+      switchTab('home')
+    } catch (e) { notify(`读取失败：${String(e)}`) }
   }
 
   const doSearch = (q: string) => {
@@ -226,30 +251,31 @@ export default function App() {
               d.library_index = d.library_index.filter((x) => x.sourceId !== s.id)
             }, ['file_sources', 'library_index'])} />
         ) : tab === 'servers' ? (
-          <ServersPage servers={cfg.media_servers} excluded={excludedServers} browse={serverBrowse} notify={notify}
-            onAdd={(draft) => {
-              const ms: MediaServer = { ...draft, id: `ms-${Date.now()}`, addedAt: Date.now() }
-              update((d) => { d.media_servers = [...d.media_servers, ms] }, ['media_servers'])
-              notify('影视服务器已添加')
+          <ServersPage servers={cfg.media_servers} items={cfg.library_index}
+            excluded={excludedServers}
+            onSave={(draft, id) => {
+              const old = id ? cfg.media_servers.find((m) => m.id === id) : undefined
+              const ms: MediaServer = old
+                ? { ...old, ...draft, enabled: old.enabled !== false }
+                : { ...draft, id: `ms-${Date.now()}`, addedAt: Date.now(), enabled: true }
+              update((d) => {
+                if (old) d.media_servers = d.media_servers.map((m) => m.id === old.id ? ms : m)
+                else d.media_servers = [...d.media_servers, ms]
+              }, ['media_servers'])
+              notify(old ? '服务器配置已更新' : '影视服务器已添加')
+              void refreshServer(ms)
             }}
-            onToggleSync={(id) => update((d) => { const x = d.media_servers.find((y) => y.id === id); if (x) x.sync_enabled = !x.sync_enabled }, ['media_servers'])}
-            onDelete={(id) => update((d) => { d.media_servers = d.media_servers.filter((x) => x.id !== id) }, ['media_servers'])}
-            onEnter={async (ms) => {
-              try {
-                const token = await serverLogin(ms)
-                setServerBrowse({ ms, token, folders: await serverFolders(ms, token) })
-              } catch (e) { notify(`连接失败：${String(e)}`) }
-            }}
-            onCloseBrowse={() => setServerBrowse(null)}
-            onFolder={async (f) => {
-              if (!serverBrowse) return
-              try {
-                const vids = await serverItems(serverBrowse.ms, serverBrowse.token, f.id)
-                notify(`「${f.name}」共 ${vids.length} 个条目（元数据由影视服务器提供）`)
-                const first = vids[0]
-                if (first) setPlayer({ url: serverPlayUrl(serverBrowse.ms, serverBrowse.token, first.path), title: first.name, itemId: first.path })
-              } catch (e) { notify(`读取失败：${String(e)}`) }
-            }} />
+            onRefresh={(ms) => void refreshServer(ms)}
+            onToggleEnabled={(id) => update((d) => {
+              const x = d.media_servers.find((m) => m.id === id)
+              if (x) x.enabled = x.enabled === false
+            }, ['media_servers'])}
+            onToggleSync={(id) => update((d) => { const x = d.media_servers.find((m) => m.id === id); if (x) x.sync_enabled = !x.sync_enabled }, ['media_servers'])}
+            onToggleAggregate={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
+            onDelete={(id) => update((d) => {
+              d.media_servers = d.media_servers.filter((x) => x.id !== id)
+              d.library_index = d.library_index.filter((x) => x.sourceId !== `server:${id}`)
+            }, ['media_servers', 'library_index'])} />
         ) : (
           <SettingsPage cfg={cfg} user={user} update={update} notify={notify} logout={logout}
             onLogin={() => setLoginOpen(true)} excluded={excludedServers}
@@ -568,17 +594,18 @@ function SourcesPage(props: {
   )
 }
 
-// ---------- 影视服务器 ----------
+// ---------- 影视服务器（只做添加 / 展示 / 配置 / 选择，影片汇入首页媒体库） ----------
 
 function ServersPage(props: {
-  servers: MediaServer[]; excluded: string[]; browse: ServerBrowse | null
-  onAdd: (draft: Omit<MediaServer, 'id' | 'addedAt'>) => void
-  onToggleSync: (id: string) => void; onDelete: (id: string) => void
-  onEnter: (ms: MediaServer) => void; onCloseBrowse: () => void
-  onFolder: (f: ServerMediaFolder) => void; notify: (s: string) => void
+  servers: MediaServer[]; items: LibraryItem[]; excluded: string[]
+  onSave: (draft: Omit<MediaServer, 'id' | 'addedAt'>, id?: string) => void
+  onRefresh: (ms: MediaServer) => void
+  onToggleEnabled: (id: string) => void; onToggleSync: (id: string) => void
+  onToggleAggregate: (id: string) => void; onDelete: (id: string) => void
 }) {
-  const { servers, excluded, browse, onAdd, onToggleSync, onDelete, onEnter, onCloseBrowse, onFolder, notify } = props
+  const { servers, items, excluded, onSave, onRefresh, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete } = props
   const [adding, setAdding] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [kind, setKind] = useState<MediaServer['kind']>('emby')
   const [form, setForm] = useState<Record<string, string>>({ port: '8096', scheme: 'http' })
   const [busy, setBusy] = useState(false)
@@ -586,13 +613,31 @@ function ServersPage(props: {
   const [ok, setOk] = useState('')
   const spec = serverSpecOf(kind)
 
-  const draft = (): Omit<MediaServer, 'id' | 'addedAt'> => ({
-    name: (form.name || '').trim() || `${spec.label} · ${form.host || ''}`,
-    kind, host: (form.host || '').trim().replace(/^https?:\/\//i, '').replace(/:\d+$/, '').replace(/\/+$/, ''),
-    port: Number(form.port) || Number(spec.defaultPort), scheme: (form.scheme === 'https' ? 'https' : 'http'),
-    path: form.path || '', username: form.username || '', password: form.password || '',
-    token: form.token || '', auth_mode: form.token ? 'token' : 'password', sync_enabled: true,
-  })
+  const draft = (): Omit<MediaServer, 'id' | 'addedAt'> => {
+    const parsed = parseServerAddress(form.host)
+    return {
+      name: (form.name || '').trim() || `${spec.label} · ${parsed?.host || form.host || ''}`,
+      kind, host: parsed?.host || (form.host || '').trim().replace(/^https?:\/\//i, '').replace(/:\d+$/, '').replace(/\/+$/, ''),
+      port: Number(form.port) || (parsed ? Number(parsed.port) : 0) || Number(spec.defaultPort),
+      scheme: (form.scheme === 'https' ? 'https' : 'http'),
+      path: form.path || parsed?.path || '', username: form.username || '', password: form.password || '',
+      token: form.token || '', auth_mode: form.token ? 'token' : 'password', sync_enabled: true,
+    }
+  }
+
+  // 粘贴 https://xxx.li / http://ip:8096/emby 时自动拆协议、端口与反代路径
+  const onFormChange = (v: Record<string, string>) => {
+    setError(''); setOk('')
+    if (v.host !== form.host) {
+      const p = parseServerAddress(v.host)
+      if (p) {
+        setForm({ ...v, host: p.host, scheme: p.scheme, port: p.port, path: p.path || v.path || '' })
+        setOk(`已识别：${p.scheme}://${p.host}:${p.port}${p.path}`)
+        return
+      }
+    }
+    setForm(v)
+  }
 
   const chooseKind = (k: MediaServer['kind']) => {
     const next = serverSpecOf(k)
@@ -601,11 +646,26 @@ function ServersPage(props: {
     setError(''); setOk('')
   }
 
+  const openAdd = () => {
+    setEditingId(null); setKind('emby')
+    setForm({ port: serverSpecOf('emby').defaultPort, scheme: 'http' })
+    setError(''); setOk(''); setAdding(true)
+  }
+
+  const openEdit = (ms: MediaServer) => {
+    setEditingId(ms.id); setKind(ms.kind)
+    setForm({
+      name: ms.name, host: ms.host, port: String(ms.port), scheme: ms.scheme,
+      path: ms.path || '', username: ms.username || '', password: ms.password || '', token: ms.token || '',
+    })
+    setError(''); setOk(''); setAdding(true)
+  }
+
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!form.host) { setError('请填写服务器地址'); return }
-    onAdd(draft())
-    setAdding(false); setForm({ port: spec.defaultPort, scheme: spec.defaultScheme }); setError(''); setOk('')
+    onSave(draft(), editingId || undefined)
+    setAdding(false); setError(''); setOk('')
   }
 
   const test = async () => {
@@ -620,47 +680,59 @@ function ServersPage(props: {
   return (
     <div className="page">
       <div className="page-head"><h1>影视服务器</h1>
-        <button className="primary" onClick={() => { chooseKind('emby'); setAdding(true) }}>＋ 添加服务器</button></div>
+        <button className="primary" onClick={openAdd}>＋ 添加服务器</button></div>
+      <div className="hint">这里只用于添加、配置与选择服务器；添加后会自动把服务器里的影片导入首页媒体库，从主页海报墙观看（与 NAS / 网盘文件源一致）。</div>
       {adding && <form className="form-card" onSubmit={submit}>
-        <h3>添加影视服务器</h3>
+        <h3>{editingId ? '编辑影视服务器' : '添加影视服务器'}</h3>
         <div className="server-kind-tabs">
           {SERVER_SPECS.map((s) => <button type="button" key={s.kind}
             className={kind === s.kind ? 'chip active' : 'chip'} onClick={() => chooseKind(s.kind)}>{s.label}</button>)}
         </div>
         <div className="hint">当前类型：{spec.summary}</div>
-        <FieldForm fields={SERVER_FIELDS} values={form} onChange={(v) => { setForm(v); setError(''); setOk('') }} />
+        <FieldForm fields={SERVER_FIELDS} values={form} onChange={onFormChange} />
         <HelpPanel title={spec.label} help={spec.help} doc={spec.doc} />
         <div className="form-note">身份统一使用 VidHub 客户端标识，避免共享库按陌生软件风控；{CORS_NOTE}</div>
         {error && <div className="form-error">{error}</div>}
         {ok && <div className="form-ok">{ok}</div>}
         <div className="form-actions">
-          <button className="primary" type="submit">添加</button>
+          <button className="primary" type="submit">{editingId ? '保存并刷新' : '添加并导入'}</button>
           <button type="button" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试连接'}</button>
           <button type="button" onClick={() => setAdding(false)}>取消</button>
         </div>
       </form>}
       {!servers.length && !adding && <div className="center-note">还没有影视服务器，点击右上角添加</div>}
       <div className="server-list">
-        {servers.map((s) => (
-          <div className="server-card" key={s.id}>
-            <div className="server-icon">▥</div>
-            <div className="server-main">
-              <strong>{s.name}{excluded.includes(s.id) ? ' · 已排除聚合搜索' : ''}</strong>
-              <span>{s.kind.toUpperCase()} · {serverBase(s)}</span>
-              <div className="server-meta"><span>电影 / 剧集：由服务器提供</span><span>线路：{s.currentLine || '默认'}</span>{s.privacy && <span>隐私已开启</span>}</div>
+        {servers.map((s) => {
+          const count = items.filter((i) => i.sourceId === `server:${s.id}`).length
+          const enabled = s.enabled !== false
+          return (
+            <div className={enabled ? 'server-card' : 'server-card disabled'} key={s.id}>
+              <div className="server-icon big">▥</div>
+              <div className="server-main">
+                <strong>{s.name}</strong>
+                <span>{serverSpecOf(s.kind).label} · {serverBase(s)}</span>
+                <div className="server-meta">
+                  <span>已导入 {count} 部影片</span>
+                  <span>首页显示：{enabled ? '开' : '关'}</span>
+                  <span>聚合搜索：{excluded.includes(s.id) ? '已排除' : '包含'}</span>
+                  <span>线路：{s.currentLine || '默认'}</span>
+                  {s.privacy && <span>隐私已开启</span>}
+                </div>
+              </div>
+              <div className="server-actions">
+                <button className="primary" onClick={() => onRefresh(s)}>刷新媒体库</button>
+                <button onClick={() => openEdit(s)}>编辑配置</button>
+                <button onClick={() => onToggleEnabled(s.id)}>{enabled ? '从首页隐藏' : '在首页显示'}</button>
+                <button onClick={() => onToggleSync(s.id)}>同步 {s.sync_enabled ? '开' : '关'}</button>
+                <button onClick={() => onToggleAggregate(s.id)}>聚合搜索 {excluded.includes(s.id) ? '关' : '开'}</button>
+                <button className="danger" onClick={() => {
+                  if (confirm(`删除「${s.name}」及其导入的 ${count} 部影片？`)) onDelete(s.id)
+                }}>删除</button>
+              </div>
             </div>
-            <div className="server-actions">
-              <button onClick={() => onEnter(s)}>进入服务器</button>
-              <button onClick={() => onToggleSync(s.id)}>同步 {s.sync_enabled ? '开' : '关'}</button>
-              <button className="danger" onClick={() => onDelete(s.id)}>删除</button>
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
-      {browse && <div className="block"><h3>{browse.ms.name} · 自定义媒体库</h3>
-        <div className="chips">{browse.folders.map((f) => <button key={f.id} className="chip" onClick={() => onFolder(f)}>{f.name}</button>)}</div>
-        <button className="link" onClick={() => { onCloseBrowse(); notify('已退出服务器浏览') }}>关闭</button>
-      </div>}
     </div>
   )
 }

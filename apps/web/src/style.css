@@ -307,3 +307,11 @@ a { color: var(--accent); }
 .login-overlay { display: grid; place-items: center; background: rgba(6, 8, 13, .82); }
 .login-card { position: relative; }
 .login-close { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; font-size: 12px; cursor: pointer; }
+
+/* 影视服务器：卡片 + 分类行海报墙 */
+.server-icon.big { font-size: 26px; width: 52px; height: 52px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+.server-library .page-head { margin-bottom: 8px; }
+.poster-rating { position: absolute; top: 6px; right: 6px; background: rgba(0, 0, 0, .65); color: #ffd166; font-size: 11px; border-radius: 6px; padding: 2px 5px; }
+.poster-box { position: relative; }
+
+.server-card.disabled { opacity: .55; }

@@ -17,8 +17,8 @@ export interface FieldSpec {
   required?: boolean
   default?: string
   options?: FieldOption[]
-  /** 仅在另一字段取特定值时显示（如按网盘类型切换凭据字段） */
-  when?: { key: string; equals: string }
+  /** 仅在另一字段取特定值时显示（如按网盘类型/授权方式切换凭据字段） */
+  when?: { key: string; equals: string } | { key: string; equals: string }[]
 }
 
 export interface KindSpec {
@@ -52,28 +52,28 @@ export const CLOUD_PROVIDERS: FieldOption[] = [
 ]
 
 export const CLOUD_CREDENTIAL_FIELDS: FieldSpec[] = [
-  { key: 'refresh_token', label: 'Refresh Token', type: 'password', when: { key: 'provider', equals: 'aliyun' },
+  { key: 'refresh_token', label: 'Refresh Token（高级，可不填）', type: 'password', when: [{ key: 'provider', equals: 'aliyun' }, { key: 'auth_method', equals: 'manual' }],
     help: '阿里云盘：在 AList / OpenList 添加「阿里云盘 Open」驱动时获取，或由桌面/移动端扫码授权自动生成。不要用 Access Token（会过期）。', placeholder: '粘贴 32 位以上的 refresh_token' },
-  { key: 'refresh_token', label: 'Refresh Token / 访问令牌', type: 'password', when: { key: 'provider', equals: 'baidu' },
+  { key: 'refresh_token', label: 'Refresh Token / 访问令牌', type: 'password', when: [{ key: 'provider', equals: 'baidu' }, { key: 'auth_method', equals: 'manual' }],
     help: '百度网盘：OAuth 授权后得到的 refresh_token；也可用 AList 的百度网盘驱动授权。', placeholder: '粘贴 refresh_token' },
-  { key: 'cookie', label: 'Cookie', type: 'password', when: { key: 'provider', equals: 'quark' },
+  { key: 'cookie', label: 'Cookie（高级，可不填）', type: 'password', when: [{ key: 'provider', equals: 'quark' }, { key: 'auth_method', equals: 'manual' }],
     help: '夸克网盘：登录网页版后在开发者工具中复制完整 Cookie（含 __pus、__puus 等），AList 驱动同样使用此 Cookie。', placeholder: '粘贴完整 Cookie 字符串' },
-  { key: 'cookie', label: 'Cookie', type: 'password', when: { key: 'provider', equals: '115' },
+  { key: 'cookie', label: 'Cookie（高级，可不填）', type: 'password', when: [{ key: 'provider', equals: '115' }, { key: 'auth_method', equals: 'manual' }],
     help: '115 网盘：登录 115.com 后复制 Cookie（含 UID / CID / SEID），或由客户端扫码授权。', placeholder: '粘贴完整 Cookie 字符串' },
-  { key: 'cookie', label: 'Cookie / 授权信息', type: 'password', when: { key: 'provider', equals: 'tianyi' },
+  { key: 'cookie', label: 'Cookie / 授权信息（高级）', type: 'password', when: [{ key: 'provider', equals: 'tianyi' }, { key: 'auth_method', equals: 'manual' }],
     help: '天翼云盘：网页版登录后的 Cookie，或 AList 驱动中的账号密码授权结果。', placeholder: '粘贴 Cookie' },
-  { key: 'username', label: '账号', when: { key: 'provider', equals: '123pan' }, help: '123 云盘账号（手机号/邮箱）' },
-  { key: 'password', label: '密码', type: 'password', when: { key: 'provider', equals: '123pan' }, help: '123 云盘登录密码' },
-  { key: 'username', label: '账号', when: { key: 'provider', equals: 'pikpak' }, help: 'PikPak 登录手机号/邮箱' },
-  { key: 'password', label: '密码', type: 'password', when: { key: 'provider', equals: 'pikpak' }, help: 'PikPak 登录密码' },
-  { key: 'client_id', label: 'Client ID', when: { key: 'provider', equals: 'onedrive' }, help: 'Azure 应用(客户端) ID；使用 AList 挂载时可留空' },
-  { key: 'client_secret', label: 'Client Secret', type: 'password', when: { key: 'provider', equals: 'onedrive' }, help: 'Azure 应用机密' },
-  { key: 'refresh_token', label: 'Refresh Token', type: 'password', when: { key: 'provider', equals: 'onedrive' }, help: 'OAuth 授权后获得的 refresh_token' },
-  { key: 'client_id', label: 'Client ID', when: { key: 'provider', equals: 'google_drive' }, help: 'Google Cloud OAuth 客户端 ID' },
-  { key: 'client_secret', label: 'Client Secret', type: 'password', when: { key: 'provider', equals: 'google_drive' }, help: 'Google Cloud OAuth 客户端机密' },
-  { key: 'refresh_token', label: 'Refresh Token', type: 'password', when: { key: 'provider', equals: 'google_drive' }, help: 'Google OAuth refresh_token' },
-  { key: 'refresh_token', label: 'Refresh Token', type: 'password', when: { key: 'provider', equals: 'dropbox' }, help: 'Dropbox OAuth refresh_token（App key/secret 在 AList 驱动中配置）' },
-  { key: 'root', label: '网盘内起始目录', when: { key: 'provider', equals: 'other' }, placeholder: '/', help: '在 AList 中挂载后的路径' },
+  { key: 'username', label: '账号', when: [{ key: 'provider', equals: '123pan' }, { key: 'auth_method', equals: 'manual' }], help: '123 云盘账号（手机号/邮箱）' },
+  { key: 'password', label: '密码', type: 'password', when: [{ key: 'provider', equals: '123pan' }, { key: 'auth_method', equals: 'manual' }], help: '123 云盘登录密码' },
+  { key: 'username', label: '账号', when: [{ key: 'provider', equals: 'pikpak' }, { key: 'auth_method', equals: 'manual' }], help: 'PikPak 登录手机号/邮箱' },
+  { key: 'password', label: '密码', type: 'password', when: [{ key: 'provider', equals: 'pikpak' }, { key: 'auth_method', equals: 'manual' }], help: 'PikPak 登录密码' },
+  { key: 'client_id', label: 'Client ID', when: [{ key: 'provider', equals: 'onedrive' }, { key: 'auth_method', equals: 'manual' }], help: 'Azure 应用(客户端) ID；使用 AList 挂载时可留空' },
+  { key: 'client_secret', label: 'Client Secret', type: 'password', when: [{ key: 'provider', equals: 'onedrive' }, { key: 'auth_method', equals: 'manual' }], help: 'Azure 应用机密' },
+  { key: 'refresh_token', label: 'Refresh Token（高级，可不填）', type: 'password', when: [{ key: 'provider', equals: 'onedrive' }, { key: 'auth_method', equals: 'manual' }], help: 'OAuth 授权后获得的 refresh_token' },
+  { key: 'client_id', label: 'Client ID', when: [{ key: 'provider', equals: 'google_drive' }, { key: 'auth_method', equals: 'manual' }], help: 'Google Cloud OAuth 客户端 ID' },
+  { key: 'client_secret', label: 'Client Secret', type: 'password', when: [{ key: 'provider', equals: 'google_drive' }, { key: 'auth_method', equals: 'manual' }], help: 'Google Cloud OAuth 客户端机密' },
+  { key: 'refresh_token', label: 'Refresh Token（高级，可不填）', type: 'password', when: [{ key: 'provider', equals: 'google_drive' }, { key: 'auth_method', equals: 'manual' }], help: 'Google OAuth refresh_token' },
+  { key: 'refresh_token', label: 'Refresh Token（高级，可不填）', type: 'password', when: [{ key: 'provider', equals: 'dropbox' }, { key: 'auth_method', equals: 'manual' }], help: 'Dropbox OAuth refresh_token（App key/secret 在 AList 驱动中配置）' },
+  { key: 'root', label: '网盘内起始目录', when: [{ key: 'provider', equals: 'other' }, { key: 'auth_method', equals: 'manual' }], placeholder: '/', help: '在 AList 中挂载后的路径' },
 ]
 
 export const KIND_SPECS: KindSpec[] = [
@@ -131,14 +131,20 @@ export const KIND_SPECS: KindSpec[] = [
     ],
   },
   {
-    kind: 'cloud', label: '网盘直连（授权，桌面/移动端）', group: '云盘存储', platform: 'native',
-    summary: '阿里云盘/百度/夸克/115/OneDrive 等官方授权直连',
-    help: '网盘官方授权（扫码 / OAuth / Cookie）只能由桌面端或移动端完成，浏览器无法安全保存授权态。Web 端的主流做法是用「添加 AList 网盘」：在 AList/OpenList 里挂载网盘后统一连接，效果等价且支持直链播放。这里用于登记网盘类型与凭据，供原生客户端使用；选择不同网盘会显示对应的主流字段。',
+    kind: 'cloud', label: '添加网盘（扫码/账号授权）', group: '云盘存储', platform: 'native',
+    summary: '阿里云盘/百度/夸克/115/OneDrive 等，无需手填 Cookie',
+    help: '主流做法是授权登录，不需要用户自己找 Cookie：Windows / Android 客户端里选择网盘 → 扫码或输入网盘账号密码 → 授权完成即可浏览与播放。Web 端浏览器无法安全保存授权态，推荐「添加 AList 网盘」：先在 AList/OpenList 里挂载网盘（AList 里也是扫码/授权，不用手填 Cookie），再统一连接，效果等价且支持直链播放。只有需要迁移旧配置或特殊网盘时，才在「授权方式」里选「手动填写凭据（高级）」展开 Cookie / Refresh Token 等字段。',
     browse: false,
     fields: [
       nameField,
       { key: 'provider', label: '网盘类型', type: 'select', default: 'aliyun', options: CLOUD_PROVIDERS, required: true,
-        help: '选择后下方会显示该网盘主流的授权字段；Web 端推荐改用「添加 AList 网盘」挂载同一网盘。' },
+        help: '选择你的网盘；授权入口由客户端提供，凭据通常不需要手填。' },
+      { key: 'auth_method', label: '授权方式', type: 'select', default: 'client', required: true,
+        options: [
+          { value: 'client', label: '客户端扫码 / 账号授权（推荐）' },
+          { value: 'alist', label: '通过 AList / OpenList 挂载（Web 端推荐）' },
+          { value: 'manual', label: '手动填写凭据（高级，通常无需）' },
+        ], help: '默认不需要任何凭据，客户端里完成授权即可；手动填写 Cookie / Token 仅供高级场景。' },
       ...CLOUD_CREDENTIAL_FIELDS,
       { key: 'path', label: '网盘内起始目录', default: '/', placeholder: '/', help: '网盘内的媒体目录，例如 /电影' },
     ],
@@ -153,7 +159,16 @@ export function specOf(kind: SourceKind): KindSpec | undefined {
 
 /** 按当前填写值过滤条件字段，并给出必填校验错误 */
 export function visibleFields(spec: Pick<KindSpec, 'fields'>, values: Record<string, string>): FieldSpec[] {
-  return spec.fields.filter((f) => !f.when || (values[f.when.key] || '') === f.when.equals)
+  return spec.fields.filter((f) => {
+    if (!f.when) return true
+    const conds = Array.isArray(f.when) ? f.when : [f.when]
+    return conds.every((c) => (values[c.key] || defaultsOfKey(c.key, spec.fields)) === c.equals)
+  })
+}
+
+/** 条件字段依赖的选择项未填时使用其默认值 */
+function defaultsOfKey(key: string, fields: FieldSpec[]): string {
+  return fields.find((f) => f.key === key)?.default || ''
 }
 
 export function defaultsOf(spec: KindSpec): Record<string, string> {
@@ -163,14 +178,15 @@ export function defaultsOf(spec: KindSpec): Record<string, string> {
 }
 
 export function validateFields(spec: KindSpec, values: Record<string, string>): string | null {
-  for (const f of visibleFields(spec, values)) {
-    if (f.required && !(values[f.key] || '').trim()) return `请填写「${f.label}」`
+  const effective = { ...defaultsOf(spec), ...values }
+  for (const f of visibleFields(spec, effective)) {
+    if (f.required && !(effective[f.key] || '').trim()) return `请填写「${f.label}」`
   }
-  if ((spec.kind === 'webdav' || spec.kind === 'alist') && values.url) {
-    if (!/^https?:\/\//i.test(values.url)) return '服务器地址必须以 http:// 或 https:// 开头'
-    try { new URL(values.url) } catch { return '服务器地址格式不正确' }
+  if ((spec.kind === 'webdav' || spec.kind === 'alist') && effective.url) {
+    if (!/^https?:\/\//i.test(effective.url)) return '服务器地址必须以 http:// 或 https:// 开头'
+    try { new URL(effective.url) } catch { return '服务器地址格式不正确' }
   }
-  if (spec.kind === 'smb' && (values.host || '').includes('://')) return '服务器地址只需 IP 或主机名，不要带 smb:// 前缀'
+  if (spec.kind === 'smb' && (effective.host || '').includes('://')) return '服务器地址只需 IP 或主机名，不要带 smb:// 前缀'
   return null
 }
 
@@ -218,7 +234,8 @@ export function serverSpecOf(kind: ServerKind): ServerSpec {
 
 export const SERVER_FIELDS: FieldSpec[] = [
   { key: 'name', label: '名称', placeholder: '自动获取服务器名称' },
-  { key: 'host', label: '服务器地址', placeholder: '192.168.1.10 或 emby.example.com', required: true, help: '仅填 IP/域名，不要带 http:// 或端口' },
+  { key: 'host', label: '服务器地址', placeholder: '粘贴完整地址或填 IP / 域名', required: true,
+    help: '可直接粘贴 https://emby.example.com 或 http://192.168.1.10:8096，会自动识别协议、端口与反代路径' },
   { key: 'port', label: '端口', type: 'number', default: '8096', help: 'Emby/Jellyfin 默认 8096（HTTPS 8920）；Plex 默认 32400' },
   { key: 'scheme', label: '协议', type: 'select', default: 'http', options: [{ value: 'http', label: 'HTTP' }, { value: 'https', label: 'HTTPS' }] },
   { key: 'path', label: '反代路径', placeholder: '/emby（可留空）', help: '仅当使用 Nginx 等反向代理的子路径时填写，例如 /emby；直连留空' },
@@ -226,6 +243,36 @@ export const SERVER_FIELDS: FieldSpec[] = [
   { key: 'password', label: '密码', type: 'password' },
   { key: 'token', label: 'API 密钥 / X-Plex-Token', type: 'password', placeholder: '可直接用令牌登录，免账号密码', help: 'Plex 必填 X-Plex-Token；Emby/Jellyfin 可用后台生成的 API 密钥代替账号密码' },
 ]
+
+export interface ParsedServerAddress {
+  host: string; scheme: 'http' | 'https'; port: string; path: string
+}
+
+/**
+ * 粘贴完整地址时自动拆解协议 / 主机 / 端口 / 反代路径（VidHub、爆米花的常见交互）。
+ * 无端口时按协议默认端口（http 80 / https 443）；普通主机名返回 null 表示无需拆解。
+ */
+export function parseServerAddress(raw: string): ParsedServerAddress | null {
+  const v = (raw || '').trim()
+  if (!v) return null
+  let text = v
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    if (!/:\d+(\/|$)/.test(text) && !text.includes('/')) return null
+    text = 'http://' + text
+  }
+  try {
+    const u = new URL(text)
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname) return null
+    const scheme: 'http' | 'https' = u.protocol === 'https:' ? 'https' : 'http'
+    return {
+      host: u.hostname, scheme,
+      port: u.port || (scheme === 'https' ? '443' : '80'),
+      path: u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''),
+    }
+  } catch {
+    return null
+  }
+}
 
 export function normalizeUrl(raw: string, fallbackScheme = 'http'): string {
   const v = (raw || '').trim()

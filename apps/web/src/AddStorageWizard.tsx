@@ -133,6 +133,10 @@ export default function AddStorageWizard(props: {
         {step === 1 && <div className="wizard-body">
           <FieldForm fields={spec.fields} values={values} onChange={(v) => { setValues(v); setError(''); setOk('') }} />
           <HelpPanel title={spec.label} help={spec.help} doc={spec.doc} />
+          {kind === 'cloud' && values.auth_method === 'alist' && <div className="form-ok">
+            推荐直接<button className="link inline" onClick={() => pick('alist')}>改用「AList 网盘」</button>
+            ：在 AList 里挂载网盘（同样是扫码授权，不用手填 Cookie），这里填 AList 地址即可浏览与播放。
+          </div>}
           <div className="form-note">{isNativeSource(makeSource())
             ? 'Windows 客户端原生直连：可直接测试连接、浏览目录并扫描本地/共享文件夹。'
             : spec.platform === 'native'

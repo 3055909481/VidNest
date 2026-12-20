@@ -9,7 +9,10 @@ import { isNative, nativeInvoke, convertFileSrc, type NativeEntry } from './nati
 import type { FileSource, MediaServer } from './config'
 
 export interface DirEntry { path: string; name: string; isDir: boolean; size?: number }
-export interface VideoFile { path: string; name: string; size: number }
+export interface VideoFile {
+  path: string; name: string; size: number
+  poster?: string; title?: string; year?: number; rating?: number; overview?: string
+}
 export interface ServerMediaFolder { id: string; name: string }
 
 const VIDEO_EXT = /\.(mp4|mkv|avi|mov|m4v|ts|webm|flv|wmv|rmvb|iso|m2ts|strm)$/i
@@ -428,19 +431,34 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     if (!folderId) return []
     const r = await serverCall(ms, `/library/sections/${encodeURIComponent(folderId)}/all`, token)
     const list = r.json().MediaContainer?.Metadata ?? []
-    return list.flatMap((x: { title?: string; Media?: { Part?: { key?: string; size?: number }[] }[] }) => {
+    return list.flatMap((x: {
+      title?: string; year?: number; rating?: number; summary?: string; thumb?: string
+      Media?: { Part?: { key?: string; size?: number }[] }[]
+    }) => {
       const part = x.Media?.[0]?.Part?.[0]
       if (!part?.key) return []
-      return [{ path: part.key, name: x.title || part.key.split('/').pop() || '', size: part.size ?? 0 }]
+      return [{
+        path: part.key, name: x.title || part.key.split('/').pop() || '', size: part.size ?? 0,
+        title: x.title, year: x.year, rating: x.rating, overview: x.summary,
+        poster: x.thumb ? `${serverBase(ms)}${x.thumb}?X-Plex-Token=${encodeURIComponent(token)}` : '',
+      }]
     })
   }
-  const q = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', Fields: 'Path,MediaSources', Limit: '500' })
+  const q = new URLSearchParams({
+    Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
+    Fields: 'Path,MediaSources,Overview,Genres', Limit: '500',
+  })
   if (folderId) q.set('ParentId', folderId)
   const r = await serverCall(ms, '/Items?' + q.toString(), token)
   const items = r.json().Items ?? []
-  return items.map((x: { Id: string; Name: string; Path?: string; MediaSources?: { Size?: number }[] }) => ({
+  return items.map((x: {
+    Id: string; Name: string; Path?: string; ProductionYear?: number
+    CommunityRating?: number; Overview?: string; MediaSources?: { Size?: number }[]
+  }) => ({
     path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
     size: x.MediaSources?.[0]?.Size ?? 0,
+    title: x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
+    poster: `${serverBase(ms)}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440`,
   }))
 }
 
