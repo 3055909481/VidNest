@@ -11,7 +11,7 @@ import {
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf, serverSourceId } from './serverLibrary'
-import { SERVER_SPECS, parseServerAddress, serverSpecOf } from './storageCatalog'
+import { SERVER_SPECS, parseServerAddress, serverDisplayName, serverSpecOf } from './storageCatalog'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
@@ -216,7 +216,7 @@ export default function App() {
 
   // 服务器媒体库导入主页海报墙：添加/编辑/刷新服务器后都会自动执行
   const refreshServer = async (ms: MediaServer) => {
-    notify(`正在读取「${ms.name}」的媒体库…`)
+    notify(`正在读取「${serverDisplayName(ms)}」的媒体库…`)
     try {
       const r = await importServerLibrary(ms)
       update((d) => {
@@ -224,8 +224,10 @@ export default function App() {
         if (x) { x.token = r.token; if (x.enabled === undefined) x.enabled = true }
         d.library_index = [...d.library_index.filter((i) => i.sourceId !== serverSourceId(ms)), ...r.items]
       }, ['media_servers', 'library_index'])
-      setServerError('')
-      notify(`已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片，返回首页即可观看`)
+      setServerError(r.items.length ? '' : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目；请检查账号权限、地址/协议/端口，或在「影视服务器」页编辑配置`)
+      notify(r.items.length
+        ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片，返回首页即可观看`
+        : `未读取到影片（${r.folders} 个媒体库），请检查账号权限与服务器配置`)
       switchTab('home')
     } catch (e) { setServerError(String(e)); notify(`读取失败：${String(e)}`) }
   }
@@ -239,7 +241,7 @@ export default function App() {
   }, [cfg.media_servers, cfg.library_index])
 
   const activeLibrary = cfg.media_servers.find((m) => m.enabled !== false)
-  const activeName = activeLibrary ? (activeLibrary.name.split(' · ')[0] || activeLibrary.name) : '我的媒体库'
+  const activeName = activeLibrary ? serverDisplayName(activeLibrary) : '我的媒体库'
 
   const selectServer = (ms: MediaServer) => {
     update((d) => { d.media_servers.forEach((m) => { m.enabled = m.id === ms.id }) }, ['media_servers'])
@@ -269,7 +271,7 @@ export default function App() {
           { label: '文件源', icon: '▣', onClick: () => switchTab('sources') },
           { label: '', sep: true },
           ...cfg.media_servers.map((s) => ({
-            label: s.name, checked: s.enabled !== false,
+            label: serverDisplayName(s), checked: s.enabled !== false,
             onClick: () => selectServer(s),
           })),
           { label: '我的媒体库', checked: !cfg.media_servers.some((m) => m.enabled !== false),
@@ -396,7 +398,7 @@ export default function App() {
               <button key={ms.id} className={`vh-side-server ${ms.enabled !== false ? 'active' : ''}`}
                 onClick={() => selectServer(ms)}>
                 <span className="vh-side-icon">{ms.kind === 'plex' ? 'P' : ms.kind === 'jellyfin' ? 'J' : '▶'}</span>
-                <span className="vh-side-name">{ms.name}<small>{n} 部影片</small></span>
+                <span className="vh-side-name">{serverDisplayName(ms)}<small>{n} 部影片</small></span>
               </button>
             )
           })}
@@ -940,7 +942,7 @@ function ServersPage(props: {
   const openEdit = (ms: MediaServer) => {
     setEditingId(ms.id); setKind(ms.kind)
     setForm({
-      name: ms.name, host: ms.host, port: String(ms.port), scheme: ms.scheme,
+      name: serverDisplayName(ms), host: ms.host, port: String(ms.port), scheme: ms.scheme,
       path: ms.path || '', username: ms.username || '', password: ms.password || '',
       token: ms.token || '', sync: ms.sync_enabled === false ? 'false' : 'true',
     })
@@ -982,7 +984,7 @@ function ServersPage(props: {
     { label: `云端同步：${cardMenu.sync_enabled ? '开' : '关'}`, icon: '☁', onClick: () => onToggleSync(cardMenu.id) },
     { label: '聚合搜索', icon: '⌕', onClick: () => onToggleAggregate(cardMenu.id) },
     { label: '删除', icon: '🗑', danger: true, onClick: () => {
-      if (confirm(`删除「${cardMenu.name}」？`)) onDelete(cardMenu.id)
+      if (confirm(`删除「${serverDisplayName(cardMenu)}」？`)) onDelete(cardMenu.id)
     } },
   ] : []
 
@@ -1037,7 +1039,7 @@ function ServersPage(props: {
                 <button className={`vh-server-card ${s.kind === 'emby' || s.kind === 'jellyfin' ? '' : 'plain'} ${s.enabled === false ? 'disabled' : ''}`}
                   key={s.id} onClick={() => onRefresh(s)} onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
                   <div className="vh-sicon">▶</div>
-                  <h3>{s.name}</h3>
+                  <h3>{serverDisplayName(s)}</h3>
                   <div className="url">{serverBase(s)}</div>
                   <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div>
                   <div className="foot"><span>{serverSpecOf(s.kind).label}</span>
@@ -1168,9 +1170,9 @@ function SettingsPage(props: {
         <div className="block"><h3>云端同步开关</h3>
           {cfg.file_sources.map((s) => <label className="switch-line" key={s.id}><span>文件源 · {s.name}</span>
             <input type="checkbox" checked={s.sync_enabled} onChange={() => update((d) => { const x = d.file_sources.find((y) => y.id === s.id); if (x) x.sync_enabled = !x.sync_enabled }, ['file_sources'])} /></label>)}
-          {cfg.media_servers.map((s) => <label className="switch-line" key={s.id}><span>影视服务器 · {s.name}</span>
+          {cfg.media_servers.map((s) => <label className="switch-line" key={s.id}><span>影视服务器 · {serverDisplayName(s)}</span>
             <input type="checkbox" checked={s.sync_enabled} onChange={() => update((d) => { const x = d.media_servers.find((y) => y.id === s.id); if (x) x.sync_enabled = !x.sync_enabled }, ['media_servers'])} /></label>)}
-          {cfg.media_servers.map((s) => <label className="switch-line" key={'agg-' + s.id}><span>聚合搜索包含 · {s.name}</span>
+          {cfg.media_servers.map((s) => <label className="switch-line" key={'agg-' + s.id}><span>聚合搜索包含 · {serverDisplayName(s)}</span>
             <input type="checkbox" checked={!excluded.includes(s.id)} onChange={() => onToggleServer(s.id)} /></label>)}
           {!cfg.file_sources.length && !cfg.media_servers.length && <div className="hint">还没有可配置的来源</div>}
         </div>

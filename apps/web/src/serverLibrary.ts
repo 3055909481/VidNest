@@ -36,14 +36,17 @@ export async function importServerLibrary(ms: MediaServer): Promise<ServerImport
   const token = await serverLogin(ms)
   const folders = await serverFolders(ms, token)
   const byPath = new Map<string, VideoFile>()
+  const errors: string[] = []
   for (const f of folders) {
     try {
       const list = await serverItems(ms, token, f.id)
       for (const v of list) if (!byPath.has(v.path)) byPath.set(v.path, v)
-    } catch {
-      // 部分媒体库需要更高权限，跳过即可，其余媒体库照常导入
+    } catch (e) {
+      errors.push(String(e)) // 单个媒体库失败不影响其它媒体库
     }
   }
+  // 全部失败时不能静默返回空：把真实原因抛给界面显示
+  if (folders.length && !byPath.size && errors.length) throw new Error(`所有媒体库读取失败：${errors[0]}`)
   return {
     token, folders: folders.length,
     items: [...byPath.values()].map((v) => serverItemToLibraryItem(ms, v)),

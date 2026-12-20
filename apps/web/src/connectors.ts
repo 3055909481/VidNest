@@ -429,7 +429,12 @@ export async function serverFolders(ms: MediaServer, token: string): Promise<Ser
   let r: Reply
   try { r = await serverCall(ms, '/Library/MediaFolders', token) }
   catch { r = await serverCall(ms, '/UserViews', token) }
-  const items = r.json().Items ?? []
+  let items = r.json().Items ?? []
+  // 普通用户 /Library/MediaFolders 可能返回 200 但 Items 为空：再试用户视图
+  if (!items.length) {
+    try { r = await serverCall(ms, '/UserViews', token); items = r.json().Items ?? [] }
+    catch { /* 保留空结果，由上层提示 */ }
+  }
   return items.map((x: { Id?: string; id?: string; Name?: string; name?: string }) => ({
     id: String(x.Id || x.id || ''), name: x.Name || x.name || '',
   }))

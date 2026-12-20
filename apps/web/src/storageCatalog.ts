@@ -230,6 +230,11 @@ export const SERVER_SPECS: ServerSpec[] = [
     summary: '其他兼容 Emby API 的影视服务', help: '按服务端实际端口与协议填写。' },
 ]
 
+export function serverDisplayName(ms: Pick<MediaServer, 'name' | 'kind'>): string {
+  const clean = (ms.name || '').trim().replace(/\s*[·\-–—]\s*https?:\/\/\S+.*$/i, '').trim()
+  return clean || serverSpecOf(ms.kind).label
+}
+
 export function serverSpecOf(kind: ServerKind): ServerSpec {
   return SERVER_SPECS.find((s) => s.kind === kind) || SERVER_SPECS[SERVER_SPECS.length - 1]
 }

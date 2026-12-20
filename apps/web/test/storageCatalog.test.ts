@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   KIND_SPECS, KIND_GROUPS, CLOUD_PROVIDERS, SERVER_SPECS, SERVER_FIELDS,
-  specOf, visibleFields, defaultsOf, validateFields, serverSpecOf, normalizeUrl, joinHostPort, parseServerAddress,
+  specOf, visibleFields, defaultsOf, validateFields, serverSpecOf, serverDisplayName, normalizeUrl, joinHostPort, parseServerAddress,
 } from '../src/storageCatalog.ts'
 
 test('目录覆盖截图中的三个分组且 kind 唯一', () => {
@@ -99,4 +99,11 @@ test('粘贴完整服务器地址自动识别协议 / 端口 / 反代路径', ()
     host: '192.168.1.10', scheme: 'http', port: '8096', path: '/jellyfin',
   })
   assert.equal(parseServerAddress('ftp://x'), null)
+})
+
+test('服务器显示名去掉历史自动生成的网址', () => {
+  assert.equal(serverDisplayName({ name: 'Emby - https://eb.zzm.li', kind: 'emby' }), 'Emby')
+  assert.equal(serverDisplayName({ name: 'Emby · https://ekzom.li', kind: 'emby' }), 'Emby')
+  assert.equal(serverDisplayName({ name: '这只猫🐱Emby', kind: 'emby' }), '这只猫🐱Emby')
+  assert.equal(serverDisplayName({ name: '', kind: 'plex' }), 'Plex')
 })
