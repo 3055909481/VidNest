@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v1.0.0, must already exist)"
+        description: "Release tag to publish (e.g. v1.0.2, must already exist)"
         required: true
 
 permissions:
@@ -52,7 +52,12 @@ jobs:
           if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
           go build -trimpath -ldflags "-s -w" \
             -o "../dist/vidnestd_${GOOS}_${GOARCH}${ext}" ./cmd/vidnestd
-          ls -lh "../dist/vidnestd_${GOOS}_${GOARCH}${ext}"
+          # Windows GUI 子系统版本：无控制台黑框，启动后自动打开浏览器，日志写文件
+          if [ "$GOOS" = "windows" ]; then
+            go build -trimpath -ldflags "-s -w -H=windowsgui -X main.guiMode=true" \
+              -o "../dist/vidnestd-gui.exe" ./cmd/vidnestd
+          fi
+          ls -lh ../dist
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.goos }}-${{ matrix.goarch }}
@@ -90,15 +95,131 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  mobile:
+    name: android + tv apks
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+      - name: Build mobile APK (split per ABI)
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi
+      - name: Build TV APK
+        working-directory: apps/tv
+        run: |
+          flutter pub get
+          flutter build apk --release
+      - name: Stage APKs
+        run: |
+          mkdir -p dist
+          for f in apps/mobile/build/app/outputs/flutter-apk/*.apk; do
+            cp "$f" "dist/vidnest-mobile-$(basename "$f")"
+          done
+          cp apps/tv/build/app/outputs/flutter-apk/app-release.apk dist/vidnest-tv-release.apk
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-apks
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: publish GitHub release
-    needs: [server, web]
+    needs: [server, web, mobile]
+    if: always() && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+      - name: Assemble Windows portable bundle
+        run: |
+          set -e
+          if [ -f artifacts/vidnestd-gui.exe ] && [ -f "artifacts/vidnest-web-${TAG}.tar.gz" ]; then
+            mkdir -p portable/configs portable/web
+            cp artifacts/vidnestd_windows_amd64.exe portable/VidNest-Console.exe
+            cp artifacts/vidnestd-gui.exe portable/VidNest.exe
+            tar -xzf "artifacts/vidnest-web-${TAG}.tar.gz" -C portable/web
+            cat > portable/configs/config.yaml <<'YAML'
+          server:
+            host: 127.0.0.1
+            port: 8080
+            mode: release
+            web_dir: ./web
+          database:
+            driver: sqlite
+            sqlite_path: ./data/vidnest.db
+          redis:
+            addr: ""
+          meilisearch:
+            url: ""
+          tmdb:
+            api_key: ""
+            workers: 4
+          identity:
+            client: VidHub
+            version: 1.0.0
+            user_agent: VidHub/1.0.0
+            device: VidHub
+          storage:
+            transcode_dir: ./data/transcode
+            image_dir: ./data/images
+            trickplay_dir: ./data/trickplay
+            download_dir: ./data/downloads
+          jwt:
+            secret: ""
+            access_ttl_min: 15
+            refresh_ttl_days: 30
+          auth:
+            required: true
+            allow_register: true
+          scan:
+            interval_minutes: 60
+            watch: true
+            workers: 4
+            video_exts: [".mp4", ".mkv", ".avi", ".mov", ".m4v", ".ts", ".webm", ".flv", ".wmv", ".rmvb", ".iso"]
+          log:
+            level: info
+          YAML
+            cat > portable/使用说明.txt <<'TXT'
+          VidNest Windows 便携版
+
+          1. 双击 VidNest.exe（无控制台黑框，自动打开浏览器 http://127.0.0.1:8080）
+          2. 首次打开注册账号，第一个用户自动成为 admin
+          3. 数据与日志在 data/：vidnest.db、jwt_secret、device_id、vidnestd.log
+          4. 需要查看控制台输出时改用 VidNest-Console.exe
+          5. 结束服务：在任务管理器中结束 VidNest.exe
+          6. 改端口：设置环境变量 VIDNEST_SERVER_PORT 或修改 configs/config.yaml
+          7. 启动失败会弹出提示窗口，详细信息见 data/vidnestd.log
+          TXT
+            python3 - <<'PY'
+          import os, zipfile
+          out = 'artifacts/vidnest-windows-amd64.zip'
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              for root, _, files in os.walk('portable'):
+                  for f in files:
+                      p = os.path.join(root, f)
+                      z.write(p, os.path.relpath(p, 'portable'))
+          print('wrote', out, os.path.getsize(out), 'bytes')
+          PY
+          else
+            echo "Windows portable inputs missing; skipping bundle"
+          fi
+          ls -lh artifacts
       - name: Checksums
         run: |
           cd artifacts

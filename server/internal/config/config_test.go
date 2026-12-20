@@ -51,8 +51,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Server.Port != 8080 {
 		t.Errorf("default port = %d, want 8080", cfg.Server.Port)
 	}
-	if cfg.Database.Driver != "postgres" {
-		t.Errorf("default driver = %q, want postgres", cfg.Database.Driver)
+	// 无配置文件时为零配置便携模式（本地 sqlite），避免双击 exe 连 PostgreSQL 失败闪退
+	if cfg.Database.Driver != "sqlite" || !cfg.Portable {
+		t.Errorf("portable defaults: driver = %q portable = %v", cfg.Database.Driver, cfg.Portable)
 	}
 	if cfg.Scan.Workers != 4 {
 		t.Errorf("default workers = %d, want 4", cfg.Scan.Workers)
@@ -152,5 +153,45 @@ func TestIdentityConfigDefaultsAndEnv(t *testing.T) {
 	}
 	if cfg2.Identity.Client != "VidHub" || cfg2.Identity.UserAgent != "VidHub/1.0.0" || cfg2.Identity.DeviceID != "" {
 		t.Errorf("identity defaults = %+v", cfg2.Identity)
+	}
+}
+
+func TestPortableDefaults(t *testing.T) {
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Portable {
+		t.Fatal("expected portable mode without config file")
+	}
+	if cfg.Server.Host != "127.0.0.1" || cfg.Server.Port != 8080 || cfg.Server.Mode != "release" || cfg.Server.WebDir != "./web" {
+		t.Errorf("portable server = %+v", cfg.Server)
+	}
+	if cfg.Database.SQLitePath != "./data/vidnest.db" || cfg.Storage.TranscodeDir != "./data/transcode" {
+		t.Errorf("portable data dirs = %+v / %+v", cfg.Database, cfg.Storage)
+	}
+	if cfg.JWT.Secret != "" || cfg.Redis.Addr != "" || cfg.Meilisearch.URL != "" {
+		t.Errorf("portable should not require external services or hardcode secret: %+v", cfg)
+	}
+	if len(cfg.Scan.VideoExts) < 5 || !cfg.Auth.Required || !cfg.Auth.AllowRegister {
+		t.Errorf("portable scan/auth = %+v / %+v", cfg.Scan, cfg.Auth)
+	}
+	if cfg.Identity.Client != "VidHub" || cfg.Identity.UserAgent != "VidHub/1.0.0" {
+		t.Errorf("portable identity = %+v", cfg.Identity)
+	}
+}
+
+func TestLoadFromFileNotPortable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("database://n  driver: postgres\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Portable || cfg.Database.Driver != "postgres" {
+		t.Errorf("explicit config should not be portable: %+v", cfg.Database)
 	}
 }

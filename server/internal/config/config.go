@@ -9,9 +9,10 @@ import (
 
 type Config struct {
 	Server struct {
-		Host string `mapstructure:"host"`
-		Port int    `mapstructure:"port"`
-		Mode string `mapstructure:"mode"`
+		Host   string `mapstructure:"host"`
+		Port   int    `mapstructure:"port"`
+		Mode   string `mapstructure:"mode"`
+		WebDir string `mapstructure:"web_dir"` // 静态 Web 资源目录（存在 index.html 时自动托管 SPA）
 	} `mapstructure:"server"`
 	Database struct {
 		Driver     string `mapstructure:"driver"`
@@ -76,6 +77,8 @@ type Config struct {
 		Level  string `mapstructure:"level"`
 		Format string `mapstructure:"format"`
 	} `mapstructure:"log"`
+	// Portable 标记：无配置文件时启用零配置便携默认值（不参与 mapstructure 绑定）
+	Portable bool `mapstructure:"-"`
 }
 
 func Load(path string) (*Config, error) {
@@ -93,7 +96,7 @@ func Load(path string) (*Config, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	// AutomaticEnv 不会参与 Unmarshal，需显式 BindEnv 才生效（VIDNEST_SERVER_PORT 等）
 	for _, k := range []string{
-		"server.host", "server.port", "server.mode",
+		"server.host", "server.port", "server.mode", "server.web_dir",
 		"database.driver", "database.dsn", "database.sqlite_path",
 		"redis.addr", "redis.password", "redis.db",
 		"meilisearch.url", "meilisearch.api_key",
@@ -108,6 +111,8 @@ func Load(path string) (*Config, error) {
 	} {
 		_ = v.BindEnv(k)
 	}
+	// 便携默认视频扩展名（零配置启动时使用）
+	defaultVideoExts := []string{".mp4", ".mkv", ".avi", ".mov", ".m4v", ".ts", ".webm", ".flv", ".wmv", ".rmvb", ".iso"}
 	v.SetDefault("server.host", "0.0.0.0")
 	v.SetDefault("server.port", 8080)
 	v.SetDefault("server.mode", "debug")
@@ -129,17 +134,31 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("scan.watch", true)
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.format", "console")
+	portable := false
 	if err := v.ReadInConfig(); err != nil {
 		if path != "" {
 			return nil, fmt.Errorf("read config %s: %w", path, err)
 		}
-		// 允许无配置文件时用环境变量启动
+		// 无配置文件（例如直接双击 exe）：启用零配置便携默认，本地 sqlite + 随机密钥，
+		// 避免默认连 PostgreSQL 失败后控制台黑框闪退。
+		portable = true
+		v.SetDefault("server.host", "127.0.0.1")
+		v.SetDefault("server.mode", "release")
+		v.SetDefault("server.web_dir", "./web")
+		v.SetDefault("database.driver", "sqlite")
+		v.SetDefault("database.sqlite_path", "./data/vidnest.db")
+		v.SetDefault("redis.addr", "")
+		v.SetDefault("meilisearch.url", "")
+		v.SetDefault("jwt.secret", "") // main 首次启动生成并持久化到 data/jwt_secret
+		v.SetDefault("storage.transcode_dir", "./data/transcode")
+		v.SetDefault("scan.video_exts", defaultVideoExts)
 	}
 
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unmarshal config: %w", err)
 	}
+	cfg.Portable = portable
 	return &cfg, nil
 }
 

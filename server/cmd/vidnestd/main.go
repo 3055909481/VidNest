@@ -2,12 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,34 +23,117 @@ import (
 	"github.com/3055909481/VidNest/server/internal/model"
 )
 
+// guiMode 由 Windows GUI 构建通过 -ldflags "-X main.guiMode=true" 注入：
+// 无控制台窗口，启动后自动打开浏览器，日志写入 data/vidnestd.log。
+var guiMode string
+
+func dataDir(cfg *config.Config) string {
+	root := "./data/transcode"
+	if cfg != nil && cfg.Storage.TranscodeDir != "" {
+		root = cfg.Storage.TranscodeDir
+	}
+	return filepath.Dir(root)
+}
+
+// newLogger 同时写标准输出与日志文件（GUI 构建无控制台，文件仍可诊断）
+func newLogger(dir string) (*slog.Logger, func()) {
+	_ = os.MkdirAll(dir, 0o755)
+	var w io.Writer = os.Stdout
+	f, err := os.OpenFile(filepath.Join(dir, "vidnestd.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err == nil {
+		w = io.MultiWriter(os.Stdout, f)
+	} else {
+		f = nil
+	}
+	logger := slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+	return logger, func() {
+		if f != nil {
+			_ = f.Close()
+		}
+	}
+}
+
+// fail 启动失败时给出可见提示（Windows 弹窗），避免控制台黑框一闪而过
+func fail(logger *slog.Logger, dir, msg string, err error) {
+	full := msg
+	if err != nil {
+		full += ": " + err.Error()
+		logger.Error(msg, "err", err)
+	} else {
+		logger.Error(msg)
+	}
+	showStartupError(full + "\n\n详细日志：" + filepath.Join(dir, "vidnestd.log"))
+	os.Exit(1)
+}
+
+// loadOrCreateSecret 生成并持久化随机 JWT 密钥，保证重启后已签发的 token 仍有效
+func loadOrCreateSecret(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, "jwt_secret")
+	if b, err := os.ReadFile(p); err == nil {
+		if s := strings.TrimSpace(string(b)); len(s) >= 16 {
+			return s, nil
+		}
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	s := hex.EncodeToString(b)
+	if err := os.WriteFile(p, []byte(s+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return s, nil
+}
+
+func openBrowser(addr string) {
+	if os.Getenv("VIDNEST_NO_BROWSER") == "1" { // 自动化/冒烟时可禁用弹浏览器
+		return
+	}
+	host := addr
+	if strings.HasPrefix(host, "0.0.0.0") {
+		host = "127.0.0.1" + strings.TrimPrefix(host, "0.0.0.0")
+	}
+	time.Sleep(800 * time.Millisecond)
+	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", "http://"+host+"/").Start()
+}
+
 func main() {
 	configPath := flag.String("config", "", "path to config.yaml")
 	flag.Parse()
 
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	slog.SetDefault(logger)
-
-	cfg, err := config.Load(*configPath)
-	if err != nil {
-		logger.Error("load config failed", "err", err)
-		os.Exit(1)
+	cfg, loadErr := config.Load(*configPath)
+	dir := dataDir(cfg)
+	logger, closeLog := newLogger(dir)
+	defer closeLog()
+	if loadErr != nil {
+		fail(logger, dir, "读取配置失败", loadErr)
+	}
+	// 零配置/配置留空：生成并持久化强随机密钥，避免弱密钥防护导致裸 exe 闪退
+	if cfg.Portable || cfg.JWT.Secret == "" {
+		secret, err := loadOrCreateSecret(dir)
+		if err != nil {
+			fail(logger, dir, "生成 JWT 密钥失败", err)
+		}
+		cfg.JWT.Secret = secret
+		logger.Info("local JWT secret ready", "path", filepath.Join(dir, "jwt_secret"))
 	}
 	if cfg.Auth.Required && cfg.WeakJWTSecret() {
 		if cfg.Server.Mode == "release" {
-			logger.Error("refusing to start: weak/default jwt.secret; set VIDNEST_JWT_SECRET (>=16 chars)")
-			os.Exit(1)
+			fail(logger, dir, "拒绝启动：JWT 密钥过弱或为默认值，请设置 >=16 位随机值（VIDNEST_JWT_SECRET）", nil)
 		}
 		logger.Warn("weak/default jwt.secret in use; set VIDNEST_JWT_SECRET (>=16 chars) before deploying")
 	}
 
 	db, err := model.Open(cfg)
 	if err != nil {
-		logger.Error("open database failed", "err", err)
-		os.Exit(1)
+		fail(logger, dir, "打开数据库失败", err)
 	}
 	if err := model.Migrate(db); err != nil {
-		logger.Error("migrate failed", "err", err)
-		os.Exit(1)
+		fail(logger, dir, "初始化数据库失败", err)
 	}
 	logger.Info("database ready", "driver", cfg.Database.Driver)
 
@@ -56,10 +146,12 @@ func main() {
 	go func() {
 		logger.Info("vidnestd listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server error", "err", err)
-			os.Exit(1)
+			fail(logger, dir, "服务运行失败（端口可能已被占用）", err)
 		}
 	}()
+	if guiMode == "true" && runtime.GOOS == "windows" {
+		go openBrowser(srv.Addr)
+	}
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)

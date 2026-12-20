@@ -19,6 +19,7 @@
 - [x] P6 打磨：短时媒体令牌 + HLS 鉴权 + 转码清理；logout/refresh 轮换/设备吊销；远程源回环源桥 + 探测/截图缓存 + Alist 302 + 远程字幕；定时任务 + fsnotify 实时监控；Redis 可选缓存；Web 多源表单/剧集详情/继续观看；CI 工作流
 - [x] P6-5 可选增强：OpenSubtitles 在线字幕（搜索/下载/GBK→VTT）、TMDB 海报/背景图本地缓存、Trickplay 拖动预览雪碧图、服务端离线下载（Range 下载/取消/清理）
 - [x] 客户端身份统一：VidHub 身份的 Emby/Jellyfin 源 + 全量出站请求 UA/Client 伪装（规避共享库风控）
+- [x] Windows 便携启动：零配置 sqlite + 随机密钥持久化、日志落盘、启动失败弹窗、无黑框 GUI 版 + 内置 Web 托管；Release 附加 Android/TV APK
 
 ## 技术栈
 
@@ -112,9 +113,21 @@ flutter analyze && flutter test && flutter build web
 ## 发布
 
 推送 `v*` tag（或手动触发 `release` workflow）后，GitHub Actions 会：
-- 交叉编译 Go 服务端 5 个平台（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64，CGO 关闭）
+- 交叉编译 Go 服务端 5 个平台（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64，CGO 关闭），并额外构建 Windows 无黑框 GUI 版 `vidnestd-gui.exe`
 - 构建 Web 静态包 `vidnest-web-<tag>.tar.gz` 与部署包 `vidnest-deploy-<tag>.tar.gz`（compose/nginx/env 示例/配置/Dockerfile）
+- 构建 **Android 手机 APK**（split-per-abi）与 **Android TV APK**，直接附加到 Release
+- 组装 **Windows 便携包** `vidnest-windows-amd64.zip`（`VidNest.exe` GUI 版 + Console 版 + `web/` + 便携 `configs/config.yaml` + 使用说明）
 - 汇总 `SHA256SUMS` 并创建 GitHub Release
+
+### Windows 便携版（解决双击黑框闪退）
+
+裸 `vidnestd_windows_amd64.exe` 双击时若没有 `configs/config.yaml`，旧版会尝试连 PostgreSQL 失败并立即退出，控制台黑框一闪而过。现在：
+
+1. **零配置可运行**：无配置文件时自动使用本地 sqlite（`./data/vidnest.db`）、本机监听、随机 JWT 密钥持久化到 `data/jwt_secret`（重启不变）、VidHub 客户端身份。
+2. **无黑框 GUI 版**：`vidnestd-gui.exe`（Windows GUI 子系统，构建参数 `-H=windowsgui`）不创建控制台窗口，启动后自动打开 `http://127.0.0.1:8080`；服务端口可用 `VIDNEST_SERVER_PORT` 覆盖，自动化冒烟可用 `VIDNEST_NO_BROWSER=1`。
+3. **内置 Web 托管**：`server.web_dir` 指向含 `index.html` 的目录时，服务端直接托管 SPA 并提供 SPA 回退（无需 nginx）；便携包已内置 `web/`。
+4. **失败可见**：启动/运行错误写入 `data/vidnestd.log`，Windows 下弹消息框说明原因（如端口占用），不再静默退出。
+5. `VidNest-Console.exe` 供需要看控制台输出时使用；结束服务在任务管理器结束 `VidNest.exe`。
 
 ```bash
 git tag -a v1.0.0 -m "VidNest v1.0.0" && git push origin v1.0.0
@@ -122,7 +135,7 @@ git tag -a v1.0.0 -m "VidNest v1.0.0" && git push origin v1.0.0
 
 ## 已知限制
 
-- Android APK / iOS 真机包需要 Android SDK / macOS Xcode；仓库提供 `.github/workflows/mobile-build.yml`（Android 可直接产出 APK artifact；iOS 仅 `--no-codesign` 编译验证，正式签名需配置证书 Secrets）
+- Android 手机/TV APK 由 `release.yml` 在打 tag 时构建并附加到 Release（默认 debug 签名，可安装；正式上架签名仍需配置 keystore）；iOS 仅 `.github/workflows/mobile-build.yml` 手动 `--no-codesign` 编译验证（macOS runner 需账号额度）
 - 桌面端（Tauri 2）仅复用 Web 前端，未实现本地文件直读 / mpv sidecar
 - HLS 媒体令牌 2 小时（直连 15 分钟）过期后播放器未自动续期：长时间暂停后需重新播放（重新换取令牌）
 - 多实例部署需共享 Redis；内存缓存模式下 access 黑名单与登录限流仅对单实例有效（refresh 吊销/重放检测走数据库，多实例一致）

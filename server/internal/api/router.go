@@ -249,6 +249,9 @@ func (s *Server) Router() *http.Server {
 	admin.GET("/tasks", s.listTasks)
 	admin.POST("/tasks/:name/run", s.runTask)
 
+	// 便携包：存在 web/index.html 时直接托管前端（无需 nginx）
+	s.mountWeb(r)
+
 	return &http.Server{Addr: s.cfg.Addr(), Handler: r, ReadHeaderTimeout: 10 * time.Second}
 }
 

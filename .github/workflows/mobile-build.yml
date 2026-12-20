@@ -1,9 +1,8 @@
 name: mobile-build
 
+# 日常手动验证用；正式 APK/TV 产物由 release.yml 在打 tag 时构建并附加到 Release
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 jobs:
   android:
@@ -38,6 +37,9 @@ jobs:
           if-no-files-found: error
 
   ios-compile:
+    # macOS runner 需账号额度；仅手动触发且失败不阻塞工作流
+    if: github.event_name == 'workflow_dispatch'
+    continue-on-error: true
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
