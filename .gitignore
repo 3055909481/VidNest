@@ -1,0 +1,41 @@
+# Go
+server/bin/
+server/vendor/
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Node / Web
+node_modules/
+apps/web/dist/
+apps/web/.vite/
+apps/desktop/src-tauri/target/
+apps/mobile/.dart_tool/
+apps/mobile/build/
+*.tsbuildinfo
+
+# Python (tools)
+__pycache__/
+*.pyc
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets & runtime data
+.env
+.env.*
+!.env.example
+server/configs/*.local.yaml
+data/
+*.db
+*.sqlite
+*.log
+
+# Work dirs
+.work/
+.workbuddy/

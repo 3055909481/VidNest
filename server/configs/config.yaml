@@ -1,0 +1,39 @@
+server:
+  host: 0.0.0.0
+  port: 8080
+  mode: debug            # debug | release
+
+database:
+  driver: "postgres"        # postgres | sqlite（本地开发可用 sqlite 免 Docker）
+  dsn: "host=localhost user=vidnest password=vidnest dbname=vidnest port=5432 sslmode=disable TimeZone=Asia/Shanghai"
+  sqlite_path: "./data/vidnest.db"
+
+redis:
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+
+meilisearch:
+  url: "http://localhost:7700"
+  api_key: ""
+
+storage:
+  endpoint: "localhost:9000"
+  access_key: "vidnest"
+  secret_key: "vidnest_dev_secret"
+  bucket: "vidnest"
+  use_ssl: false
+
+jwt:
+  secret: "change-me-in-production"
+  access_ttl_min: 15
+  refresh_ttl_days: 30
+
+scan:
+  interval_minutes: 60
+  workers: 4
+  video_exts: [".mp4", ".mkv", ".avi", ".mov", ".m4v", ".ts", ".webm", ".flv", ".wmv", ".rmvb", ".iso"]
+
+log:
+  level: info
+  format: console

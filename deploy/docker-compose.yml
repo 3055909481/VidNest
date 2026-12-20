@@ -1,0 +1,67 @@
+services:
+  server:
+    build:
+      context: ../server
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../server/configs:/app/configs:ro
+      - vidnest_data:/app/data
+      - ${MEDIA_ROOT:-/media}:/media:ro
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+      meili: { condition: service_started }
+    environment:
+      - VIDNEST_DATABASE_DSN=host=db user=vidnest password=vidnest dbname=vidnest port=5432 sslmode=disable
+      - VIDNEST_REDIS_ADDR=redis:6379
+      - VIDNEST_MEILISEARCH_URL=http://meili:7700
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vidnest
+      POSTGRES_PASSWORD: vidnest
+      POSTGRES_DB: vidnest
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vidnest"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  meili:
+    image: getmeili/meilisearch:v1.8
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_KEY:-vidnest_dev_master_key}
+    volumes:
+      - meili_data:/meili_data
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: vidnest
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:-vidnest_dev_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+volumes:
+  pg_data:
+  redis_data:
+  meili_data:
+  minio_data:
+  vidnest_data:

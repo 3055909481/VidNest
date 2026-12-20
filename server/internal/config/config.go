@@ -1,0 +1,90 @@
+package config
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/viper"
+)
+
+type Config struct {
+	Server struct {
+		Host string `mapstructure:"host"`
+		Port int    `mapstructure:"port"`
+		Mode string `mapstructure:"mode"`
+	} `mapstructure:"server"`
+	Database struct {
+		Driver     string `mapstructure:"driver"`
+		DSN        string `mapstructure:"dsn"`
+		SQLitePath string `mapstructure:"sqlite_path"`
+	} `mapstructure:"database"`
+	Redis struct {
+		Addr     string `mapstructure:"addr"`
+		Password string `mapstructure:"password"`
+		DB       int    `mapstructure:"db"`
+	} `mapstructure:"redis"`
+	Meilisearch struct {
+		URL    string `mapstructure:"url"`
+		APIKey string `mapstructure:"api_key"`
+	} `mapstructure:"meilisearch"`
+	Storage struct {
+		Endpoint  string `mapstructure:"endpoint"`
+		AccessKey string `mapstructure:"access_key"`
+		SecretKey string `mapstructure:"secret_key"`
+		Bucket    string `mapstructure:"bucket"`
+		UseSSL    bool   `mapstructure:"use_ssl"`
+	} `mapstructure:"storage"`
+	JWT struct {
+		Secret         string `mapstructure:"secret"`
+		AccessTTLMin   int    `mapstructure:"access_ttl_min"`
+		RefreshTTLDays int    `mapstructure:"refresh_ttl_days"`
+	} `mapstructure:"jwt"`
+	Scan struct {
+		IntervalMinutes int      `mapstructure:"interval_minutes"`
+		Workers         int      `mapstructure:"workers"`
+		VideoExts       []string `mapstructure:"video_exts"`
+	} `mapstructure:"scan"`
+	Log struct {
+		Level  string `mapstructure:"level"`
+		Format string `mapstructure:"format"`
+	} `mapstructure:"log"`
+}
+
+func Load(path string) (*Config, error) {
+	v := viper.New()
+	if path != "" {
+		v.SetConfigFile(path)
+	} else {
+		v.SetConfigName("config")
+		v.SetConfigType("yaml")
+		v.AddConfigPath("./configs")
+		v.AddConfigPath(".")
+	}
+	v.AutomaticEnv()
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.SetDefault("server.host", "0.0.0.0")
+	v.SetDefault("server.port", 8080)
+	v.SetDefault("server.mode", "debug")
+	v.SetDefault("database.driver", "postgres")
+	v.SetDefault("database.sqlite_path", "./data/vidnest.db")
+	v.SetDefault("scan.interval_minutes", 60)
+	v.SetDefault("scan.workers", 4)
+	v.SetDefault("log.level", "info")
+	v.SetDefault("log.format", "console")
+	if err := v.ReadInConfig(); err != nil {
+		if path != "" {
+			return nil, fmt.Errorf("read config %s: %w", path, err)
+		}
+		// 允许无配置文件时用环境变量启动
+	}
+
+	var cfg Config
+	if err := v.Unmarshal(&cfg); err != nil {
+		return nil, fmt.Errorf("unmarshal config: %w", err)
+	}
+	return &cfg, nil
+}
+
+func (c *Config) Addr() string {
+	return fmt.Sprintf("%s:%d", c.Server.Host, c.Server.Port)
+}
