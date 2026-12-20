@@ -64,3 +64,18 @@ func TestLoadMissingExplicitFile(t *testing.T) {
 		t.Error("Load() should error for explicit missing file")
 	}
 }
+
+func TestLoadEnvOverride(t *testing.T) {
+	t.Setenv("VIDNEST_SERVER_PORT", "9999")
+	t.Setenv("VIDNEST_TMDB_API_KEY", "env-key")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.Server.Port != 9999 {
+		t.Errorf("port = %d, want 9999 from env", cfg.Server.Port)
+	}
+	if cfg.TMDb.APIKey != "env-key" {
+		t.Errorf("tmdb.api_key = %q, want env-key", cfg.TMDb.APIKey)
+	}
+}

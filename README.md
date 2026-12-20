@@ -11,7 +11,7 @@
 - [x] P1 核心闭环：TMDB 刮削 + Range 直连/HLS 转码 + Web 播放器 + 进度续播
 - [x] 单元测试：覆盖 parse/source/scanner/config/model/metadata/media/search/api
 - [x] P2 多源：WebDAV/SMB/Alist + 剧集整理 + Meilisearch 搜索
-- [ ] P3 高级播放：字幕/HDR/音轨/跳过片头/下一集
+- [x] P3 高级播放：字幕（外挂/内封/VTT）/HDR→SDR/音轨/章节跳过片头/下一集/截图
 - [ ] P4 多端同步：Tauri 桌面 + Flutter 移动 + JWT 认证
 - [ ] P3 高级播放：字幕/HDR/音轨/跳过片头/下一集
 - [ ] P4 多端同步：桌面 Tauri + 移动 Flutter

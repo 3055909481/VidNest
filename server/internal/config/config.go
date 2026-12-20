@@ -65,8 +65,22 @@ func Load(path string) (*Config, error) {
 		v.AddConfigPath("./configs")
 		v.AddConfigPath(".")
 	}
+	v.SetEnvPrefix("VIDNEST")
 	v.AutomaticEnv()
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	// AutomaticEnv 不会参与 Unmarshal，需显式 BindEnv 才生效（VIDNEST_SERVER_PORT 等）
+	for _, k := range []string{
+		"server.host", "server.port", "server.mode",
+		"database.driver", "database.dsn", "database.sqlite_path",
+		"redis.addr", "redis.password", "redis.db",
+		"meilisearch.url", "meilisearch.api_key",
+		"tmdb.api_key", "tmdb.workers",
+		"storage.transcode_dir",
+		"scan.workers", "scan.interval_minutes",
+		"log.level",
+	} {
+		_ = v.BindEnv(k)
+	}
 	v.SetDefault("server.host", "0.0.0.0")
 	v.SetDefault("server.port", 8080)
 	v.SetDefault("server.mode", "debug")

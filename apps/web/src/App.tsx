@@ -113,7 +113,11 @@ export default function App() {
         </div>
       )}
 
-      {playing && <Player item={playing} onClose={() => { setPlaying(null); qc.invalidateQueries({ queryKey: ['movies'] }) }} />}
+      {playing && <Player
+        item={playing}
+        onNext={(next) => { setPlaying(next); qc.invalidateQueries({ queryKey: ['continue'] }) }}
+        onClose={() => { setPlaying(null); qc.invalidateQueries({ queryKey: ['movies'] }) }}
+      />}
     </div>
   )
 }

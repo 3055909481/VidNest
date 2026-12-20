@@ -61,10 +61,6 @@ func (s *Scanner) ScanSource(ctx context.Context, src model.MediaSource) (ScanRe
 		return res, err
 	}
 	res.Total = len(entries)
-	// 源恢复：先把所有旧条目标记可用，后面按实际条目增量更新
-	if src.Kind != "local" {
-		s.db.Model(&model.Item{}).Where("source_id = ?", src.ID).Update("available", true)
-	}
 
 	var existing []model.Item
 	if err := s.db.Where("source_id = ?", src.ID).Find(&existing).Error; err != nil {
@@ -75,6 +71,7 @@ func (s *Scanner) ScanSource(ctx context.Context, src model.MediaSource) (ScanRe
 	for _, it := range existing {
 		seen[pathKey(it.Path)] = it
 	}
+	matched := make(map[uuid.UUID]bool, len(existing))
 
 	showIDs := map[string]uuid.UUID{}
 	batchSize := 200
@@ -100,6 +97,7 @@ func (s *Scanner) ScanSource(ctx context.Context, src model.MediaSource) (ScanRe
 		key := pathKey(e.Path)
 		p := ParseFilename(e.Path)
 		if old, ok := seen[key]; ok {
+			matched[old.ID] = true
 			if old.Size == e.Size && old.Mtime == e.Mtime && old.Available {
 				res.Skipped++
 				continue
@@ -158,6 +156,24 @@ func (s *Scanner) ScanSource(ctx context.Context, src model.MediaSource) (ScanRe
 	}
 	if err := flush(); err != nil {
 		return res, err
+	}
+
+	// 本次列表未命中的旧条目（文件已删除/改名）标记为不可用，不删除记录
+	var missingIDs []uuid.UUID
+	for _, it := range existing {
+		if !matched[it.ID] && it.Available {
+			missingIDs = append(missingIDs, it.ID)
+		}
+	}
+	for start := 0; start < len(missingIDs); start += batchSize {
+		end := start + batchSize
+		if end > len(missingIDs) {
+			end = len(missingIDs)
+		}
+		r := s.db.Model(&model.Item{}).Where("id IN ?", missingIDs[start:end]).Update("available", false)
+		if r.Error == nil {
+			res.MarkedOff += int(r.RowsAffected)
+		}
 	}
 
 	now := time.Now()

@@ -186,6 +186,39 @@ func TestScanSource_OfflineRemoteMarksUnavailable(t *testing.T) {
 	}
 }
 
+func TestScanSource_DeletedFileMarkedUnavailable(t *testing.T) {
+	db := setupScannerDB(t)
+	root := makeMediaTree(t)
+	src := model.MediaSource{ID: uuid.New(), Kind: "local", Name: "test", Config: model.JSONMap{"root": root}, Enabled: true}
+	db.Create(&src)
+	s := New(db, testConfig())
+	if _, err := s.ScanSource(context.Background(), src); err != nil {
+		t.Fatal(err)
+	}
+	// 删除一个文件后重扫
+	if err := os.Remove(filepath.Join(root, "Movie.B.2021.4k.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ScanSource(context.Background(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.MarkedOff != 1 {
+		t.Errorf("MarkedOff = %d, want 1", res.MarkedOff)
+	}
+	var gone model.Item
+	db.Where("path = ?", "Movie.B.2021.4k.mkv").First(&gone)
+	if gone.Available {
+		t.Error("deleted file item should be available=false")
+	}
+	// 记录仍保留（不删库）
+	var cnt int64
+	db.Model(&model.Item{}).Where("source_id = ?", src.ID).Count(&cnt)
+	if cnt != 5 {
+		t.Errorf("items = %d, want 5 (records kept)", cnt)
+	}
+}
+
 func TestScanSource_UnsupportedKind(t *testing.T) {
 	db := setupScannerDB(t)
 	src := model.MediaSource{ID: uuid.New(), Kind: "ftp", Config: model.JSONMap{}}

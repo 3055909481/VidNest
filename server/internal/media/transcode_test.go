@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -62,11 +63,50 @@ func TestTranscoderFail(t *testing.T) {
 	}
 }
 
+func TestBuildTranscodeArgs_Defaults(t *testing.T) {
+	args := BuildTranscodeArgs("in.mkv", "/out", TranscodeOptions{AudioIndex: -1})
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-map 0:a:0?") {
+		t.Errorf("default audio map wrong: %s", joined)
+	}
+	if strings.Contains(joined, "-vf") {
+		t.Errorf("no filter expected by default: %s", joined)
+	}
+	if !strings.Contains(joined, "-hls_playlist_type vod") {
+		t.Errorf("hls args missing: %s", joined)
+	}
+}
+
+func TestBuildTranscodeArgs_AudioAndHDR(t *testing.T) {
+	args := BuildTranscodeArgs("in.mkv", "/out", TranscodeOptions{AudioIndex: 1, HDRToSDR: true, MaxHeight: 1080})
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-map 0:a:1?") {
+		t.Errorf("audio map = %s", joined)
+	}
+	if !strings.Contains(joined, "tonemap=tonemap=hable") {
+		t.Errorf("HDR tonemap filter missing: %s", joined)
+	}
+	if !strings.Contains(joined, "scale=-2:'min(1080,ih)'") {
+		t.Errorf("scale filter missing: %s", joined)
+	}
+	if !strings.Contains(joined, "index.m3u8") {
+		t.Errorf("playlist path missing: %s", joined)
+	}
+}
+
+func TestBuildTranscodeArgs_NoHDR(t *testing.T) {
+	args := BuildTranscodeArgs("in.mp4", "/out", TranscodeOptions{AudioIndex: 0})
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "tonemap") {
+		t.Errorf("tonemap should not be present: %s", joined)
+	}
+}
+
 func TestTranscoderStart_InvalidSource(t *testing.T) {
 	tr := NewTranscoder(t.TempDir(), 1)
 	// 用不存在的二进制让转码失败，验证状态变为 failed
 	tr.BinPath = filepath.Join(t.TempDir(), "no-such-ffmpeg")
-	task, err := tr.Start(context.Background(), "task-2", "item-2", filepath.Join(t.TempDir(), "missing.mkv"))
+	task, err := tr.Start(context.Background(), "task-2", "item-2", filepath.Join(t.TempDir(), "missing.mkv"), nil, TranscodeOptions{AudioIndex: -1})
 	if err != nil {
 		t.Fatalf("Start() error: %v", err)
 	}
