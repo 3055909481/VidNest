@@ -77,6 +77,7 @@ export default function App() {
   const [addKind, setAddKind] = useState<MediaServer['kind']>('emby')
   const toastTimer = useRef<number | null>(null)
   const autoImported = useRef<Set<string>>(new Set())
+  const [serverError, setServerError] = useState('')
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -223,9 +224,10 @@ export default function App() {
         if (x) { x.token = r.token; if (x.enabled === undefined) x.enabled = true }
         d.library_index = [...d.library_index.filter((i) => i.sourceId !== serverSourceId(ms)), ...r.items]
       }, ['media_servers', 'library_index'])
+      setServerError('')
       notify(`已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片，返回首页即可观看`)
       switchTab('home')
-    } catch (e) { notify(`读取失败：${String(e)}`) }
+    } catch (e) { setServerError(String(e)); notify(`读取失败：${String(e)}`) }
   }
 
   // 旧配置/新版本首次启动：已有启用的影视服务器但媒体库无条目时自动导入一次
@@ -238,6 +240,12 @@ export default function App() {
 
   const activeLibrary = cfg.media_servers.find((m) => m.enabled !== false)
   const activeName = activeLibrary ? (activeLibrary.name.split(' · ')[0] || activeLibrary.name) : '我的媒体库'
+
+  const selectServer = (ms: MediaServer) => {
+    update((d) => { d.media_servers.forEach((m) => { m.enabled = m.id === ms.id }) }, ['media_servers'])
+    switchTab('home')
+    void refreshServer(ms)
+  }
 
   const doSearch = (q: string) => {
     setSearch(q)
@@ -262,11 +270,7 @@ export default function App() {
           { label: '', sep: true },
           ...cfg.media_servers.map((s) => ({
             label: s.name, checked: s.enabled !== false,
-            onClick: () => {
-              update((d) => { d.media_servers.forEach((m) => { m.enabled = m.id === s.id }) }, ['media_servers'])
-              switchTab('home')
-              void refreshServer(s)
-            },
+            onClick: () => selectServer(s),
           })),
           { label: '我的媒体库', checked: !cfg.media_servers.some((m) => m.enabled !== false),
             onClick: () => { update((d) => { d.media_servers.forEach((m) => { m.enabled = true }) }, ['media_servers']); switchTab('home') } },
@@ -347,6 +351,7 @@ export default function App() {
                 : '▣'}</span>
               <span>{activeName}</span>
             </button>
+            <button className="vh-desktop-search" onClick={() => setSearchOpen(true)}>⌕ 搜索</button>
             <span className="vh-spacer" />
             <button className="vh-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
             <button className="vh-circle" onClick={() => setMenu('more')}>···</button>
@@ -383,6 +388,20 @@ export default function App() {
             <span className="tab-icon">{icon}</span><span>{label}</span>
           </button>
         ))}
+        <div className="vh-sidebar-servers">
+          <div className="vh-side-title">影视库</div>
+          {cfg.media_servers.map((ms) => {
+            const n = cfg.library_index.filter((i) => i.sourceId === `server:${ms.id}`).length
+            return (
+              <button key={ms.id} className={`vh-side-server ${ms.enabled !== false ? 'active' : ''}`}
+                onClick={() => selectServer(ms)}>
+                <span className="vh-side-icon">{ms.kind === 'plex' ? 'P' : ms.kind === 'jellyfin' ? 'J' : '▶'}</span>
+                <span className="vh-side-name">{ms.name}<small>{n} 部影片</small></span>
+              </button>
+            )
+          })}
+          {!cfg.media_servers.length && <div className="vh-side-empty">还没有影视库，去「影视服务器」页添加</div>}
+        </div>
       </nav>
 
       <main className="content">
@@ -399,7 +418,7 @@ export default function App() {
             sections={sections} sectionItems={sectionItems} onSection={setSection}
             onOpen={openDetail} onPlay={startPlay} onAdd={() => setWizard(true)}
             playback={playback} backgroundStyle={cfg.preferences.backgroundStyle}
-            servers={cfg.media_servers} onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms))} />
+            servers={cfg.media_servers} serverError={serverError} onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms))} />
         ) : tab === 'sources' ? (
           <SourcesPage sources={cfg.file_sources} items={items} onAdd={() => setWizard(true)}
             onRescan={async (s) => {
@@ -532,9 +551,9 @@ function HomePage(props: {
   sectionItems: (id: string) => LibraryItem[]
   onSection: (id: string) => void; onOpen: (i: LibraryItem) => void; onPlay: (i: LibraryItem) => void
   onAdd: () => void; playback: ClientConfig['playback']; backgroundStyle: 'landscape' | 'portrait'
-  servers?: MediaServer[]; onRefreshServers?: () => void
+  servers?: MediaServer[]; onRefreshServers?: () => void; serverError?: string
 }) {
-  const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex, playback, backgroundStyle, servers = [], onRefreshServers } = props
+  const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex, playback, backgroundStyle, servers = [], onRefreshServers, serverError } = props
   const all = sectionItems('recent')
   const continuing = [...all].filter((i) => playback[i.id]?.positionMs).sort((a, b) =>
     (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
@@ -560,7 +579,9 @@ function HomePage(props: {
         <p>连接 NAS、网盘或影视服务器，自动识别影片并生成海报墙</p>
         <button className="primary" onClick={onAdd}>添加存储</button>
         {servers.length > 0 && <div className="empty-hint">
-          <div>已配置 {servers.length} 个影视服务器，正在读取其媒体库；若长时间为空，请检查服务器地址与账号权限。</div>
+          <div>已配置 {servers.length} 个影视服务器，正在读取其媒体库。</div>
+          {serverError && <div className="form-error" style={{ margin: '8px 0' }}>最近一次读取失败：{serverError}</div>}
+          <div>请检查服务器地址/协议/端口与账号权限，或到「影视服务器」页编辑配置。</div>
           <button className="link" onClick={onRefreshServers}>刷新服务器媒体库</button>
         </div>}
         <div className="empty-hint">{CORS_NOTE}</div>

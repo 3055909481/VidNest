@@ -54,7 +54,12 @@ function isNetworkFailure(e: unknown): boolean {
 }
 
 async function direct(c: Call): Promise<Reply> {
-  const res = await fetch(c.url, { method: c.method, headers: c.headers, body: c.body })
+  // Windows 客户端用 Tauri 原生 HTTP 通道直连 NAS/网盘/影视服务器：
+  // 绕过 WebView 的 CORS，也不需要本机跑服务端连接桥。
+  const doFetch: typeof fetch = isNative
+    ? ((await import('@tauri-apps/plugin-http')).fetch as typeof fetch)
+    : fetch
+  const res = await doFetch(c.url, { method: c.method, headers: c.headers, body: c.body })
   const headers: Record<string, string> = {}
   res.headers.forEach((v, k) => { headers[k] = v })
   return reply(res.status, headers, await res.text())
@@ -76,8 +81,12 @@ async function call(c: Call): Promise<Reply> {
   try {
     return await direct(req)
   } catch (e) {
-    if (!isNetworkFailure(e)) throw e
-    return viaBridge(req)
+    // 直连失败（CORS / 原生通道权限 / 网络）：尝试同源连接桥，并把两者原因一起抛出便于排查
+    if (isNetworkFailure(e) || isNative) {
+      try { return await viaBridge(req) }
+      catch (bridgeErr) { throw new Error(`${String(e)}；连接桥也不可用：${String(bridgeErr)}`) }
+    }
+    throw e
   }
 }
 

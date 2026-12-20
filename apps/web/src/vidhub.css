@@ -316,48 +316,63 @@ body { background: var(--vh-bg); }
 
 /* ---------- Windows / 桌面宽屏适配（手机端样式在上方保持不变） ---------- */
 .vh-avatar.lib { background: rgba(16, 185, 176, .2); color: #10b9b0; font-size: 15px; }
-@media (min-width: 900px) {
-  .app-shell { max-width: none; margin: 0; box-shadow: none; }
-  .topbar { height: 62px; padding: 0 28px; }
-  .vh-title, .vh-form-title { font-size: 19px; }
-  .vh-account { max-width: 320px; font-size: 15px; }
-  .tabbar {
-    position: sticky; top: 62px; left: auto; transform: none;
-    width: 100%; max-width: none; height: 50px; border-radius: 0;
-    border-left: none; border-right: none; box-shadow: none;
-    background: rgba(20, 20, 22, .96); justify-content: flex-start; gap: 8px; padding: 0 24px;
-  }
-  .tabbar .tab { flex: none; flex-direction: row; gap: 8px; font-size: 13px; padding: 8px 16px; border-radius: 9px; }
-  .tabbar .tab.active { background: rgba(16, 185, 176, .16); }
-  .content { padding-bottom: 32px; }
-  .page { padding: 20px 28px; max-width: 1500px; margin: 0 auto; }
-  .vh-row-head { padding: 0 28px; }
-  .row-scroll { padding-left: 28px; padding-right: 28px; gap: 16px; }
-  .vh-hero { min-height: 520px; padding-bottom: 16px; }
-  .vh-hero-info { padding-top: 240px; }
-  .vh-hero-title { font-size: 42px; }
-  .vh-hero-meta { font-size: 15px; }
-  .vh-hero-overview { max-width: 680px; font-size: 14px; -webkit-line-clamp: 4; }
-  .poster-card { flex-basis: 150px; width: 150px; }
-  .poster-title { font-size: 14px; }
-  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
-  .grid .poster-card { width: 100%; }
-  .vh-continue { flex-basis: 380px; }
-  .vh-server-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
-  .vh-server-card { min-height: 176px; }
-  .server-list { gap: 14px; }
-  .vh-menu-mask { width: 100%; }
-  .vh-menu { right: 28px; width: 330px; }
-  .vh-subpage { max-width: none; }
-  .vh-subbody { max-width: 1000px; margin: 0 auto; }
-  .wizard { max-width: 760px; }
-  .wizard-body { max-width: 680px; margin: 0 auto; }
-  .vh-pro { max-width: 760px; margin-left: auto; margin-right: auto; }
-  .vh-group, .block { max-width: 1000px; margin-left: auto; margin-right: auto; }
-  .vh-detail-hero { min-height: 620px; }
-  .vh-detail-hero h1 { font-size: 46px; }
-  .vh-detail-body { max-width: 1100px; margin: 0 auto; }
-  .vh-player-panel { width: 430px; }
-  .vh-player-popup { right: 28px; }
-  .toast { bottom: 30px; }
+/* 桌面布局（由运行环境显式标记，避免缩放/媒体查询阈值导致错乱）：
+   左侧竖栏 + 顶部搜索条 + 主区海报墙，手机端规则全部在上方且不覆盖 */
+:root[data-platform="desktop"] .app-shell { max-width: none; margin: 0; box-shadow: none; }
+:root[data-platform="desktop"] .topbar { height: 62px; padding: 0 20px; }
+:root[data-platform="desktop"] .vh-title, :root[data-platform="desktop"] .vh-form-title { font-size: 19px; }
+:root[data-platform="desktop"] .vh-account { max-width: 320px; font-size: 15px; }
+:root[data-platform="desktop"] .vh-desktop-search {
+  display: flex; align-items: center; gap: 8px;
+  position: absolute; left: 50%; transform: translateX(-50%);
+  width: min(420px, 38vw); background: var(--vh-card-2); border: none; border-radius: 8px;
+  color: var(--vh-muted); font-size: 13px; padding: 8px 14px;
 }
+:root[data-platform="desktop"] .tabbar {
+  position: fixed; top: 62px; left: 0; bottom: 0; right: auto;
+  width: 220px; max-width: none; height: auto; transform: none;
+  flex-direction: column; align-items: stretch; justify-content: flex-start;
+  gap: 2px; padding: 14px 10px; border: none; border-right: 1px solid var(--vh-line);
+  border-radius: 0; background: #141416; box-shadow: none;
+}
+:root[data-platform="desktop"] .tabbar .tab { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 11px 14px; font-size: 13px; border-radius: 9px; }
+:root[data-platform="desktop"] .tabbar .tab.active { background: rgba(16, 185, 176, .15); }
+:root[data-platform="desktop"] .vh-sidebar-servers { display: block; margin-top: 16px; border-top: 1px solid var(--vh-line); padding-top: 14px; }
+:root[data-platform="desktop"] .vh-side-title { color: var(--vh-muted); font-size: 11px; letter-spacing: 1px; padding: 0 12px 10px; }
+:root[data-platform="desktop"] .vh-side-server { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: none; color: #b9b9bd; text-align: left; padding: 9px 12px; border-radius: 9px; }
+:root[data-platform="desktop"] .vh-side-server:hover { background: rgba(255,255,255,.04); }
+:root[data-platform="desktop"] .vh-side-server.active { background: rgba(255,255,255,.07); color: #fff; }
+:root[data-platform="desktop"] .vh-side-icon { width: 26px; height: 26px; border-radius: 7px; background: rgba(16,185,176,.18); color: #10b9b0; display: grid; place-items: center; font-size: 12px; flex: none; }
+:root[data-platform="desktop"] .vh-side-name { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-platform="desktop"] .vh-side-name small { display: block; color: var(--vh-muted); font-size: 11px; margin-top: 2px; }
+:root[data-platform="desktop"] .vh-side-empty { color: var(--vh-muted); font-size: 12px; padding: 8px 12px; }
+:root[data-platform="desktop"] .content { margin-left: 220px; padding-bottom: 32px; }
+:root[data-platform="desktop"] .page { padding: 20px 28px; max-width: none; margin: 0; }
+:root[data-platform="desktop"] .vh-group, :root[data-platform="desktop"] .block { max-width: none; margin-left: 0; margin-right: 0; }
+:root[data-platform="desktop"] .vh-pro { max-width: 760px; margin-left: 0; margin-right: auto; }
+:root[data-platform="desktop"] .vh-row-head { padding: 0 28px; }
+:root[data-platform="desktop"] .row-scroll { padding-left: 28px; padding-right: 28px; gap: 16px; }
+:root[data-platform="desktop"] .vh-hero { min-height: 520px; padding-bottom: 16px; }
+:root[data-platform="desktop"] .vh-hero-info { padding-top: 240px; text-align: left; }
+:root[data-platform="desktop"] .vh-hero-title { font-size: 42px; }
+:root[data-platform="desktop"] .vh-hero-meta, :root[data-platform="desktop"] .hero-dots { justify-content: flex-start; }
+:root[data-platform="desktop"] .vh-hero-overview { max-width: 680px; font-size: 14px; margin-left: 0; -webkit-line-clamp: 4; }
+:root[data-platform="desktop"] .poster-card { flex-basis: 150px; width: 150px; }
+:root[data-platform="desktop"] .poster-title { font-size: 14px; }
+:root[data-platform="desktop"] .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
+:root[data-platform="desktop"] .grid .poster-card { width: 100%; }
+:root[data-platform="desktop"] .vh-continue { flex-basis: 380px; }
+:root[data-platform="desktop"] .vh-server-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+:root[data-platform="desktop"] .vh-server-card { min-height: 176px; }
+:root[data-platform="desktop"] .vh-menu-mask { left: 220px; transform: none; width: calc(100% - 220px); }
+:root[data-platform="desktop"] .vh-menu { right: 28px; width: 330px; }
+:root[data-platform="desktop"] .vh-subpage { width: calc(100% - 220px); margin-left: 220px; max-width: none; }
+:root[data-platform="desktop"] .vh-subbody { max-width: none; margin: 0; }
+:root[data-platform="desktop"] .wizard { margin-left: 220px; width: min(760px, calc(100% - 220px)); }
+:root[data-platform="desktop"] .wizard-body { max-width: 680px; margin: 0 auto; }
+:root[data-platform="desktop"] .vh-detail-hero { min-height: 620px; }
+:root[data-platform="desktop"] .vh-detail-hero h1 { font-size: 46px; }
+:root[data-platform="desktop"] .vh-detail-body { max-width: 1100px; margin: 0 auto; }
+:root[data-platform="desktop"] .vh-player-panel { width: 430px; }
+:root[data-platform="desktop"] .vh-player-popup { right: 28px; }
+:root[data-platform="desktop"] .toast { bottom: 30px; }
