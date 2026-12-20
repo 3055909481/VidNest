@@ -2,7 +2,7 @@ import type { ListResponse, MediaItem, MissingEpisode, SeasonGroup, ShowGroup, S
 
 import {
   configuredServerUrl, saveServerUrl, normalizeServerUrl, resolveApiOrigin, DEFAULT_TAURI_URL,
-} from './serverUrl'
+} from './serverUrl.ts'
 
 // Tauri 桌面壳中页面 origin 不是服务端地址，默认指向本机 8080；可在登录页「服务器设置」里改
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window

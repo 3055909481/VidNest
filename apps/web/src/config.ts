@@ -1,6 +1,6 @@
 // 客户端配置层：本地优先 + 登录后的跨设备配置同步（服务端只做认证与配置同步）
-import { api, deviceId, hasToken } from './api'
-import { CLOUD_PROVIDERS } from './storageCatalog'
+import { api, deviceId, hasToken } from './api.ts'
+import { CLOUD_PROVIDERS } from './storageCatalog.ts'
 
 export type SourceKind = 'local' | 'webdav' | 'alist' | 'smb' | 'emby' | 'jellyfin' | 'cloud'
 
@@ -124,6 +124,13 @@ export interface ClientConfig {
 }
 
 const STORAGE_KEY = 'vidnest-client-config'
+/**
+ * 媒体库索引分片存储：主配置保持小巧（源 / 服务器 / 偏好 / 进度），
+ * 索引按片写入独立的 localStorage 键，避免整库序列化一次撑爆 WebView 的配额。
+ */
+const LIBRARY_PREFIX = 'vidnest-library-'
+/** 单个分片的目标大小（字符数）；单片写失败不会连带影响其他分片与主配置 */
+const CHUNK_CHARS = 60_000
 
 export function emptyConfig(): ClientConfig {
   return {
@@ -133,16 +140,50 @@ export function emptyConfig(): ClientConfig {
   }
 }
 
+function libraryChunkKeys(): string[] {
+  const keys: string[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(LIBRARY_PREFIX)) keys.push(k)
+    }
+  } catch { /* 隐私模式 */ }
+  return keys.sort((a, b) => Number(a.slice(LIBRARY_PREFIX.length)) - Number(b.slice(LIBRARY_PREFIX.length)))
+}
+
+function readLibraryChunks(): LibraryItem[] {
+  const out: LibraryItem[] = []
+  for (const k of libraryChunkKeys()) {
+    try {
+      const arr = JSON.parse(localStorage.getItem(k) || '[]') as LibraryItem[]
+      if (Array.isArray(arr)) out.push(...arr)
+    } catch { /* 跳过损坏分片 */ }
+  }
+  return out
+}
+
+function removeLibraryChunks(): void {
+  try {
+    for (const k of libraryChunkKeys()) localStorage.removeItem(k)
+  } catch { /* 忽略 */ }
+}
+
 export function loadConfig(): ClientConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return emptyConfig()
+    if (!raw) {
+      const chunks = readLibraryChunks()
+      if (!chunks.length) return emptyConfig()
+      return { ...emptyConfig(), library_index: chunks }
+    }
     const parsed = JSON.parse(raw) as Partial<ClientConfig>
     const base = emptyConfig()
+    const chunked = readLibraryChunks()
     return {
       file_sources: parsed.file_sources ?? base.file_sources,
       media_servers: parsed.media_servers ?? base.media_servers,
-      library_index: parsed.library_index ?? base.library_index,
+      // 新格式走分片；没有分片时兼容旧版本内嵌在主配置里的索引
+      library_index: chunked.length ? chunked : (parsed.library_index ?? base.library_index),
       preferences: { ...base.preferences, ...parsed.preferences },
       playback: parsed.playback ?? base.playback,
       versions: parsed.versions ?? base.versions,
@@ -152,7 +193,7 @@ export function loadConfig(): ClientConfig {
   }
 }
 
-export interface SaveResult { ok: boolean; truncated: boolean; bytes: number; reason?: string }
+export interface SaveResult { ok: boolean; truncated: boolean; bytes: number; reason?: string; libraryStored?: number; libraryTotal?: number }
 
 /** 大型媒体库（含海报/简介）很容易撑爆 WebView 的 localStorage 配额 */
 const MAX_INDEX_ITEMS = 4000
@@ -181,34 +222,97 @@ export function storageStats(): { total: number; items: { key: string; bytes: nu
   return { total: items.reduce((n, x) => n + x.bytes, 0), items }
 }
 
+function chunkJson(items: LibraryItem[]): string[] {
+  const chunks: string[] = []
+  let cur: LibraryItem[] = []
+  let curLen = 2
+  for (const x of items) {
+    const len = JSON.stringify(x).length + 1
+    if (cur.length && curLen + len > CHUNK_CHARS) {
+      chunks.push(JSON.stringify(cur))
+      cur = []
+      curLen = 2
+    }
+    cur.push(x)
+    curLen += len
+  }
+  if (cur.length) chunks.push(JSON.stringify(cur))
+  return chunks
+}
+
+interface LibraryWrite { ok: boolean; stored: number; bytes: number; trimmed: boolean; reason: string }
+
+/** 分片写入媒体库索引；配额不足时逐级减半重试，绝不抛错 */
+function writeLibrary(items: LibraryItem[]): LibraryWrite {
+  const light = compactIndex(items)
+  let keep = light.length
+  let reason = ''
+  for (let attempt = 0; attempt < 7; attempt++) {
+    const chunks = chunkJson(light.slice(0, keep))
+    removeLibraryChunks()
+    if (!chunks.length) {
+      return { ok: true, stored: 0, bytes: 0, trimmed: items.length > 0, reason }
+    }
+    try {
+      let bytes = 0
+      for (let i = 0; i < chunks.length; i++) {
+        localStorage.setItem(LIBRARY_PREFIX + i, chunks[i])
+        bytes += chunks[i].length * 2
+      }
+      return { ok: true, stored: keep, bytes, trimmed: keep < items.length, reason }
+    } catch (e) {
+      reason = String(e)
+      removeLibraryChunks()
+      keep = keep > 1 ? Math.floor(keep / 2) : 0
+    }
+  }
+  return { ok: false, stored: 0, bytes: 0, trimmed: true, reason }
+}
+
+function emitTrim(level: number, message: string, raw: string): void {
+  try {
+    window.dispatchEvent(new CustomEvent('vidnest:storage-trim', { detail: { level, message, raw } }))
+  } catch { /* 非浏览器环境或隐私模式 */ }
+}
+
 /**
- * 分级降级写入：原始 → 裁剪索引 → 更激进裁剪 → 只留源/偏好。
- * 绝不抛错：写不进去也要让内存态的媒体库正常可用（配额满不是功能失败）。
+ * 分级降级写入：主配置（不含媒体库）→ 再丢播放进度。
+ * 媒体库走独立分片，配额不足时自动减半重试。绝不抛错：
+ * 写不进去也要让内存态的媒体库正常可用（配额满不是功能失败）。
+ * 提示事件只带友好中文文案，原始异常放 raw 字段供诊断，不直接弹给用户。
  */
 export function saveConfig(cfg: ClientConfig): SaveResult {
-  const light = compactIndex(cfg.library_index)
-  const variants: ClientConfig[] = [
-    cfg,
-    { ...cfg, library_index: light },
-    { ...cfg, library_index: light.slice(0, 800) },
-    { ...cfg, library_index: [] },
-  ]
-  let reason = ''
+  const total = cfg.library_index.length
+  // 旧版本主配置内嵌了完整索引，会挤占配额；先只清掉主键里的索引释放空间（保留源/服务器/偏好）
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw && raw.length > 200_000) {
+      const cur = JSON.parse(raw) as Partial<ClientConfig>
+      if (Array.isArray(cur.library_index) && cur.library_index.length) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...cur, library_index: [] }))
+      }
+    }
+  } catch { /* 释放失败则交给后面的分级写入兜底 */ }
+  const lib = writeLibrary(cfg.library_index)
+  const base: ClientConfig = { ...cfg, library_index: [] }
+  const variants: ClientConfig[] = [base, { ...base, playback: {} }]
+  let reason = lib.reason
   for (let i = 0; i < variants.length; i++) {
     try {
       const raw = JSON.stringify(variants[i])
       localStorage.setItem(STORAGE_KEY, raw)
-      if (i > 0) {
-        try {
-          window.dispatchEvent(new CustomEvent('vidnest:storage-trim', {
-            detail: { reason: reason || '本地存储空间不足，已自动精简媒体库缓存', level: i },
-          }))
-        } catch { /* 忽略 */ }
+      const truncated = !lib.ok || lib.trimmed || i > 0
+      if (truncated) {
+        emitTrim(1 + i, '媒体库较大，本地缓存已自动精简（不影响观看，可随时重新读取）', lib.reason || reason)
       }
-      return { ok: true, truncated: i > 0, bytes: raw.length * 2 }
+      return {
+        ok: true, truncated, bytes: raw.length * 2 + lib.bytes,
+        reason: lib.ok ? undefined : lib.reason,
+        libraryStored: lib.stored, libraryTotal: total,
+      }
     } catch (e) { reason = String(e) }
   }
-  return { ok: false, truncated: true, bytes: 0, reason }
+  return { ok: false, truncated: true, bytes: 0, reason, libraryStored: lib.stored, libraryTotal: total }
 }
 
 /** 清理可重建的缓存（媒体库索引、诊断日志、搜索历史），保留源/服务器/偏好/播放进度 */
@@ -220,6 +324,7 @@ export function clearLocalCache(): void {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...cfg, library_index: [] }))
     }
   } catch { /* 忽略 */ }
+  removeLibraryChunks()
   for (const k of ['vidnest-server-diag', 'vidnest-search-history']) {
     try { localStorage.removeItem(k) } catch { /* 忽略 */ }
   }

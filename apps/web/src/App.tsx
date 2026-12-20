@@ -149,10 +149,15 @@ export default function App() {
     return () => setDiagSink(null)
   }, [])
 
+  // 存储精简提示同一分钟内只弹一次，避免每次保存配置都重复打扰
+  const lastTrimAt = useRef(0)
   useEffect(() => {
     const onTrim = (e: Event) => {
-      const d = (e as CustomEvent<{ reason?: string }>).detail
-      notify(d?.reason || '本地存储空间不足，已自动精简媒体库缓存')
+      const d = (e as CustomEvent<{ message?: string }>).detail
+      const now = Date.now()
+      if (now - lastTrimAt.current < 60_000) return
+      lastTrimAt.current = now
+      notify(d?.message || '媒体库较大，本地缓存已自动精简（不影响观看）')
     }
     window.addEventListener('vidnest:storage-trim', onTrim)
     return () => window.removeEventListener('vidnest:storage-trim', onTrim)
