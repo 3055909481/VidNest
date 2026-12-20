@@ -43,6 +43,8 @@ export const CLOUD_PROVIDERS: FieldOption[] = [
   { value: 'quark', label: '夸克网盘' },
   { value: '115', label: '115 网盘' },
   { value: 'tianyi', label: '天翼云盘' },
+  { value: 'china_mobile', label: '中国移动云盘' },
+  { value: 'guangya', label: '光鸭云盘' },
   { value: '123pan', label: '123 云盘' },
   { value: 'pikpak', label: 'PikPak' },
   { value: 'onedrive', label: 'OneDrive' },

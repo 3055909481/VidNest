@@ -3,7 +3,7 @@ import {
   api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
 } from './api'
 import {
-  loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig, sourceLabel,
+  loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig,
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
@@ -11,8 +11,7 @@ import {
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf, serverSourceId } from './serverLibrary'
-import { SERVER_FIELDS, SERVER_SPECS, parseServerAddress, serverSpecOf } from './storageCatalog'
-import { FieldForm, HelpPanel } from './StorageForm'
+import { SERVER_SPECS, parseServerAddress, serverSpecOf } from './storageCatalog'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 
@@ -33,6 +32,28 @@ function posterOf(it: LibraryItem): string {
   return it.backdrop || it.poster || ''
 }
 
+export interface MenuItem {
+  label: string; icon?: string; onClick?: () => void; danger?: boolean; checked?: boolean; sep?: boolean; keepOpen?: boolean
+}
+
+/** iOS 风格深色弹出菜单（对齐 VidHub 的「···」与长按菜单） */
+function PopupMenu(props: { items: MenuItem[]; side?: 'left' | 'right' | 'center'; onClose: () => void }) {
+  const { items, side = 'right', onClose } = props
+  return (
+    <div className="vh-menu-mask" onClick={onClose}>
+      <div className={`vh-menu ${side === 'right' ? '' : side}`} onClick={(e) => e.stopPropagation()}>
+        {items.map((it, i) => it.sep
+          ? <div className="vh-menu-sep" key={`sep-${i}`} />
+          : <button className={it.danger ? 'vh-menu-item danger' : 'vh-menu-item'} key={it.label + i}
+              onClick={() => { it.onClick?.(); if (!it.keepOpen) onClose() }}>
+              <span>{it.label}</span>
+              <span className="mi">{it.checked ? '✓' : it.icon || ''}</span>
+            </button>)}
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loginOpen, setLoginOpen] = useState(false)
@@ -50,6 +71,9 @@ export default function App() {
   })
   const [toast, setToast] = useState('')
   const [excludedServers, setExcludedServers] = useState<string[]>([])
+  const [menu, setMenu] = useState<'account' | 'more' | 'serverTypes' | 'sources' | 'servers' | null>(null)
+  const [addSignal, setAddSignal] = useState(0)
+  const [addKind, setAddKind] = useState<MediaServer['kind']>('emby')
   const toastTimer = useRef<number | null>(null)
 
   const notify = useCallback((msg: string) => {
@@ -197,22 +221,128 @@ export default function App() {
   }
 
   const switchTab = (t: Tab) => { setTab(t); setSection(null); setSearchOpen(false) }
+  // 复刻 VidHub 的「···」/长按菜单，菜单项映射到真实动作
+  const menuItems = (): MenuItem[] => {
+    const say = (s: string) => () => notify(s)
+    const pulled = () => { void pullConfig().then(setCfg); notify('已获取云端数据') }
+    switch (menu) {
+      case 'account':
+        return [
+          { label: '刷新首页', icon: '↻', onClick: pulled },
+          { label: '媒体管理', icon: '☰', onClick: () => switchTab('settings') },
+          { label: '文件源', icon: '▣', onClick: () => switchTab('sources') },
+          { label: '', sep: true },
+          ...cfg.media_servers.map((s) => ({
+            label: s.name, checked: s.enabled !== false,
+            onClick: () => {
+              update((d) => { d.media_servers.forEach((m) => { m.enabled = m.id === s.id }) }, ['media_servers'])
+              notify(`已切换到「${s.name}」的媒体库`)
+              switchTab('home')
+            },
+          })),
+          { label: '我的媒体库', checked: !cfg.media_servers.some((m) => m.enabled !== false),
+            onClick: () => { update((d) => { d.media_servers.forEach((m) => { m.enabled = true }) }, ['media_servers']); switchTab('home') } },
+        ]
+      case 'more':
+        return [
+          { label: '首页', checked: true, onClick: () => switchTab('home') },
+          { label: '收藏', icon: '☆', onClick: say('收藏：在影片详情页点「☆ 收藏」') },
+          { label: '获取云端数据', icon: '☁', onClick: pulled },
+          { label: '添加/修改文件源', icon: '＋', onClick: () => setWizard(true) },
+          { label: '添加影视服务器', icon: '›', onClick: () => setMenu('serverTypes'), keepOpen: true },
+        ]
+      case 'serverTypes':
+        return ([
+          ['emby', 'Emby'], ['jellyfin', 'Jellyfin'], ['plex', 'Plex'],
+          ['fnos', '飞牛私有云'], ['zspace', '极空间影视'], ['ugnas', '绿联云影视'], ['other', 'KinoFlow'],
+        ] as [MediaServer['kind'], string][]).map(([k, label]) => ({
+          label, onClick: () => {
+            setAddKind(k); setAddSignal((n) => n + 1)
+            switchTab('servers')
+          },
+        }))
+      case 'sources':
+        return [
+          { label: '获取云端文件源', icon: '☁', onClick: pulled },
+          { label: '添加/修改文件源', icon: '＋', onClick: () => setWizard(true) },
+          { label: '打开视频链接', icon: '＋', onClick: () => {
+            const u = window.prompt('输入视频直链 (http/https)')
+            if (u) setPlayer({ url: u, title: '视频链接', itemId: u })
+          } },
+          { label: '打开本地视频', icon: '▤', onClick: say('本地视频请用 Windows 客户端打开') },
+          { label: '编辑', icon: '✎', onClick: () => { switchTab('sources'); notify('长按/右键文件源卡片可重命名、禁用、删除') } },
+          { label: '', sep: true },
+          { label: '排序', icon: '☰' },
+          { label: '添加日期', checked: true },
+          { label: '修改日期', onClick: say('暂支持按添加日期排序') },
+          { label: '名称', onClick: () => {
+            update((d) => { d.file_sources.sort((a, b) => a.name.localeCompare(b.name)) }, ['file_sources'])
+            notify('已按名称排序')
+          } },
+          { label: '类型', onClick: () => {
+            update((d) => { d.file_sources.sort((a, b) => a.kind.localeCompare(b.kind)) }, ['file_sources'])
+            notify('已按类型排序')
+          } },
+          { label: '状态', onClick: () => {
+            update((d) => { d.file_sources.sort((a, b) => Number(b.enabled) - Number(a.enabled)) }, ['file_sources'])
+          } },
+          { label: '', sep: true },
+          { label: '图标', icon: '▦' },
+          { label: '列表', checked: true, icon: '☰' },
+        ]
+      case 'servers':
+        return [
+          { label: '编辑', icon: '✎', onClick: say('在服务器卡片上点「编辑配置」') },
+          { label: '排序', icon: '☰', onClick: () => {
+            update((d) => { d.media_servers.sort((a, b) => a.name.localeCompare(b.name)) }, ['media_servers'])
+          } },
+          { label: '获取云端影视服务器', icon: '☁', onClick: pulled },
+          { label: '刷新详情数据', icon: '↻', onClick: () => { cfg.media_servers.forEach((ms) => void refreshServer(ms)) } },
+          { label: '显示 - 简洁', icon: '▤', onClick: say('当前为简洁网格显示') },
+          { label: '隐藏观看时间', icon: '◷', onClick: say('观看时间显示设置暂未开放') },
+          { label: '隐藏隐私服务器', icon: '◉', onClick: say('隐私服务器标记在卡片菜单中设置') },
+        ]
+      default: return []
+    }
+  }
+
 
   return (
     <div className="app-shell">
       {hero && <div className="ambient" style={{ backgroundImage: `url(${posterOf(hero)})` }} />}
       <header className="topbar">
-        <div className="brand" onClick={() => switchTab('home')}>VidNest</div>
-        <div className="top-search" onClick={() => setSearchOpen(true)}>
-          <span className="ico">⌕</span><span>{search || '搜索影片、剧集'}</span>
-        </div>
-        <div className="top-actions">
-          <button className="ghost" onClick={() => setSearchOpen(true)}>搜索</button>
-          <button className="ghost" onClick={() => setWizard(true)}>＋ 添加媒体库</button>
-          {user
-            ? <span className="avatar" title={`${user.username} · 已登录`}>{user.username.slice(0, 1).toUpperCase()}</span>
-            : <button className="ghost" onClick={() => setLoginOpen(true)} title="可选：登录后跨设备同步">登录 / 同步</button>}
-        </div>
+        {tab === 'home' ? (
+          <>
+            <button className="vh-account" onClick={() => setMenu('account')}>
+              <span className="vh-avatar">{user ? user.username.slice(0, 1).toUpperCase() : 'V'}</span>
+              <span>{cfg.media_servers.find((m) => m.enabled !== false)?.name || '我的媒体库'}</span>
+            </button>
+            <span className="vh-spacer" />
+            <button className="vh-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+            <button className="vh-circle" onClick={() => setMenu('more')}>···</button>
+          </>
+        ) : tab === 'sources' ? (
+          <>
+            <button className="vh-top-link" onClick={() => notify('使用教程：文件源 → 添加/修改文件源 → 添加存储')}>使用教程</button>
+            <span className="vh-title">文件源</span>
+            <span className="vh-spacer" />
+            <button className="vh-circle" onClick={() => setMenu('sources')}>···</button>
+          </>
+        ) : tab === 'servers' ? (
+          <>
+            <button className="vh-top-btn" onClick={() => setMenu('serverTypes')}>＋</button>
+            <span className="vh-title">影视服务器</span>
+            <span className="vh-spacer" />
+            <button className="vh-circle" onClick={() => setMenu('servers')}>···</button>
+          </>
+        ) : (
+          <>
+            <span className="vh-logo">V</span>
+            <span className="vh-title">设置</span>
+            <span className="vh-spacer" />
+            <button className="vh-circle" onClick={() => notify('扫码登录：请用 Windows / Android 客户端扫码')}>▦</button>
+          </>
+        )}
       </header>
 
       <main className="content">
@@ -252,7 +382,11 @@ export default function App() {
             }, ['file_sources', 'library_index'])} />
         ) : tab === 'servers' ? (
           <ServersPage servers={cfg.media_servers} items={cfg.library_index}
-            excluded={excludedServers}
+            excluded={excludedServers} addSignal={addSignal} addKind={addKind}
+            onMoveTop={(id) => update((d) => {
+              const t = d.media_servers.find((m) => m.id === id)
+              if (t) d.media_servers = [t, ...d.media_servers.filter((m) => m.id !== id)]
+            }, ['media_servers'])}
             onSave={(draft, id) => {
               const old = id ? cfg.media_servers.find((m) => m.id === id) : undefined
               const ms: MediaServer = old
@@ -286,8 +420,8 @@ export default function App() {
 
       <nav className="tabbar">
         {([
-          ['home', '媒体库', '▣'], ['sources', '文件源', '▤'],
-          ['servers', '影视服务器', '▥'], ['settings', '设置', '⚙'],
+          ['home', '媒体库', '▶'], ['sources', '文件源', '▣'],
+          ['servers', '影视服务器', '⬡'], ['settings', '设置', '⚙'],
         ] as [Tab, string, string][]).map(([id, label, icon]) => (
           <button key={id} className={tab === id ? 'tab active' : 'tab'} onClick={() => switchTab(id)}>
             <span className="tab-icon">{icon}</span><span>{label}</span>
@@ -329,6 +463,7 @@ export default function App() {
           void pullConfig().then(setCfg)
           notify(`已登录 ${u.username}，跨设备同步已开启`)
         }} />}
+      {menu && <PopupMenu items={menuItems()} side={menu === 'account' ? 'left' : 'right'} onClose={() => setMenu(null)} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   )
@@ -355,64 +490,94 @@ function HomePage(props: {
   onAdd: () => void; playback: ClientConfig['playback']; backgroundStyle: 'landscape' | 'portrait'
 }) {
   const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex, playback, backgroundStyle } = props
-  if (!heroes.length) {
+  const all = sectionItems('recent')
+  const continuing = [...all].filter((i) => playback[i.id]?.positionMs).sort((a, b) =>
+    (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
+  const resume = continuing.length ? continuing : all.slice(0, 4)
+  const visible = sections.filter((s) => s.visible)
+
+  const poster = (it: LibraryItem) => (
+    <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
+      <div className="poster-box">
+        {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+        {it.rating ? <span className="poster-rating">★ {Number(it.rating).toFixed(1)}</span> : null}
+      </div>
+      <div className="poster-title">{it.title}</div>
+      <div className="poster-sub">{it.year || (it.kind === 'episode' ? `S${it.season ?? 1}E${it.episode ?? 1}` : '')}</div>
+    </button>
+  )
+
+  if (!all.length) {
     return (
       <div className="empty-hero">
         <div className="empty-logo">▶</div>
         <h1>打造你的私人影视库</h1>
         <p>连接 NAS、网盘或影视服务器，自动识别影片并生成海报墙</p>
-        <button className="primary" onClick={onAdd}>添加媒体库</button>
+        <button className="primary" onClick={onAdd}>添加存储</button>
         <div className="empty-hint">{CORS_NOTE}</div>
       </div>
     )
   }
+
   return (
     <div className="home">
-      {hero && (
-        <section className="hero">
-          <div className="hero-bg" style={{ backgroundImage: `url(${posterOf(hero)})` }} />
-          <div className="hero-info">
-            <div className="hero-kicker">{backgroundStyle === 'landscape' ? '精选影片' : '为你推荐'}</div>
-            <h1>{hero.title}{hero.year ? ` (${hero.year})` : ''}</h1>
-            <div className="hero-meta">
-              {hero.rating ? <span>★ {hero.rating.toFixed(1)}</span> : null}
-              {hero.year ? <span>{hero.year}</span> : null}
-              <span className="pill">{hero.kind === 'episode' ? '电视剧' : '电影'}</span>
-            </div>
-            <p className="hero-overview">{hero.overview || '暂无剧情简介，点击海报查看详情。'}</p>
-            <div className="hero-actions">
-              <button className="primary" onClick={() => onPlay(hero)}>▶ 立即播放</button>
-              <button className="ghost" onClick={() => onOpen(hero)}>查看详情</button>
-            </div>
+      {hero && <section className="vh-hero" onClick={() => onOpen(hero)}>
+        <div className="vh-hero-bg" style={{ backgroundImage: `url(${posterOf(hero)})` }} />
+        <div className="vh-hero-info">
+          <h1 className="vh-hero-title">{hero.title}</h1>
+          <div className="vh-hero-meta">
+            {hero.rating ? <span>★ {Number(hero.rating).toFixed(1)}</span> : null}
+            {hero.year ? <span>{hero.year}</span> : null}
+            <span>{hero.kind === 'episode' ? '电视剧' : '电影'}</span>
+            {hero.genres?.[0] && <span className="pill">{hero.genres[0]}</span>}
           </div>
-          <div className="hero-dots">
-            {heroes.map((h, i) => (
-              <button key={h.id} className={i === heroIndex % heroes.length ? 'dot active' : 'dot'} onClick={() => setHeroIndex(i)} aria-label={`第${i + 1}张`} />
-            ))}
-          </div>
-        </section>
-      )}
-      {sections.filter((s) => s.visible).map((sec) => {
+          <p className="vh-hero-overview">{hero.overview || '点击海报查看详情与播放。'}</p>
+        </div>
+        <div className="hero-dots">
+          {heroes.map((h, i) => (
+            <button key={h.id} className={i === heroIndex % heroes.length ? 'dot active' : 'dot'}
+              onClick={() => setHeroIndex(i)} aria-label={`第${i + 1}张`} />
+          ))}
+        </div>
+      </section>}
+
+      {resume.length > 0 && <section className="vh-row">
+        <div className="vh-row-head"><h2>继续观看</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>
+        <div className="row-scroll">
+          {resume.map((it) => {
+            const p = playback[it.id]
+            const pos = p?.positionMs || 0, dur = p?.durationMs || 0
+            const fmt = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+            return (
+              <button className="vh-continue" key={it.id} onClick={() => onPlay(it)}>
+                <div className="vh-continue-box" style={{ backgroundImage: `url(${posterOf(it)})` }}>
+                  <span className="vh-play-badge">▶</span>
+                  {pos > 0 && <span className="vh-time">{fmt(pos)} / {fmt(dur)}</span>}
+                  <div className="vh-continue-bar"><i style={{ width: `${Math.min(95, dur ? pos / dur * 100 : 0)}%` }} /></div>
+                </div>
+                <div className="vh-continue-info"><strong>{it.title}</strong><small>{it.year || it.name}</small></div>
+              </button>
+            )
+          })}
+        </div>
+      </section>}
+
+      <section className="vh-row">
+        <div className="vh-row-head"><h2>我的媒体</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>
+        <div className="row-scroll">{all.slice(0, 14).map(poster)}</div>
+      </section>
+
+      {visible.map((sec) => {
         const list = sectionItems(sec.id).slice(0, 14)
-        if (!list.length) return null
+        if (!list.length || sec.id === 'recent') return null
         return (
-          <section className="row" key={sec.id}>
-            <div className="row-head"><h2>{sec.label}</h2><button className="link" onClick={() => onSection(sec.id)}>查看全部 ›</button></div>
-            <div className="row-scroll">
-              {list.map((it) => (
-                <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
-                  <div className="poster-box">
-                    {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
-                    {playback[it.id]?.positionMs ? <span className="progress"><i style={{ width: `${Math.min(95, playback[it.id].positionMs / Math.max(1, playback[it.id].durationMs) * 100)}%` }} /></span> : null}
-                  </div>
-                  <div className="poster-title">{it.title}</div>
-                  <div className="poster-sub">{it.year || (it.kind === 'episode' ? `S${it.season ?? 1}E${it.episode ?? 1}` : '')}</div>
-                </button>
-              ))}
-            </div>
+          <section className="vh-row" key={sec.id}>
+            <div className="vh-row-head"><h2>{sec.label}</h2><button className="link" onClick={() => onSection(sec.id)}>查看全部 ›</button></div>
+            <div className="row-scroll">{list.map(poster)}</div>
           </section>
         )
       })}
+      <div className="hint" style={{ padding: '10px 16px' }}>{backgroundStyle === 'portrait' ? '竖图优先' : '横图优先'} · 海报与元数据由刮削/影视服务器提供</div>
     </div>
   )
 }
@@ -558,38 +723,47 @@ function SourcesPage(props: {
   onToggle: (s: FileSource) => void; onToggleSync: (s: FileSource) => void; onDelete: (s: FileSource) => void
 }) {
   const { sources, items, onAdd, onRescan, onRename, onToggle, onToggleSync, onDelete } = props
-  const [menu, setMenu] = useState<string | null>(null)
+  const [rowMenu, setRowMenu] = useState<FileSource | null>(null)
+  const rows = sources.flatMap((s) => {
+    const folders = s.folders.length ? s.folders : ['/']
+    return folders.map((f) => ({ s, folder: f, name: f === '/' ? s.name : (f.split('/').filter(Boolean).pop() || s.name) }))
+  })
+  const opts: MenuItem[] = rowMenu ? [
+    { label: '重新扫描文件', icon: '↻', onClick: () => onRescan(rowMenu) },
+    { label: '重命名', icon: '✎', onClick: () => onRename(rowMenu) },
+    { label: rowMenu.enabled ? '禁用' : '启用', icon: '◉', onClick: () => onToggle(rowMenu) },
+    { label: `云端同步：${rowMenu.sync_enabled ? '开' : '关'}`, icon: '☁', onClick: () => onToggleSync(rowMenu) },
+    { label: '删除文件源', icon: '🗑', danger: true, onClick: () => {
+      if (confirm(`删除「${rowMenu.name}」及相关影片？`)) onDelete(rowMenu)
+    } },
+  ] : []
   return (
     <div className="page">
-      <div className="page-head"><h1>文件源</h1><button className="primary" onClick={onAdd}>＋ 添加存储</button></div>
       {!sources.length ? (
-        <div className="empty-hero small"><div className="empty-logo">▤</div><h2>文件源为空</h2>
-          <p>立即添加文件源，开始整理你的影片</p><button className="primary" onClick={onAdd}>添加</button></div>
+        <div className="empty-hero small"><div className="empty-logo">▣</div><h2>文件源为空</h2>
+          <p>立即添加文件源，开始整理你的影片</p><button className="primary" onClick={onAdd}>添加存储</button></div>
       ) : (
-        <div className="source-grid">
-          {sources.map((s) => {
-            const count = items.filter((i) => i.sourceId === s.id).length
-            return (
-              <div className={s.enabled ? 'source-card' : 'source-card disabled'} key={s.id} onContextMenu={(e) => { e.preventDefault(); setMenu(s.id) }}>
-                <div className="folder-icon">▤</div>
-                <div className="source-main"><strong>{s.name}</strong><span>{sourceLabel(s)} · {count} 部影片</span></div>
-                <div className="source-tags">
-                  {!s.enabled && <span className="tag">已禁用</span>}
-                  {!s.sync_enabled && <span className="tag">仅本机</span>}
-                </div>
-                <button className="more" onClick={() => setMenu(menu === s.id ? null : s.id)}>···</button>
-                {menu === s.id && <div className="menu">
-                  <button onClick={() => { onRescan(s); setMenu(null) }}>重新扫描文件</button>
-                  <button onClick={() => { onRename(s); setMenu(null) }}>重命名</button>
-                  <button onClick={() => { onToggle(s); setMenu(null) }}>{s.enabled ? '禁用' : '启用'}</button>
-                  <button onClick={() => { onToggleSync(s); setMenu(null) }}>云端同步：{s.sync_enabled ? '开' : '关'}</button>
-                  <button className="danger" onClick={() => { if (confirm(`删除「${s.name}」及相关影片？`)) onDelete(s); setMenu(null) }}>删除文件源</button>
-                </div>}
-              </div>
-            )
-          })}
-        </div>
+        <>
+          <div className="vh-group-title">文件夹</div>
+          <div className="vh-group">
+            {rows.map(({ s, folder, name }, i) => {
+              const count = items.filter((x) => x.sourceId === s.id).length
+              return (
+                <button className="vh-row-item" key={`${s.id}-${folder}-${i}`}
+                  onContextMenu={(e) => { e.preventDefault(); setRowMenu(s) }}
+                  onClick={() => onRescan(s)}>
+                  <span className="vh-icon folder">▤</span>
+                  <span style={{ flex: 1 }}>{name}<span className="sub">{s.name} · {count} 部影片</span></span>
+                  <span className="chev" onClick={(e) => { e.stopPropagation(); setRowMenu(s) }}>···</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="form-actions"><button className="primary" onClick={onAdd}>＋ 添加存储</button></div>
+          <div className="hint">点击文件夹可重新扫描；右侧「···」或长按可重命名、禁用、同步、删除。</div>
+        </>
       )}
+      {rowMenu && <PopupMenu items={opts} onClose={() => setRowMenu(null)} />}
     </div>
   )
 }
@@ -598,20 +772,31 @@ function SourcesPage(props: {
 
 function ServersPage(props: {
   servers: MediaServer[]; items: LibraryItem[]; excluded: string[]
+  addSignal: number; addKind: MediaServer['kind']
   onSave: (draft: Omit<MediaServer, 'id' | 'addedAt'>, id?: string) => void
   onRefresh: (ms: MediaServer) => void
   onToggleEnabled: (id: string) => void; onToggleSync: (id: string) => void
-  onToggleAggregate: (id: string) => void; onDelete: (id: string) => void
+  onToggleAggregate: (id: string) => void; onDelete: (id: string) => void; onMoveTop: (id: string) => void
 }) {
-  const { servers, items, excluded, onSave, onRefresh, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete } = props
-  const [adding, setAdding] = useState(false)
+  const { servers, items, addSignal, addKind, onSave, onRefresh, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete, onMoveTop } = props
+  const [formOpen, setFormOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [kind, setKind] = useState<MediaServer['kind']>('emby')
   const [form, setForm] = useState<Record<string, string>>({ port: '8096', scheme: 'http' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [ok, setOk] = useState('')
+  const [cardMenu, setCardMenu] = useState<MediaServer | null>(null)
   const spec = serverSpecOf(kind)
+
+  useEffect(() => {
+    if (addSignal > 0) {
+      const sp = serverSpecOf(addKind)
+      setKind(addKind); setEditingId(null)
+      setForm({ port: sp.defaultPort, scheme: sp.defaultScheme })
+      setError(''); setOk(''); setFormOpen(true)
+    }
+  }, [addSignal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const draft = (): Omit<MediaServer, 'id' | 'addedAt'> => {
     const parsed = parseServerAddress(form.host)
@@ -621,51 +806,35 @@ function ServersPage(props: {
       port: Number(form.port) || (parsed ? Number(parsed.port) : 0) || Number(spec.defaultPort),
       scheme: (form.scheme === 'https' ? 'https' : 'http'),
       path: form.path || parsed?.path || '', username: form.username || '', password: form.password || '',
-      token: form.token || '', auth_mode: form.token ? 'token' : 'password', sync_enabled: true,
+      token: form.token || '', auth_mode: form.token ? 'token' : 'password', sync_enabled: form.sync !== 'false',
     }
   }
 
   // 粘贴 https://xxx.li / http://ip:8096/emby 时自动拆协议、端口与反代路径
-  const onFormChange = (v: Record<string, string>) => {
+  const onHostChange = (v: string) => {
     setError(''); setOk('')
-    if (v.host !== form.host) {
-      const p = parseServerAddress(v.host)
-      if (p) {
-        setForm({ ...v, host: p.host, scheme: p.scheme, port: p.port, path: p.path || v.path || '' })
-        setOk(`已识别：${p.scheme}://${p.host}:${p.port}${p.path}`)
-        return
-      }
-    }
-    setForm(v)
-  }
-
-  const chooseKind = (k: MediaServer['kind']) => {
-    const next = serverSpecOf(k)
-    setKind(k)
-    setForm((p) => ({ ...p, port: next.defaultPort, scheme: next.defaultScheme }))
-    setError(''); setOk('')
-  }
-
-  const openAdd = () => {
-    setEditingId(null); setKind('emby')
-    setForm({ port: serverSpecOf('emby').defaultPort, scheme: 'http' })
-    setError(''); setOk(''); setAdding(true)
+    const p = parseServerAddress(v)
+    if (p) {
+      setForm((f) => ({ ...f, host: p.host, scheme: p.scheme, port: p.port, path: p.path || f.path || '' }))
+      setOk(`已识别：${p.scheme}://${p.host}:${p.port}${p.path}`)
+    } else setForm((f) => ({ ...f, host: v }))
   }
 
   const openEdit = (ms: MediaServer) => {
     setEditingId(ms.id); setKind(ms.kind)
     setForm({
       name: ms.name, host: ms.host, port: String(ms.port), scheme: ms.scheme,
-      path: ms.path || '', username: ms.username || '', password: ms.password || '', token: ms.token || '',
+      path: ms.path || '', username: ms.username || '', password: ms.password || '',
+      token: ms.token || '', sync: ms.sync_enabled === false ? 'false' : 'true',
     })
-    setError(''); setOk(''); setAdding(true)
+    setError(''); setOk(''); setFormOpen(true)
   }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!form.host) { setError('请填写服务器地址'); return }
     onSave(draft(), editingId || undefined)
-    setAdding(false); setError(''); setOk('')
+    setFormOpen(false); setError(''); setOk('')
   }
 
   const test = async () => {
@@ -677,64 +846,99 @@ function ServersPage(props: {
     finally { setBusy(false) }
   }
 
+  const field = (key: string, label: string, placeholder = '', type = 'text') => (
+    <label className="vh-field" key={key}>
+      <span>{label}</span>
+      <input type={type} value={form[key] || ''} placeholder={placeholder} spellCheck={false}
+        onChange={(e) => {
+          if (key === 'host') onHostChange(e.target.value)
+          else { setForm((f) => ({ ...f, [key]: e.target.value })); setError(''); setOk('') }
+        }} />
+    </label>
+  )
+
+  const cardOpts: MenuItem[] = cardMenu ? [
+    { label: '移至顶部', icon: '↑', onClick: () => onMoveTop(cardMenu.id) },
+    { label: '编辑', icon: '✎', onClick: () => openEdit(cardMenu) },
+    { label: '刷新详情数据', icon: '↻', onClick: () => onRefresh(cardMenu) },
+    { label: cardMenu.enabled === false ? '在首页显示' : '从首页隐藏', icon: '◉', onClick: () => onToggleEnabled(cardMenu.id) },
+    { label: `云端同步：${cardMenu.sync_enabled ? '开' : '关'}`, icon: '☁', onClick: () => onToggleSync(cardMenu.id) },
+    { label: '聚合搜索', icon: '⌕', onClick: () => onToggleAggregate(cardMenu.id) },
+    { label: '删除', icon: '🗑', danger: true, onClick: () => {
+      if (confirm(`删除「${cardMenu.name}」？`)) onDelete(cardMenu.id)
+    } },
+  ] : []
+
   return (
     <div className="page">
-      <div className="page-head"><h1>影视服务器</h1>
-        <button className="primary" onClick={openAdd}>＋ 添加服务器</button></div>
-      <div className="hint">这里只用于添加、配置与选择服务器；添加后会自动把服务器里的影片导入首页媒体库，从主页海报墙观看（与 NAS / 网盘文件源一致）。</div>
-      {adding && <form className="form-card" onSubmit={submit}>
-        <h3>{editingId ? '编辑影视服务器' : '添加影视服务器'}</h3>
-        <div className="server-kind-tabs">
-          {SERVER_SPECS.map((s) => <button type="button" key={s.kind}
-            className={kind === s.kind ? 'chip active' : 'chip'} onClick={() => chooseKind(s.kind)}>{s.label}</button>)}
-        </div>
-        <div className="hint">当前类型：{spec.summary}</div>
-        <FieldForm fields={SERVER_FIELDS} values={form} onChange={onFormChange} />
-        <HelpPanel title={spec.label} help={spec.help} doc={spec.doc} />
-        <div className="form-note">身份统一使用 VidHub 客户端标识，避免共享库按陌生软件风控；{CORS_NOTE}</div>
-        {error && <div className="form-error">{error}</div>}
-        {ok && <div className="form-ok">{ok}</div>}
-        <div className="form-actions">
-          <button className="primary" type="submit">{editingId ? '保存并刷新' : '添加并导入'}</button>
-          <button type="button" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试连接'}</button>
-          <button type="button" onClick={() => setAdding(false)}>取消</button>
-        </div>
-      </form>}
-      {!servers.length && !adding && <div className="center-note">还没有影视服务器，点击右上角添加</div>}
-      <div className="server-list">
-        {servers.map((s) => {
-          const count = items.filter((i) => i.sourceId === `server:${s.id}`).length
-          const enabled = s.enabled !== false
-          return (
-            <div className={enabled ? 'server-card' : 'server-card disabled'} key={s.id}>
-              <div className="server-icon big">▥</div>
-              <div className="server-main">
-                <strong>{s.name}</strong>
-                <span>{serverSpecOf(s.kind).label} · {serverBase(s)}</span>
-                <div className="server-meta">
-                  <span>已导入 {count} 部影片</span>
-                  <span>首页显示：{enabled ? '开' : '关'}</span>
-                  <span>聚合搜索：{excluded.includes(s.id) ? '已排除' : '包含'}</span>
-                  <span>线路：{s.currentLine || '默认'}</span>
-                  {s.privacy && <span>隐私已开启</span>}
-                </div>
-              </div>
-              <div className="server-actions">
-                <button className="primary" onClick={() => onRefresh(s)}>刷新媒体库</button>
-                <button onClick={() => openEdit(s)}>编辑配置</button>
-                <button onClick={() => onToggleEnabled(s.id)}>{enabled ? '从首页隐藏' : '在首页显示'}</button>
-                <button onClick={() => onToggleSync(s.id)}>同步 {s.sync_enabled ? '开' : '关'}</button>
-                <button onClick={() => onToggleAggregate(s.id)}>聚合搜索 {excluded.includes(s.id) ? '关' : '开'}</button>
-                <button className="danger" onClick={() => {
-                  if (confirm(`删除「${s.name}」及其导入的 ${count} 部影片？`)) onDelete(s.id)
-                }}>删除</button>
-              </div>
-            </div>
-          )
-        })}
-      </div>
+      {formOpen ? (
+        <form className="vh-form" onSubmit={submit}>
+          <div className="page-head">
+            <button type="button" className="vh-top-btn" onClick={() => setFormOpen(false)}>‹</button>
+            <span className="vh-form-title">{editingId ? '编辑' : '添加'} {spec.label}</span>
+            <span className="vh-spacer" />
+            <button className="vh-top-btn" type="submit">{editingId ? '保存' : '添加'}</button>
+          </div>
+          <div className="server-kind-tabs">
+            {SERVER_SPECS.slice(0, 7).map((s) => <button type="button" key={s.kind}
+              className={kind === s.kind ? 'chip active' : 'chip'}
+              onClick={() => { setKind(s.kind); setForm((f) => ({ ...f, port: s.defaultPort, scheme: s.defaultScheme })) }}>{s.label}</button>)}
+          </div>
+          {field('name', '名称', '选填(自动获取)')}
+          <div className="vh-toggle-row"><span>是否允许云端同步</span>
+            <button type="button" className={`vh-switch ${form.sync === 'false' ? '' : 'on'}`}
+              onClick={() => setForm((f) => ({ ...f, sync: f.sync === 'false' ? 'true' : 'false' }))} /></div>
+          <div className="vh-toggle-row"><span>HTTPS</span>
+            <button type="button" className={`vh-switch ${form.scheme === 'https' ? 'on' : ''}`}
+              onClick={() => setForm((f) => ({ ...f, scheme: f.scheme === 'https' ? 'http' : 'https' }))} /></div>
+          {field('host', '服务器地址', '必填(127.0.0.1/sample)')}
+          {field('path', '路径', '选填(/path)')}
+          {field('port', '端口号', '8096')}
+          {field('username', '用户名', '必填')}
+          {field('password', '密码', '选填', 'password')}
+          {field('token', 'API 密钥 / X-Plex-Token', '选填，免账号密码登录', 'password')}
+          <div className="hint">可直接粘贴 https://emby.example.com 或 http://ip:8096/emby 自动识别协议与端口；{spec.help}</div>
+          <div className="form-actions">
+            <button className="primary" type="submit">{editingId ? '保存并刷新' : '添加'}</button>
+            <button type="button" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试连接'}</button>
+            <button type="button" onClick={() => setFormOpen(false)}>取消</button>
+          </div>
+          {error && <div className="form-error">{error}</div>}
+          {ok && <div className="form-ok">{ok}</div>}
+          <div className="hint" style={{ marginTop: 12 }}>{CORS_NOTE}</div>
+        </form>
+      ) : (
+        <>
+          {!servers.length && <div className="center-note">还没有影视服务器，点左上角 ＋ 添加</div>}
+          <div className="vh-server-grid">
+            {servers.map((s) => {
+              const own = items.filter((i) => i.sourceId === `server:${s.id}`)
+              const movies = own.filter((i) => i.kind === 'movie').length
+              const shows = own.filter((i) => i.kind === 'episode').length
+              const watched = false
+              return (
+                <button className={`vh-server-card ${s.kind === 'emby' || s.kind === 'jellyfin' ? '' : 'plain'} ${s.enabled === false ? 'disabled' : ''}`}
+                  key={s.id} onClick={() => onRefresh(s)} onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
+                  <div className="vh-sicon">▶</div>
+                  <h3>{s.name}</h3>
+                  <div className="url">{serverBase(s)}</div>
+                  <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div>
+                  <div className="foot"><span>{serverSpecOf(s.kind).label}</span>
+                    <span>{watched ? '已观看' : '未观看'}{s.enabled !== false && <i className="dot-live" />}</span></div>
+                </button>
+              )
+            })}
+          </div>
+          <div className="form-actions" style={{ marginTop: 16 }}>
+            <button className="primary" onClick={() => { setEditingId(null); setKind('emby'); setForm({ port: '8096', scheme: 'http' }); setFormOpen(true) }}>＋ 添加服务器</button>
+          </div>
+          <div className="hint">点击卡片刷新并回到首页媒体库；长按 / 右键卡片可编辑、线路、置顶、隐藏或删除。</div>
+        </>
+      )}
+      {cardMenu && <PopupMenu items={cardOpts} side="center" onClose={() => setCardMenu(null)} />}
     </div>
   )
+
 }
 
 // ---------- 设置 ----------
@@ -750,6 +954,7 @@ function SettingsPage(props: {
   const [serverInput, setServerInput] = useState(() => currentServerDisplay())
   const [serverNote, setServerNote] = useState('')
   const [testing, setTesting] = useState(false)
+  const say = (s: string) => () => notify(s)
   const doTestServer = async () => {
     setTesting(true); setServerNote('')
     const r = await testServer(serverInput)
@@ -757,56 +962,76 @@ function SettingsPage(props: {
     setServerNote((r.ok ? '✓ ' : '✕ ') + r.detail + ' · ' + r.url)
     setTesting(false)
   }
+  const row = (label: string, icon: string, onClick?: () => void, tail = '›') => (
+    <button className="vh-row-item" key={label} onClick={onClick || say(`${label}：设置暂未开放`)}>
+      <span className="vh-icon" style={{ background: '#3a3a3c' }}>{icon}</span><span>{label}</span><span className="chev">{tail}</span>
+    </button>
+  )
   return (
-    <div className="page settings">
-      <div className="page-head"><h1>设置</h1><span className="count">{user ? `${user.username} · ${user.role}` : '未登录 · 仅本机'}</span></div>
-      <div className="block"><h3>账号与同步（可选）</h3>
-        <div className="setting-line"><span>{user
-          ? '已登录：文件源、影视服务器、媒体库与播放进度自动跨设备同步'
-          : '无需登录即可完整使用本地媒体库；登录后才会启用跨设备配置同步'}</span>
-          <span className="pill">{user ? '已启用' : '仅本机'}</span></div>
-        <div className="setting-line"><span>设备 ID</span><code>{deviceId()}</code></div>
-        <div className="form-actions">
-          {user ? <>
-            <button onClick={async () => { await pullConfig(); notify('已从云端拉取最新配置') }}>立即同步</button>
-            <button className="danger" onClick={() => { logout(); notify('已退出登录，配置仅保留在本机') }}>退出登录</button>
-          </> : <button className="primary" onClick={onLogin}>登录 / 注册以开启跨设备同步</button>}
-        </div>
+    <div className="page">
+      <div className="vh-pro"><h2>VidNest <span className="pro-tag">Pro</span></h2><small>查看详情 ›</small></div>
+      <div className="vh-toggle-row" style={{ marginBottom: 8 }}>
+        <span>2.0 播放核心</span>
+        <button className="vh-switch on" onClick={say('已启用 2.0 播放核心')} />
       </div>
-      <div className="block"><h3>服务端地址（可选，仅用于连接桥与登录）</h3>
-        <div className="setting-line"><span>当前：<code>{currentServerDisplay()}</code></span></div>
-        <div className="setting-line">
-          <input value={serverInput} onChange={(e) => { setServerInput(e.target.value); setServerNote('') }}
-            placeholder="http://192.168.1.10:8080" spellCheck={false} />
-          <div className="inline-actions">
-            <button disabled={testing} onClick={() => void doTestServer()}>{testing ? '测试中…' : '测试连接'}</button>
-            <button onClick={() => { saveServerUrl(serverInput); notify('服务端地址已保存') }}>保存</button>
-            <button onClick={() => { saveServerUrl(''); setServerInput(currentServerDisplay()); setServerNote('') }}>恢复默认</button>
+      <div className="hint" style={{ margin: '0 4px 18px' }}>更强的解码能力，支持 ISO、杜比视界…（由客户端播放器实现）</div>
+
+      <div className="vh-group">
+        {row('通用', '⚙')}{row('资源', '▤')}{row('下载', '↓')}{row('同步', '↻')}
+      </div>
+      <div className="vh-group">
+        {row('播放', '▶')}{row('播放器界面', '▣')}{row('截图和录屏', '▧')}{row('字幕和音轨', '☰')}
+      </div>
+      <div className="vh-group">
+        {row('隐私与安全', '◉')}{row('更多 VidNest 产品', '···')}{row('使用教程', '▤', say('教程：添加存储 → 选文件夹 → 自动入库 → 首页海报墙'))}
+        {row('分享给朋友', '↥', say(`分享：${location.origin}`))}{row('检查更新', '↑', say('当前版本由 Release 发布，检查 GitHub Releases 即可'))}
+        {row('未成年人模式', '❀')}{row('关于', 'ⓘ', say('VidNest · 客户端直连的个人影音库'))}
+        <button className="vh-row-item" onClick={user
+          ? () => { logout(); notify('已退出登录，配置仅保留在本机') }
+          : onLogin}>
+          <span className="vh-icon" style={{ background: '#3a3a3c' }}>⏻</span>
+          <span>{user ? '退出登录' : '登录 / 注册（可选，用于跨设备同步）'}</span><span className="chev">›</span>
+        </button>
+      </div>
+
+      <details className="help-panel">
+        <summary>高级设置（本机配置 / 同步开关）</summary>
+        <div className="block" style={{ marginTop: 12 }}>
+          <h3>账号与同步</h3>
+          <div className="setting-line"><span>{user ? '已登录：跨设备同步已启用' : '未登录：仅本机使用'}</span><span className="pill">{user ? '已启用' : '仅本机'}</span></div>
+          <div className="setting-line"><span>设备 ID</span><code>{deviceId()}</code></div>
+          <div className="form-actions">
+            {user ? <button onClick={async () => { await pullConfig(); notify('已从云端拉取最新配置') }}>立即同步</button> : <button onClick={onLogin}>登录 / 注册</button>}
           </div>
         </div>
-        {serverNote && <div className={serverNote.startsWith('✓') ? 'server-ok' : 'form-error'}>{serverNote}</div>}
-        <div className="hint">浏览器直接打开服务端页面时无需修改（同源）；Windows 客户端默认连本机 `http://127.0.0.1:8080`，Docker 部署在别的机器时填宿主机 IP。服务端只用于认证、跨设备配置同步与浏览器连接桥，媒体仍由客户端直连。</div>
-      </div>
-      <div className="block"><h3>影片识别</h3>
-        <label className="setting-line">TMDB API Key<input type="password" value={p.tmdbApiKey}
-          onChange={(e) => update((d) => { d.preferences.tmdbApiKey = e.target.value }, ['preferences'])} placeholder="留空则只按文件名整理，不抓取海报" /></label>
-        <div className="hint">刮削唯一依据是文件名：电影「片名.年份」、剧集「剧名.S01E01」；支持 [tmdbid=27205] 优先识别。</div>
-      </div>
-      <div className="block"><h3>外观与播放</h3>
-        <label className="setting-line">主题<select value={p.theme} onChange={(e) => update((d) => { d.preferences.theme = e.target.value as typeof d.preferences.theme }, ['preferences'])}>
-          <option value="dark">深色</option><option value="light">浅色</option><option value="auto">跟随系统</option></select></label>
-        <label className="setting-line">首页背景海报<select value={p.backgroundStyle} onChange={(e) => update((d) => { d.preferences.backgroundStyle = e.target.value as typeof d.preferences.backgroundStyle }, ['preferences'])}>
-          <option value="landscape">横图</option><option value="portrait">竖图</option></select></label>
-        <label className="setting-line">默认倍速<select value={p.rate} onChange={(e) => update((d) => { d.preferences.rate = Number(e.target.value) }, ['preferences'])}>
-          {[0.75, 1, 1.25, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
-        <label className="switch-line"><span>自动跳过片头片尾</span><input type="checkbox" checked={p.autoSkipIntro}
-          onChange={(e) => update((d) => { d.preferences.autoSkipIntro = e.target.checked }, ['preferences'])} /></label>
-      </div>
-      <div className="block"><h3>编辑媒体库（显示 / 隐藏 / 排序）</h3>
-        {[...p.sections].sort((a, b) => a.order - b.order).map((s, i, arr) => (
-          <div className="setting-line" key={s.id}>
-            <span>{s.label}</span>
+        <div className="block"><h3>服务端地址（可选，仅用于连接桥与登录）</h3>
+          <div className="setting-line"><span>当前：<code>{currentServerDisplay()}</code></span></div>
+          <div className="setting-line">
+            <input value={serverInput} onChange={(e) => { setServerInput(e.target.value); setServerNote('') }}
+              placeholder="http://192.168.1.10:8080" spellCheck={false} />
             <div className="inline-actions">
+              <button disabled={testing} onClick={() => void doTestServer()}>{testing ? '测试中…' : '测试连接'}</button>
+              <button onClick={() => { saveServerUrl(serverInput); notify('服务端地址已保存') }}>保存</button>
+              <button onClick={() => { saveServerUrl(''); setServerInput(currentServerDisplay()); setServerNote('') }}>恢复默认</button>
+            </div>
+          </div>
+          {serverNote && <div className={serverNote.startsWith('✓') ? 'server-ok' : 'form-error'}>{serverNote}</div>}
+        </div>
+        <div className="block"><h3>影片识别</h3>
+          <label className="setting-line">TMDB API Key<input type="password" value={p.tmdbApiKey}
+            onChange={(e) => update((d) => { d.preferences.tmdbApiKey = e.target.value }, ['preferences'])} placeholder="留空则只按文件名整理" /></label>
+        </div>
+        <div className="block"><h3>外观与播放</h3>
+          <label className="setting-line">主题<select value={p.theme} onChange={(e) => update((d) => { d.preferences.theme = e.target.value as typeof d.preferences.theme }, ['preferences'])}>
+            <option value="dark">深色</option><option value="light">浅色</option><option value="auto">跟随系统</option></select></label>
+          <label className="setting-line">默认倍速<select value={p.rate} onChange={(e) => update((d) => { d.preferences.rate = Number(e.target.value) }, ['preferences'])}>
+            {[0.75, 1, 1.25, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
+          <label className="switch-line"><span>自动跳过片头片尾</span><input type="checkbox" checked={p.autoSkipIntro}
+            onChange={(e) => update((d) => { d.preferences.autoSkipIntro = e.target.checked }, ['preferences'])} /></label>
+        </div>
+        <div className="block"><h3>编辑媒体库（显示 / 隐藏 / 排序）</h3>
+          {[...p.sections].sort((a, b) => a.order - b.order).map((s, i, arr) => (
+            <div className="setting-line" key={s.id}><span>{s.label}</span><div className="inline-actions">
               <button disabled={i === 0} onClick={() => update((d) => {
                 const list = d.preferences.sections; const a = list.find((x) => x.id === s.id); const b = list.find((x) => x.id === arr[i - 1].id)
                 if (a && b) { const t = a.order; a.order = b.order; b.order = t }
@@ -818,24 +1043,23 @@ function SettingsPage(props: {
               <input type="checkbox" checked={s.visible} onChange={() => update((d) => {
                 const x = d.preferences.sections.find((y) => y.id === s.id); if (x) x.visible = !x.visible
               }, ['preferences'])} />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="block"><h3>云端同步开关（哪些内容允许同步由你决定）</h3>
-        {cfg.file_sources.map((s) => <label className="switch-line" key={s.id}><span>文件源 · {s.name}</span>
-          <input type="checkbox" checked={s.sync_enabled} onChange={() => update((d) => { const x = d.file_sources.find((y) => y.id === s.id); if (x) x.sync_enabled = !x.sync_enabled }, ['file_sources'])} /></label>)}
-        {cfg.media_servers.map((s) => <label className="switch-line" key={s.id}><span>影视服务器 · {s.name}</span>
-          <input type="checkbox" checked={s.sync_enabled} onChange={() => update((d) => { const x = d.media_servers.find((y) => y.id === s.id); if (x) x.sync_enabled = !x.sync_enabled }, ['media_servers'])} /></label>)}
-        {cfg.media_servers.map((s) => <label className="switch-line" key={'agg-' + s.id}><span>聚合搜索包含 · {s.name}</span>
-          <input type="checkbox" checked={!excluded.includes(s.id)} onChange={() => onToggleServer(s.id)} /></label>)}
-        {!cfg.file_sources.length && !cfg.media_servers.length && <div className="hint">还没有可配置的来源</div>}
-      </div>
-      <div className="block"><h3>高级</h3>
-        <div className="hint">服务端只负责认证与跨设备配置同步；媒体连接均由客户端直连 NAS / 网盘 / 影视服务器。{CORS_NOTE}</div>
-        <div className="hint">服务端辅助模式（扫描/刮削/HLS 转码等旧能力）仍保留在 API 中，可按需接入桌面端。</div>
-        <div className="form-actions"><button className="danger" onClick={() => { if (confirm('清空本机配置？')) onReset() }}>清空本机配置</button></div>
-      </div>
+            </div></div>
+          ))}
+        </div>
+        <div className="block"><h3>云端同步开关</h3>
+          {cfg.file_sources.map((s) => <label className="switch-line" key={s.id}><span>文件源 · {s.name}</span>
+            <input type="checkbox" checked={s.sync_enabled} onChange={() => update((d) => { const x = d.file_sources.find((y) => y.id === s.id); if (x) x.sync_enabled = !x.sync_enabled }, ['file_sources'])} /></label>)}
+          {cfg.media_servers.map((s) => <label className="switch-line" key={s.id}><span>影视服务器 · {s.name}</span>
+            <input type="checkbox" checked={s.sync_enabled} onChange={() => update((d) => { const x = d.media_servers.find((y) => y.id === s.id); if (x) x.sync_enabled = !x.sync_enabled }, ['media_servers'])} /></label>)}
+          {cfg.media_servers.map((s) => <label className="switch-line" key={'agg-' + s.id}><span>聚合搜索包含 · {s.name}</span>
+            <input type="checkbox" checked={!excluded.includes(s.id)} onChange={() => onToggleServer(s.id)} /></label>)}
+          {!cfg.file_sources.length && !cfg.media_servers.length && <div className="hint">还没有可配置的来源</div>}
+        </div>
+        <div className="block"><h3>高级</h3>
+          <div className="hint">服务端只负责认证与跨设备配置同步；媒体连接均由客户端直连。{CORS_NOTE}</div>
+          <div className="form-actions"><button className="danger" onClick={() => { if (confirm('清空本机配置？')) onReset() }}>清空本机配置</button></div>
+        </div>
+      </details>
     </div>
   )
 }
