@@ -111,7 +111,8 @@ jobs:
           npm ci --no-audit --no-fund
           npx tauri build --bundles nsis
           mkdir -p ../../dist
-          cp src-tauri/target/release/bundle/nsis/*.exe "../../dist/VidNest-Windows-Setup-${TAG}.exe"
+          installer=$(ls -1 src-tauri/target/release/bundle/nsis/*.exe | head -1)
+          cp "$installer" "../../dist/VidNest-Windows-Setup-${TAG}.exe"
           ls -lh ../../dist
       - uses: actions/upload-artifact@v4
         with:
@@ -167,10 +168,20 @@ jobs:
     if: always() && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     steps:
+      # 只下载发布产物：避免把 docker buildx 的 *.dockerbuild 缓存 artifact 和 web-dist 一起下载
       - uses: actions/download-artifact@v4
         with:
+          name: deploy-bundle
           path: artifacts
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-apks
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: artifacts
+        continue-on-error: true
       - name: Checksums
         run: |
           cd artifacts
