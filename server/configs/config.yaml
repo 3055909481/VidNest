@@ -27,6 +27,16 @@ opensubtitles:
   password: ""
   base_url: ""             # 留空使用官方 https://api.opensubtitles.com/api/v1
 
+# 对外客户端身份：Emby/Jellyfin 等媒体库按 Client/UA 做白名单风控，陌生软件会封号。
+# 默认即 VidHub；如目标库校验精确版本/UA，按抓包结果覆盖下面字段即可（不改代码）。
+# device_id 留空时自动生成并持久化到 data/device_id，重启不会变成新设备。
+identity:
+  client: "VidHub"
+  version: "1.0.0"
+  user_agent: "VidHub/1.0.0"
+  device: "VidHub"
+  device_id: ""
+
 storage:
   endpoint: "localhost:9000"
   access_key: "vidnest"

@@ -127,3 +127,30 @@ func TestStorageAndOpenSubtitlesConfig(t *testing.T) {
 		t.Errorf("default dirs = %+v", cfg2.Storage)
 	}
 }
+
+func TestIdentityConfigDefaultsAndEnv(t *testing.T) {
+	t.Setenv("VIDNEST_IDENTITY_CLIENT", "VidHub")
+	t.Setenv("VIDNEST_IDENTITY_VERSION", "2.3.1")
+	t.Setenv("VIDNEST_IDENTITY_USER_AGENT", "VidHub/2.3.1 (iOS)")
+	t.Setenv("VIDNEST_IDENTITY_DEVICE", "iPhone")
+	t.Setenv("VIDNEST_IDENTITY_DEVICE_ID", "configured-device")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Identity.Client != "VidHub" || cfg.Identity.Version != "2.3.1" ||
+		cfg.Identity.UserAgent != "VidHub/2.3.1 (iOS)" || cfg.Identity.Device != "iPhone" ||
+		cfg.Identity.DeviceID != "configured-device" {
+		t.Errorf("identity env = %+v", cfg.Identity)
+	}
+	for _, k := range []string{"VIDNEST_IDENTITY_CLIENT", "VIDNEST_IDENTITY_VERSION", "VIDNEST_IDENTITY_USER_AGENT", "VIDNEST_IDENTITY_DEVICE", "VIDNEST_IDENTITY_DEVICE_ID"} {
+		t.Setenv(k, "")
+	}
+	cfg2, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg2.Identity.Client != "VidHub" || cfg2.Identity.UserAgent != "VidHub/1.0.0" || cfg2.Identity.DeviceID != "" {
+		t.Errorf("identity defaults = %+v", cfg2.Identity)
+	}
+}

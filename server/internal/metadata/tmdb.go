@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/3055909481/VidNest/server/internal/identity"
 )
 
 const defaultTMDBBase = "https://api.themoviedb.org/3"
@@ -65,6 +67,7 @@ func (c *TMDbClient) get(ctx context.Context, path string, params url.Values) ([
 	if err != nil {
 		return nil, err
 	}
+	identity.Apply(req)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

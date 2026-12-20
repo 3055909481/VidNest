@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/3055909481/VidNest/server/internal/identity"
 )
 
 // AlistSource 通过 Alist Open API 聚合网盘（115/阿里/百度/天翼/Google Drive 等）
@@ -108,6 +110,7 @@ func (s *AlistSource) ensureToken(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	identity.Apply(req)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.HTTP.Do(req)
 	if err != nil {
@@ -131,6 +134,7 @@ func (s *AlistSource) doJSON(ctx context.Context, method, u string, body io.Read
 	if err != nil {
 		return err
 	}
+	identity.Apply(req)
 	req.Header.Set("Authorization", s.token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -244,6 +248,8 @@ func (s *AlistSource) Open(ctx context.Context, p string, offset, length int64) 
 	if err != nil {
 		return nil, err
 	}
+	// 网盘直链/代理读取同样使用 VidHub 身份（部分直链按 UA 绑定）
+	identity.Apply(req)
 	if offset > 0 {
 		if length > 0 {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))

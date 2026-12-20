@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 import type { Source } from './types'
 
-type Kind = 'local' | 'webdav' | 'smb' | 'alist'
+type Kind = 'local' | 'webdav' | 'smb' | 'alist' | 'emby' | 'jellyfin'
 
 interface Field {
   key: string
@@ -12,12 +12,14 @@ interface Field {
   type?: string
 }
 
-const KINDS: Kind[] = ['local', 'webdav', 'smb', 'alist']
+const KINDS: Kind[] = ['local', 'webdav', 'smb', 'alist', 'emby', 'jellyfin']
 const KIND_LABELS: Record<Kind, string> = {
   local: '本地目录',
   webdav: 'WebDAV',
   smb: 'SMB / CIFS',
   alist: 'AList 网盘',
+  emby: 'Emby（VidHub 身份）',
+  jellyfin: 'Jellyfin（VidHub 身份）',
 }
 
 const FIELDS: Record<Kind, Field[]> = {
@@ -44,6 +46,17 @@ const FIELDS: Record<Kind, Field[]> = {
     { key: 'token', label: 'Token（可选，直接配置可跳过登录）' },
     { key: 'mode', label: '播放模式 proxy / auto / redirect', placeholder: 'proxy' },
     { key: 'root', label: '起始目录（可选）', placeholder: '/' },
+  ],
+  // 出站身份由服务端统一伪装为 VidHub（避免 Emby 库风控封号），此处只需连接凭据
+  emby: [
+    { key: 'url', label: 'Emby 地址', placeholder: 'http://emby.example.com:8096' },
+    { key: 'api_key', label: 'API Key', type: 'password' },
+    { key: 'user_id', label: '用户 ID（可选）' },
+  ],
+  jellyfin: [
+    { key: 'url', label: 'Jellyfin 地址', placeholder: 'http://jellyfin.example.com:8096' },
+    { key: 'api_key', label: 'API Key', type: 'password' },
+    { key: 'user_id', label: '用户 ID（可选）' },
   ],
 }
 

@@ -18,6 +18,7 @@
 - [x] 代码审核两轮：修复认证/同步/扫描/索引/转码/媒体源等缺陷并补回归测试（193 项 Go 测试）
 - [x] P6 打磨：短时媒体令牌 + HLS 鉴权 + 转码清理；logout/refresh 轮换/设备吊销；远程源回环源桥 + 探测/截图缓存 + Alist 302 + 远程字幕；定时任务 + fsnotify 实时监控；Redis 可选缓存；Web 多源表单/剧集详情/继续观看；CI 工作流
 - [x] P6-5 可选增强：OpenSubtitles 在线字幕（搜索/下载/GBK→VTT）、TMDB 海报/背景图本地缓存、Trickplay 拖动预览雪碧图、服务端离线下载（Range 下载/取消/清理）
+- [x] 客户端身份统一：VidHub 身份的 Emby/Jellyfin 源 + 全量出站请求 UA/Client 伪装（规避共享库风控）
 
 ## 技术栈
 
@@ -64,6 +65,19 @@ cd deploy && docker compose up -d --build
 **后台任务**：`GET /api/tasks`、`POST /api/tasks/:name/run`（admin）。内置 `scan-all`（间隔 `scan.interval_minutes`）、`clean-transcode`（转码目录 24h/缩略图 7 天）、`purge-tokens`、`watch-reconcile`；`scan.watch=true` 时本地源使用 fsnotify 实时增量扫描（远程源不监控，避免风控）。
 **远程源**：探测/章节/截图/转码经仅监听 `127.0.0.1` 的回环源桥按 Range 读取，不再整文件下载；探测结果缓存到 `item.metadata.media_probe`（按 size+mtime 失效），截图缓存 7 天；远程源支持同目录外挂字幕与 GBK→UTF-8 转码纠错；AList 源可配 `config.mode=auto|redirect`，预检后仅公网可达且无凭据的直链才 302，否则回退代理。
 **缓存**：`redis.addr` 为空使用进程内内存；配置 Redis 后用于 access 黑名单/登录限流（Redis 故障自动降级为内存，重启从 DB 重载黑名单）。
+
+## 客户端身份与 Emby 风控
+
+部分共享 Emby/Jellyfin 库会按客户端名（`Client` / `User-Agent` / `X-Application`）做白名单，陌生软件连接会触发封号。VidNest 的**所有出站请求统一使用 VidHub 客户端身份**，不暴露自身名称：
+
+| 层面 | 行为 |
+|---|---|
+| 通用出站 | WebDAV / Alist / AList 302 预检 / 网盘直链 / TMDB 图片 / TMDB API / 在线字幕 请求统一 `User-Agent: VidHub/1.0.0`（覆盖 Go 默认的 `Go-http-client/1.1`），并带 `X-Application: VidHub/1.0.0` |
+| Emby/Jellyfin 源 | `kind: emby` / `jellyfin`，`X-Emby-Authorization: MediaBrowser Client="VidHub", Device="VidHub", DeviceId="<稳定ID>", Version="1.0.0", Token="..."`，同时带 `X-Emby-Token` 与 Jellyfin 的 `Authorization: MediaBrowser Token="..."`；`/Items` 分页列库，`/Videos/{id}/stream?Static=true` 支持 Range 直串流 |
+| 设备稳定 | `identity.device_id` 留空时自动生成并持久化到 `data/device_id`，重启后仍是同一台设备，不会被风控当成新设备 |
+| 可覆盖 | `identity.client / version / user_agent / device / device_id`，或环境变量 `VIDNEST_IDENTITY_*`。目标库若校验精确版本/UA，按真实 VidHub 抓包结果覆盖配置即可，无需改代码 |
+
+Web「媒体源」页可直接添加 Emby/Jellyfin 源（填 `url` + `api_key`，可选 `user_id`），用「测试连接」验证身份是否被接受后再扫描入库。
 **在线字幕**：配置 `opensubtitles.api_key` 后可用；`POST /api/stream/:id/subtitles/search` 按标题/IMDb（`imdb_id`）、语言（默认 `zh-cn,zh-tw,en`）检索 OpenSubtitles；选中后经 `/api/stream/:id/subtitles/online/:fileid?mt=` 下载（scope=subtitle 媒体令牌）、自动识别 UTF-8/GBK 并转 VTT，结果磁盘缓存 30 天。
 **图片缓存**：刮削命中后把 TMDB 海报/背景图下载到 `storage.image_dir`（仅允许 `image.tmdb.org`，≤10MB，SHA-1 命名），metadata 写入 `poster_local`/`backdrop_local`，经公开端点 `GET /api/images/:name` 提供（`Cache-Control: 86400`）；Web 海报墙优先用本地缓存并在失败时回退外链。
 **Trickplay**：`POST /api/stream/:id/trickplay`（可带 `interval/width/cols/rows/force`）异步用 ffmpeg 生成 `tile_NNN.jpg` 雪碧图与 `trickplay.json`（间隔默认 10s、单帧 160 宽、5×5 网格）；`GET /api/stream/:id/trickplay` 查状态/元数据；雪碧图经 `/api/stream/:id/trickplay/:file?mt=`（scope=trickplay）访问；30 天未访问自动清理。

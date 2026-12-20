@@ -38,6 +38,14 @@ type Config struct {
 		Password string `mapstructure:"password"`
 		BaseURL  string `mapstructure:"base_url"`
 	} `mapstructure:"opensubtitles"`
+	// Identity 对外客户端身份（Emby/Jellyfin 风控按 Client/UA 识别；默认 VidHub）
+	Identity struct {
+		Client    string `mapstructure:"client"`
+		Version   string `mapstructure:"version"`
+		UserAgent string `mapstructure:"user_agent"`
+		Device    string `mapstructure:"device"`
+		DeviceID  string `mapstructure:"device_id"`
+	} `mapstructure:"identity"`
 	Storage struct {
 		Endpoint     string `mapstructure:"endpoint"`
 		AccessKey    string `mapstructure:"access_key"`
@@ -91,6 +99,7 @@ func Load(path string) (*Config, error) {
 		"meilisearch.url", "meilisearch.api_key",
 		"tmdb.api_key", "tmdb.workers",
 		"opensubtitles.api_key", "opensubtitles.username", "opensubtitles.password", "opensubtitles.base_url",
+		"identity.client", "identity.version", "identity.user_agent", "identity.device", "identity.device_id",
 		"storage.transcode_dir", "storage.image_dir", "storage.trickplay_dir", "storage.download_dir",
 		"jwt.secret", "jwt.access_ttl_min", "jwt.refresh_ttl_days",
 		"auth.required", "auth.allow_register",
@@ -105,6 +114,10 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("database.driver", "postgres")
 	v.SetDefault("database.sqlite_path", "./data/vidnest.db")
 	v.SetDefault("tmdb.workers", 4)
+	v.SetDefault("identity.client", "VidHub")
+	v.SetDefault("identity.version", "1.0.0")
+	v.SetDefault("identity.user_agent", "VidHub/1.0.0")
+	v.SetDefault("identity.device", "VidHub")
 	v.SetDefault("storage.image_dir", "./data/images")
 	v.SetDefault("storage.trickplay_dir", "./data/trickplay")
 	v.SetDefault("storage.download_dir", "./data/downloads")

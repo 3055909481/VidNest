@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/3055909481/VidNest/server/internal/identity"
 )
 
 const maxImageBytes = 10 << 20
@@ -114,7 +116,7 @@ func (c *Cache) Fetch(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "VidNest/1.0")
+	identity.Apply(req)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("fetch image: %w", err)

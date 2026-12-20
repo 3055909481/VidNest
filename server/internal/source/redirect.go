@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/3055909481/VidNest/server/internal/identity"
 )
 
 // RedirectSource 可选能力：支持客户端 302 直连的源（如 Alist 网盘直链）。
@@ -68,7 +70,7 @@ func ResolveRedirect(ctx context.Context, client *http.Client, rawURL string) (f
 			return cur, false, err
 		}
 		req.Header.Set("Range", "bytes=0-0")
-		req.Header.Set("User-Agent", "VidNest/1.0")
+		identity.Apply(req)
 		resp, err := c.Do(req)
 		if err != nil {
 			return cur, false, err

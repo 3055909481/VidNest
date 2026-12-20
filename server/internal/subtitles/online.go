@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/3055909481/VidNest/server/internal/identity"
 )
 
 // DefaultBaseURL OpenSubtitles REST API v1 默认地址（BaseURL 可覆盖以便测试 mock）
@@ -188,7 +190,7 @@ func (c *Client) Download(ctx context.Context, fileID int64) ([]byte, string, er
 	if err != nil {
 		return nil, "", err
 	}
-	freq.Header.Set("User-Agent", "VidNest/1.0")
+	identity.Apply(freq)
 	fresp, err := c.HTTP.Do(freq)
 	if err != nil {
 		return nil, "", fmt.Errorf("opensubtitles file fetch: %w", err)
@@ -213,7 +215,7 @@ func (c *Client) Download(ctx context.Context, fileID int64) ([]byte, string, er
 func (c *Client) setHeaders(req *http.Request) {
 	req.Header.Set("Api-Key", c.APIKey)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "VidNest/1.0")
+	identity.Apply(req)
 }
 
 func snippet(b []byte) string {

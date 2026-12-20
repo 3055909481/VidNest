@@ -41,6 +41,9 @@ func New(kind string, cfg map[string]any, exts []string) (Source, error) {
 	case "smb":
 		return NewSMBFromConfig(cfg, exts)
 
+	case "emby", "jellyfin":
+		return NewEmbyFromConfig(cfg, exts)
+
 	default:
 		return nil, fmt.Errorf("unsupported source kind: %q", kind)
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/3055909481/VidNest/server/internal/auth"
 	"github.com/3055909481/VidNest/server/internal/cache"
 	"github.com/3055909481/VidNest/server/internal/config"
+	"github.com/3055909481/VidNest/server/internal/identity"
 	"github.com/3055909481/VidNest/server/internal/images"
 	"github.com/3055909481/VidNest/server/internal/media"
 	"github.com/3055909481/VidNest/server/internal/metadata"
@@ -77,6 +78,18 @@ func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
 	if downloadDir == "" {
 		downloadDir = filepath.Join(baseDir, "downloads")
 	}
+	// 统一出站客户端身份（Emby/Jellyfin 风控按 Client/UA 识别陌生软件）
+	id := identity.New(cfg.Identity.Client, cfg.Identity.Version, cfg.Identity.UserAgent, cfg.Identity.Device, cfg.Identity.DeviceID)
+	if id.DeviceID == "" {
+		dev, derr := identity.LoadOrCreateDeviceID(baseDir)
+		if derr != nil {
+			log.Warn("persist device id failed, using ephemeral id", "err", derr)
+			dev = uuid.NewString()
+		}
+		id.DeviceID = dev
+	}
+	identity.SetCurrent(id)
+	log.Info("client identity ready", "client", id.Client, "version", id.Version, "ua", id.UserAgent, "device_id", id.DeviceID)
 	imgCache := images.New(imageDir)
 	scraper := metadata.NewScraper(db, client, cfg.TMDb.Workers, log)
 	scraper.SetImageCache(imgCache)

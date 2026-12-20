@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/3055909481/VidNest/server/internal/identity"
 )
 
 // WebDAVSource WebDAV 数据源
@@ -67,6 +69,7 @@ func (s *WebDAVSource) request(ctx context.Context, method, p string, body io.Re
 	if err != nil {
 		return nil, err
 	}
+	identity.Apply(req)
 	if s.Username != "" {
 		req.SetBasicAuth(s.Username, s.Password)
 	}
