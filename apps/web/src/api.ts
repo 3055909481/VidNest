@@ -27,4 +27,30 @@ export const api = {
   movies: (q = '') => get<ListResponse<MediaItem>>(`/library/movies?q=${encodeURIComponent(q)}`),
   shows: () => get<ListResponse<ShowGroup>>('/library/shows'),
   search: (q: string) => get<ListResponse<MediaItem>>(`/search?q=${encodeURIComponent(q)}`),
+  probe: (id: string) => get<{ directplay: boolean; duration: number; streams: unknown[] }>(`/stream/${id}/probe`),
+  state: (id: string) => get<PlaybackState>(`/playback/${id}/state`),
+  saveState: (id: string, body: Partial<PlaybackState> & { device_id?: string }) =>
+    fetch(`${BASE}/playback/${id}/state`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<PlaybackState> }),
+  continueWatching: () => get<ListResponse<ContinueItem>>('/playback/continue'),
+}
+
+export interface PlaybackState {
+  item_id: string
+  position_ms: number
+  duration_ms: number
+  played: boolean
+  favorite: boolean
+  version: number
+  progress: number
+  updated_at?: string
+}
+
+export interface ContinueItem extends PlaybackState {
+  title: string
+  path: string
+  kind: string
 }

@@ -43,12 +43,23 @@ func NewLocal(root string, exts []string) *LocalSource {
 
 func (s *LocalSource) Kind() string { return "local" }
 
+// Path 将条目相对路径解析为绝对路径，并校验不越界
+func (s *LocalSource) Path(itemPath string) (string, error) {
+	return s.safePath(itemPath)
+}
+
 func (s *LocalSource) safePath(p string) (string, error) {
-	full, err := filepath.Abs(p)
+	root, err := filepath.Abs(s.Root)
 	if err != nil {
 		return "", err
 	}
-	root, _ := filepath.Abs(s.Root)
+	var full string
+	if filepath.IsAbs(p) {
+		full = filepath.Clean(p)
+	} else {
+		// items 表存的是相对路径，须相对 root 解析
+		full = filepath.Join(root, filepath.FromSlash(p))
+	}
 	rel, err := filepath.Rel(root, full)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "", fmt.Errorf("path escapes root: %s", p)

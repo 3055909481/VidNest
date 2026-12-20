@@ -17,12 +17,17 @@ meilisearch:
   url: "http://localhost:7700"
   api_key: ""
 
+tmdb:
+  api_key: ""              # 填入 TMDB API Key；为空时刮削返回未匹配
+  workers: 4
+
 storage:
   endpoint: "localhost:9000"
   access_key: "vidnest"
   secret_key: "vidnest_dev_secret"
   bucket: "vidnest"
   use_ssl: false
+  transcode_dir: "./data/transcode"
 
 jwt:
   secret: "change-me-in-production"

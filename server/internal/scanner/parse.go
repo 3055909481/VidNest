@@ -24,8 +24,9 @@ var (
 	reYear = regexp.MustCompile("\\b(19\\d{2}|20\\d{2})\\b")
 	// 常见噪音标记
 	reNoise = regexp.MustCompile("(?i)\\.(1080p|720p|2160p|4k|hdr|hdr10|dv|x264|x265|h264|h265|hevc|aac|ddp|web-dl|bluray|webrip|remux|10bit|atmos|truehd)")
-	// 发布组后缀
-	reGroup = regexp.MustCompile("(?i)\\[[^]]*\\]\\s*$|\\([^)]*\\)\\s*$")
+	// 发布组前缀/后缀：仅删除含非数字内容的标记，保留 [02] 这类集数标记
+	reGroup     = regexp.MustCompile("(?i)\\[[^\\d][^]]*\\]\\s*$|\\([^\\d][^)]*\\)\\s*$")
+	reGroupHead = regexp.MustCompile("(?i)^\\[[^\\d][^]]*\\]\\s*|^\\([^\\d][^)]*\\)\\s*")
 )
 
 // ParseFilename 从文件名推断标题/年份/季集，纯启发式，供 P0 使用；P1 由 TMDB 刮削覆盖
@@ -36,7 +37,6 @@ func ParseFilename(path string) Parsed {
 	name = strings.ReplaceAll(name, ".", " ")
 	name = strings.ReplaceAll(name, "_", " ")
 	name = reNoise.ReplaceAllString(name, " ")
-	name = reGroup.ReplaceAllString(name, "")
 	// 二次清理：去点后残留的纯标记词（如 "720p"、"HDR"）
 	for _, tok := range strings.Fields(name) {
 		if reNoise.MatchString("." + tok) {
@@ -75,6 +75,9 @@ func ParseFilename(path string) Parsed {
 		name = reYear.ReplaceAllString(name, " ")
 	}
 
+	// 季集解析完成后再剥离发布组标记
+	name = reGroupHead.ReplaceAllString(name, "")
+	name = reGroup.ReplaceAllString(name, " ")
 	p.Title = strings.Join(strings.Fields(name), " ")
 	if p.Title == "" {
 		p.Title = base

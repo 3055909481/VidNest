@@ -27,12 +27,17 @@ type Config struct {
 		URL    string `mapstructure:"url"`
 		APIKey string `mapstructure:"api_key"`
 	} `mapstructure:"meilisearch"`
+	TMDb struct {
+		APIKey  string `mapstructure:"api_key"`
+		Workers int    `mapstructure:"workers"`
+	} `mapstructure:"tmdb"`
 	Storage struct {
 		Endpoint  string `mapstructure:"endpoint"`
 		AccessKey string `mapstructure:"access_key"`
 		SecretKey string `mapstructure:"secret_key"`
-		Bucket    string `mapstructure:"bucket"`
-		UseSSL    bool   `mapstructure:"use_ssl"`
+		Bucket       string `mapstructure:"bucket"`
+		UseSSL       bool   `mapstructure:"use_ssl"`
+		TranscodeDir string `mapstructure:"transcode_dir"`
 	} `mapstructure:"storage"`
 	JWT struct {
 		Secret         string `mapstructure:"secret"`
@@ -67,6 +72,7 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("server.mode", "debug")
 	v.SetDefault("database.driver", "postgres")
 	v.SetDefault("database.sqlite_path", "./data/vidnest.db")
+	v.SetDefault("tmdb.workers", 4)
 	v.SetDefault("scan.interval_minutes", 60)
 	v.SetDefault("scan.workers", 4)
 	v.SetDefault("log.level", "info")

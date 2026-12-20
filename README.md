@@ -7,8 +7,9 @@
 ## 状态
 
 - [x] 私有仓库初始化
-- [ ] P0 地基：Go server 骨架 + 本地源扫描 + 海报墙 API
-- [ ] P1 核心闭环：刮削 + Web 播放器 + 进度续播
+- [x] P0 地基：Go server 骨架 + 本地源扫描 + 海报墙 API
+- [x] P1 核心闭环：TMDB 刮削 + Range 直连/HLS 转码 + Web 播放器 + 进度续播
+- [x] 单元测试：93 个用例覆盖 parse/source/scanner/config/model/metadata/media/api
 - [ ] P2 多源：WebDAV/SMB/Alist + 剧集整理 + 搜索
 - [ ] P3 高级播放：字幕/HDR/音轨/跳过片头/下一集
 - [ ] P4 多端同步：桌面 Tauri + 移动 Flutter

@@ -36,8 +36,8 @@ type Item struct {
 	Title         string         `gorm:"type:text" json:"title"`
 	OriginalTitle string         `gorm:"type:text" json:"original_title"`
 	Year          *int           `json:"year"`
-	TMDbID        string         `gorm:"type:text" json:"tmdb_id"`
-	IMDbID        string         `gorm:"type:text" json:"imdb_id"`
+	TMDbID        string         `gorm:"column:tmdb_id;type:text" json:"tmdb_id"`
+	IMDbID        string         `gorm:"column:imdb_id;type:text" json:"imdb_id"`
 	Metadata      JSONMap `gorm:"type:jsonb" json:"metadata"`
 	Available     bool           `gorm:"default:true" json:"available"`
 	CreatedAt     time.Time      `json:"created_at"`

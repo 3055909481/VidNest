@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 import type { MediaItem } from './types'
+import Player from './Player'
 
-function Poster({ item }: { item: MediaItem }) {
+function Poster({ item, onClick }: { item: MediaItem; onClick: () => void }) {
   return (
-    <div className="card" title={item.path}>
+    <div className="card" title={item.path} onClick={onClick} style={{ cursor: 'pointer' }}>
       <div className="poster">
         <span className="badge">{item.kind === 'movie' ? '电影' : `S${item.season ?? 0}E${item.episode ?? 0}`}</span>
         <span className="poster-title">{item.title}</span>
@@ -22,6 +23,7 @@ export default function App() {
   const qc = useQueryClient()
   const [tab, setTab] = useState<'movies' | 'shows' | 'sources'>('movies')
   const [search, setSearch] = useState('')
+  const [playing, setPlaying] = useState<MediaItem | null>(null)
 
   const health = useQuery({ queryKey: ['health'], queryFn: api.health })
   const movies = useQuery({ queryKey: ['movies', search], queryFn: () => api.movies(search), enabled: tab === 'movies' })
@@ -72,7 +74,7 @@ export default function App() {
             <span className="count">{display?.length ?? 0} 部</span>
           </div>
           <div className="grid">
-            {display?.map((it) => <Poster key={it.id} item={it} />)}
+            {display?.map((it) => <Poster key={it.id} item={it} onClick={() => setPlaying(it)} />)}
             {display?.length === 0 && <div className="empty">暂无影片，去「媒体源」添加目录并扫描</div>}
           </div>
         </>
@@ -110,6 +112,8 @@ export default function App() {
           {scanSrc.data && <div className="scan-result">扫描完成：新增 {scanSrc.data.added} / 更新 {scanSrc.data.updated} / 跳过 {scanSrc.data.skipped}</div>}
         </div>
       )}
+
+      {playing && <Player item={playing} onClose={() => { setPlaying(null); qc.invalidateQueries({ queryKey: ['movies'] }) }} />}
     </div>
   )
 }
