@@ -28,7 +28,11 @@ function serverMeta(v: VideoFile): MetaResult | null {
 export function serverItemToLibraryItem(ms: MediaServer, v: VideoFile): LibraryItem {
   const parsed = parseName(v.name)
   // 服务器自带 Type 的剧集信息优先（Emby Episode / Plex episode）
-  return makeItem(serverSourceId(ms), v, parsed, serverMeta(v))
+  const item = makeItem(serverSourceId(ms), v, parsed, serverMeta(v))
+  if (v.chapters?.length) item.chapters = v.chapters
+  if (v.subtitles?.length) item.subtitles = v.subtitles
+  if (v.mediaSourceId) item.mediaSourceId = v.mediaSourceId
+  return item
 }
 
 export interface ServerImportResult {

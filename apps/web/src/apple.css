@@ -234,3 +234,23 @@ button:active { transform: scale(.97); }
 :root[data-theme="light"] .vh-local-row { border-color: rgba(0,0,0,.06); }
 :root[data-theme="light"] .vh-local-row:hover { background: rgba(0,0,0,.04); }
 :root[data-theme="light"] .vh-dialog code { background: rgba(0,0,0,.06); }
+
+/* ---------- 下载管理与手势 HUD ---------- */
+.vh-downloads { padding-bottom: 20px; }
+.vh-dl-list { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.vh-dl-row { display: flex; gap: 12px; background: var(--vh-card); border: 1px solid var(--vh-line); border-radius: 14px; padding: 12px; }
+.vh-dl-poster { width: 54px; height: 80px; border-radius: 8px; background: #2c2c2e center/cover no-repeat; display: grid; place-items: center; color: #8e8e93; flex: none; }
+.vh-dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.vh-dl-main strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vh-dl-main small { color: var(--vh-muted); font-size: 11.5px; }
+.vh-dl-main small.err { color: #f87171; }
+.vh-dl-bar { height: 4px; background: rgba(255,255,255,.1); border-radius: 99px; overflow: hidden; }
+.vh-dl-bar i { display: block; height: 100%; background: var(--apple-accent-dark); border-radius: 99px; transition: width .3s linear; }
+.vh-dl-actions { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.vh-dl-actions button { border: none; border-radius: 8px; padding: 5px 10px; font-size: 12px; background: rgba(255,255,255,.1); color: inherit; cursor: pointer; }
+.vh-dl-actions button.danger { color: #f87171; }
+.vh-dl-actions .ok { color: #4ade80; font-size: 12px; margin-right: auto; }
+:root[data-theme="light"] .vh-dl-bar { background: rgba(0,0,0,.08); }
+.vh-gesture-hud { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 5;
+  background: rgba(0,0,0,.62); color: #fff; padding: 10px 20px; border-radius: 999px; font-size: 14px;
+  pointer-events: none; backdrop-filter: blur(10px); }

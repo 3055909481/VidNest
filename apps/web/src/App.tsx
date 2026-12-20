@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type TouchEvent as RTouchEvent } from 'react'
 import {
   api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
 } from './api'
@@ -7,8 +7,11 @@ import {
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
-  listVideos, playUrl, serverBase, serverLogin, serverPlayUrl, serverTest, setDiagSink, CORS_NOTE,
+  listVideos, playUrl, serverBase, serverLogin, serverPlayUrl, serverTest, setDiagSink,
+  fetchServerSubtitle, CORS_NOTE,
 } from './connectors'
+import { enqueueDownload } from './downloads'
+import { gestureModeFor, seekDeltaFor, volumeForDrag, brightnessForDrag } from './gesture'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
 import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
@@ -697,6 +700,13 @@ export default function App() {
         <PlayerView state={player} rate={cfg.preferences.rate} onClose={() => setPlayer(null)}
           items={items} notify={notify} autoSkipIntro={cfg.preferences.autoSkipIntro}
           onSwitch={(it) => { void startPlay(it); setDetail(null) }}
+          onDownload={() => { enqueueDownload({ itemId: player.itemId, title: player.title, url: player.url }); notify('已加入下载队列，可在 设置 → 下载 查看') }}
+          onServerSubtitle={async (item, index) => {
+            const ms = cfg.media_servers.find((m) => m.id === serverIdOf(item))
+            if (!ms) throw new Error('找不到该影片对应的影视服务器')
+            if (!ms.token) throw new Error('服务器尚未登录，请先到「影视服务器」页刷新一次')
+            return fetchServerSubtitle(ms, ms.token, item.path, index, item.mediaSourceId)
+          }}
           onProgress={(pos, dur) => update((d) => {
             const cur = d.playback[player.itemId] || { positionMs: 0, durationMs: 0, played: false, favorite: false }
             d.playback[player.itemId] = { ...cur, positionMs: pos, durationMs: dur, played: dur > 0 && pos / dur > 0.95 ? true : cur.played }
@@ -1501,8 +1511,11 @@ function PlayerView(props: {
   onProgress: (pos: number, dur: number) => void
   items?: LibraryItem[]; onSwitch?: (it: LibraryItem) => void
   notify?: (s: string) => void; autoSkipIntro?: boolean
+  onDownload?: () => void
+  onServerSubtitle?: (item: LibraryItem, index: number) => Promise<string>
 }) {
-  const { state, rate, onClose, onProgress, items = [], onSwitch, notify, autoSkipIntro } = props
+  const { state, rate, onClose, onProgress, items = [], onSwitch, notify, autoSkipIntro, onDownload, onServerSubtitle } = props
+  const currentItem = items.find((i) => i.id === state.itemId)
   const ref = useRef<HTMLVideoElement>(null)
   const subInput = useRef<HTMLInputElement>(null)
   const hideTimer = useRef<number | null>(null)
@@ -1616,6 +1629,17 @@ function PlayerView(props: {
     note(isAss ? `已加载 ASS 字幕（已转为 VTT 基础样式）：${f.name}` : `已加载字幕：${f.name}`)
   }
 
+  const loadServerSub = async (index: number, label: string) => {
+    if (!currentItem || !onServerSubtitle) { note('服务器字幕需要影视服务器条目'); return }
+    try {
+      const vtt = await onServerSubtitle(currentItem, index)
+      if (subUrl) URL.revokeObjectURL(subUrl)
+      const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
+      setSubUrl(url); setSubLabel(label); setSubEnabled(true); setPopup(null)
+      note(`已加载服务器字幕：${label}`)
+    } catch (e) { note(`字幕加载失败：${String(e).replace(/^Error:/, '').trim()}`) }
+  }
+
   const loadDanmaku = async (f: File) => {
     try {
       const text = await f.text()
@@ -1661,6 +1685,72 @@ function PlayerView(props: {
 
   const openPopup = (p: typeof popup) => { setPopup(popup === p ? null : p); setPanel(null); touch() }
   const [helpOpen, setHelpOpen] = useState(false)
+  const [bright, setBright] = useState(1)
+  const [hud, setHud] = useState('')
+  const hudTimer = useRef<number | null>(null)
+  const touchRef = useRef<{
+    x: number; y: number; vol: number; bright: number; side: 'left' | 'right'
+    dx: number; dy: number; mode: 'none' | 'seek' | 'vol' | 'bright'; lastTap: number; lastX: number
+  } | null>(null)
+  const showHud = (text: string) => {
+    setHud(text)
+    if (hudTimer.current !== null) clearTimeout(hudTimer.current)
+    hudTimer.current = window.setTimeout(() => setHud(''), 1200)
+  }
+  const onTouchStart = (e: RTouchEvent) => {
+    if (e.touches.length !== 1) return
+    const t = e.touches[0]
+    const v = ref.current
+    const now = Date.now()
+    const prev = touchRef.current
+    const side: 'left' | 'right' = t.clientX < window.innerWidth / 2 ? 'left' : 'right'
+    if (prev && now - prev.lastTap < 300 && Math.abs(t.clientX - prev.lastX) < 80) {
+      const delta = side === 'left' ? -10 : 10
+      skip(delta)
+      showHud(delta < 0 ? '« 后退 10 秒' : '前进 10 秒 »')
+      touchRef.current = { ...prev, lastTap: 0, mode: 'none', x: t.clientX, y: t.clientY, dx: 0, dy: 0 }
+      return
+    }
+    touchRef.current = {
+      x: t.clientX, y: t.clientY, vol: v?.volume ?? 1, bright, side,
+      dx: 0, dy: 0, mode: 'none', lastTap: now, lastX: t.clientX,
+    }
+  }
+  const onTouchMove = (e: RTouchEvent) => {
+    const s = touchRef.current
+    if (!s) return
+    const t = e.touches[0]
+    const dx = t.clientX - s.x, dy = t.clientY - s.y
+    if (s.mode === 'none') {
+      const m = gestureModeFor(dx, dy, s.side)
+      if (m === 'none') return
+      s.mode = m
+    }
+    const span = Math.max(240, typeof window !== 'undefined' ? window.innerHeight * 0.7 : 480)
+    const width = typeof window !== 'undefined' ? window.innerWidth : 640
+    if (s.mode === 'vol') {
+      const v = ref.current
+      if (!v) return
+      const next = volumeForDrag(s.vol, dy, span)
+      v.muted = false; v.volume = next
+      showHud(`音量 ${Math.round(next * 100)}%`)
+    } else if (s.mode === 'bright') {
+      const next = brightnessForDrag(s.bright, dy, span)
+      setBright(next); showHud(`亮度 ${Math.round(next * 100)}%`)
+    } else if (s.mode === 'seek') {
+      s.dx = dx
+      const delta = seekDeltaFor(dx, width)
+      showHud(`${delta >= 0 ? '+' : ''}${Math.round(delta)} 秒`)
+    }
+  }
+  const onTouchEnd = () => {
+    const s = touchRef.current
+    touchRef.current = null
+    if (s && s.mode === 'seek') {
+      const delta = seekDeltaFor(s.dx, typeof window !== 'undefined' ? window.innerWidth : 640)
+      if (Math.abs(delta) > 3) skip(delta)
+    }
+  }
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen()
     else {
@@ -1735,13 +1825,17 @@ function PlayerView(props: {
   const openPanel = (p: typeof panel) => { setPanel(panel === p ? null : p); setPopup(null); touch() }
 
   return (
-    <div className="overlay player-overlay vh-player" onMouseMove={touch} onClick={touch}>
-      <video ref={ref} className="vh-video" src={state.url} style={aspectStyle} autoPlay playsInline
+    <div className="overlay player-overlay vh-player" onMouseMove={touch} onClick={touch}
+      onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+      <video ref={ref} className="vh-video" src={state.url} autoPlay playsInline
+        style={{ ...aspectStyle, filter: bright !== 1 ? `brightness(${bright})` : undefined }}
         onLoadedMetadata={(e) => setDur(e.currentTarget.duration * 1000)}
         onTimeUpdate={onTime} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onClick={(e) => { e.stopPropagation(); setControls(!controls) }}>
         {subUrl && <track kind="subtitles" src={subUrl} label={subLabel} srcLang="zh" default={subEnabled} />}
       </video>
+
+      {hud && <div className="vh-gesture-hud">{hud}</div>}
 
       {dmOn && dmActive.length > 0 && <div className="vh-dm-layer" aria-hidden="true">
         {dmActive.map((d) => d.item.mode === 'scroll'
@@ -1817,11 +1911,19 @@ function PlayerView(props: {
       {popup && <div className="vh-player-popup" onClick={(e) => e.stopPropagation()}>
         {popup === 'subtitle' && <>
           <div className="vh-popup-head">字幕 / 音轨</div>
-          {subLabel ? <button className="vh-popup-item checked" onClick={() => setPopup(null)}>✓ {subLabel}</button>
+          {subLabel ? <button className="vh-popup-item checked" onClick={() => { setSubEnabled(!subEnabled); setPopup(null) }}>✓ {subLabel}</button>
             : <div className="vh-popup-empty">当前没有外挂字幕</div>}
           <div className="sep" />
+          {currentItem?.subtitles?.length
+            ? currentItem.subtitles.map((tr) => (
+              <button className="vh-popup-item" key={tr.index} onClick={() => void loadServerSub(tr.index, tr.label)}>
+                ☁ {tr.label}{tr.external ? '（外挂）' : ''}
+              </button>
+            ))
+            : <div className="vh-popup-empty">服务器未提供字幕轨</div>}
+          <div className="sep" />
           <button className="vh-popup-item" onClick={() => note('在线字幕搜索需配置 OpenSubtitles，并在客户端中使用')}>搜索在线字幕…</button>
-          <button className="vh-popup-item" onClick={() => subInput.current?.click()}>加载本地字幕…</button>
+          <button className="vh-popup-item" onClick={() => subInput.current?.click()}>加载本地字幕（SRT / VTT / ASS）…</button>
         </>}
         {popup === 'quality' && <>
           <div className="vh-popup-head">资源</div>
@@ -1840,14 +1942,20 @@ function PlayerView(props: {
         </>}
         {popup === 'chapters' && <>
           <div className="vh-popup-head">章节</div>
-          <div className="vh-popup-empty">当前视频没有章节数据（需影视服务器章节信息）</div>
+          {currentItem?.chapters?.length
+            ? currentItem.chapters.map((c, idx) => (
+              <button className="vh-popup-item" key={idx} onClick={() => { seek(c.start * 1000); setPopup(null); note(`跳转到 ${c.name}`) }}>
+                {fmtClock(c.start * 1000)} · {c.name}
+              </button>
+            ))
+            : <div className="vh-popup-empty">当前视频没有章节数据（需影视服务器提供章节信息）</div>}
         </>}
         {popup === 'more' && <>
           <button className="vh-popup-item" onClick={() => openPopup('chapters')}>章节 / 跳过片头</button>
           <button className="vh-popup-item" onClick={() => openPanel('audio')}>音频设置</button>
           <button className="vh-popup-item" onClick={() => openPanel('subtitle')}>字幕设置</button>
           <button className="vh-popup-item" onClick={() => openPanel('danmaku')}>弹幕设置（D）</button>
-          <button className="vh-popup-item" onClick={() => { note('下载/离线缓存请用客户端'); setPopup(null) }}>下载</button>
+          <button className="vh-popup-item" onClick={() => { setPopup(null); onDownload?.() }}>下载当前影片</button>
           <button className="vh-popup-item" onClick={() => { setPopup(null); setHelpOpen(true) }}>快捷键提示（?）</button>
         </>}
       </div>}

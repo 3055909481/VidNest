@@ -9,12 +9,16 @@ import { isNative, nativeInvoke, convertFileSrc, type NativeEntry } from './nati
 import {
   serverBaseCandidates, serviceReachable, mapLimit, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
-import type { FileSource, MediaServer } from './config'
+import type { FileSource, MediaChapter, MediaServer, SubtitleTrack } from './config'
+import { embyChapters, embySubtitles, embySubtitleUrl, type EmbyItem } from './embyMeta'
 
 export interface DirEntry { path: string; name: string; isDir: boolean; size?: number }
 export interface VideoFile {
   path: string; name: string; size: number
   poster?: string; title?: string; year?: number; rating?: number; overview?: string
+  chapters?: MediaChapter[]
+  subtitles?: SubtitleTrack[]
+  mediaSourceId?: string
 }
 export interface ServerMediaFolder { id: string; name: string }
 
@@ -569,6 +573,17 @@ export async function serverFolders(ms: MediaServer, token: string): Promise<Ser
   }))
 }
 
+/** 读取 Emby 字幕轨并转为 WebVTT 文本（服务端负责格式转换；经直连/桥通道绕过 CORS） */
+export async function fetchServerSubtitle(
+  ms: MediaServer, token: string, itemId: string, index: number, mediaSourceId?: string,
+): Promise<string> {
+  const r = await call({ url: embySubtitleUrl(serverBase(ms), itemId, index, mediaSourceId, token), method: 'GET', headers: serverHeaders(ms, token) })
+  if (r.status < 200 || r.status >= 300) throw new Error(`字幕读取失败：HTTP ${r.status}`)
+  const body = r.body || ''
+  if (!body.trim()) throw new Error('服务器返回了空字幕')
+  return body.startsWith('WEBVTT') ? body : `WEBVTT\n\n${body}`
+}
+
 export async function serverItems(ms: MediaServer, token: string, folderId?: string): Promise<VideoFile[]> {
   if (isPlex(ms)) {
     if (!folderId) return []
@@ -589,19 +604,19 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
   }
   const q = new URLSearchParams({
     Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-    Fields: 'Path,MediaSources,Overview,Genres', Limit: '500',
+    Fields: 'Path,MediaSources,Overview,Genres,Chapters', Limit: '500',
   })
   if (folderId) q.set('ParentId', folderId)
   const r = await serverCall(ms, '/Items?' + q.toString(), token)
   const items = r.json().Items ?? []
-  return items.map((x: {
-    Id: string; Name: string; Path?: string; ProductionYear?: number
-    CommunityRating?: number; Overview?: string; MediaSources?: { Size?: number }[]
-  }) => ({
+  return items.map((x: EmbyItem) => ({
     path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
     size: x.MediaSources?.[0]?.Size ?? 0,
     title: x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
     poster: `${serverBase(ms)}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440`,
+    chapters: embyChapters(x),
+    subtitles: embySubtitles(x),
+    mediaSourceId: x.MediaSources?.[0]?.Id,
   }))
 }
 

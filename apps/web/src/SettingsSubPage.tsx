@@ -1,5 +1,6 @@
-import { useState } from 'react'
 import type { ClientConfig } from './config'
+import DownloadsPanel from './DownloadsPanel'
+import { clearFinishedDownloads } from './downloads'
 
 type Update = (mutate: (d: ClientConfig) => void, keys: string[]) => void
 
@@ -34,7 +35,6 @@ export default function SettingsSubPage(props: {
 }) {
   const { name, onClose, cfg, update, notify, onPull, onPushAll, onRescanAll } = props
   const p = cfg.preferences
-  const [dlTab, setDlTab] = useState<'正在下载' | '已下载'>('正在下载')
   const say = (s: string) => () => notify(s)
   const pref = (fn: (d: ClientConfig) => void) => () => update(fn, ['preferences'])
   const groups: SubGroup[] = []
@@ -123,7 +123,7 @@ export default function SettingsSubPage(props: {
     <div className="vh-subpage">
       <div className="vh-subhead">
         <button onClick={onClose}>‹</button><h1>{name}</h1>
-        {name === '下载' && <button className="right" onClick={say('编辑模式需原生客户端')}>{dlTab === '正在下载' ? '编辑' : '完成'}</button>}
+        {name === '下载' && <button className="right" onClick={() => { clearFinishedDownloads(); notify('已清除下载记录') }}>清除已完成</button>}
       </div>
       <div className="vh-subbody">
         {name === '未成年人模式' && <div style={{ textAlign: 'center', paddingTop: 40 }}>
@@ -137,13 +137,7 @@ export default function SettingsSubPage(props: {
           <button className="vh-bigbtn" onClick={say('未成年人模式需原生客户端实现')}>开启未成年人模式</button>
         </div>}
 
-        {name === '下载' && <>
-          <div className="vh-tabs">
-            {(['正在下载', '已下载'] as const).map((t) => <button key={t} className={dlTab === t ? 'on' : ''} onClick={() => setDlTab(t)}>{t}</button>)}
-          </div>
-          <div className="vh-empty-download"><div className="circle">▤</div><strong>没有下载文件</strong>
-            <div className="vh-subnote" style={{ marginTop: 12 }}>离线下载请使用 Windows / Android 客户端</div></div>
-        </>}
+        {name === '下载' && <DownloadsPanel notify={notify} />}
 
         {name === '资源' && <>
           <div className="vh-group" style={{ padding: 18 }}>

@@ -37,6 +37,14 @@ export interface MediaServer {
   addedAt: number
 }
 
+export interface MediaChapter { start: number; name: string }
+export interface SubtitleTrack {
+  index: number
+  label: string
+  lang?: string
+  external?: boolean
+}
+
 export interface LibraryItem {
   id: string
   sourceId: string
@@ -57,6 +65,10 @@ export interface LibraryItem {
   genres?: string[]
   cast?: string[]
   addedAt: number
+  /** 影视服务器提供的章节（秒）与外挂字幕轨 */
+  chapters?: MediaChapter[]
+  subtitles?: SubtitleTrack[]
+  mediaSourceId?: string
 }
 
 export interface SectionPref {
