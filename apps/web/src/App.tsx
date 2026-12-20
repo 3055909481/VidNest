@@ -82,7 +82,14 @@ export default function App() {
 
     api.registerDevice(deviceId(), 'Web', 'web').catch(() => {})
 
-    const connect = () => {
+    const connect = async () => {
+      if (closed) return
+      // access token 15 分钟过期；WS 握手无法处理刷新，重连前先走一次 HTTP 触发 401 自动刷新
+      try {
+        await api.me()
+      } catch {
+        /* 刷新失败时 request() 已触发 vidnest:logout */
+      }
       const tokens = getTokens()
       if (!tokens?.access || closed) return
       const origin = API_ORIGIN || location.origin

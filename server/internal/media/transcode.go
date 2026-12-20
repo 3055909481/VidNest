@@ -15,6 +15,7 @@ import (
 type Transcoder struct {
 	OutputRoot string
 	BinPath    string
+	Timeout    time.Duration // 单任务超时，<=0 时默认 2 小时
 	sem        chan struct{}
 	mu         sync.Mutex
 	tasks      map[string]*TranscodeTask
@@ -41,7 +42,7 @@ func NewTranscoder(outputRoot string, workers int) *Transcoder {
 		bin = "ffmpeg"
 	}
 	return &Transcoder{
-		OutputRoot: outputRoot, BinPath: bin,
+		OutputRoot: outputRoot, BinPath: bin, Timeout: 2 * time.Hour,
 		sem: make(chan struct{}, workers),
 		tasks: make(map[string]*TranscodeTask),
 	}
@@ -123,10 +124,25 @@ func (t *Transcoder) Start(ctx context.Context, taskID, itemID, sourcePath strin
 			t.fail(task, err)
 			return
 		}
-		args := BuildTranscodeArgs(sourcePath, outDir, opts)
-		cmd := exec.CommandContext(ctx, t.BinPath, args...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.fail(task, fmt.Errorf("ffmpeg: %v: %s", err, string(out)))
+		timeout := t.Timeout
+		if timeout <= 0 {
+			timeout = 2 * time.Hour
+		}
+		runCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		err := t.encode(runCtx, sourcePath, outDir, opts)
+		if err != nil && runCtx.Err() == nil && isHardwareEncoder(opts.VideoEncoder) {
+			// 硬件编码器在列表中存在但设备不可用（驱动/占用/不支持）时回退软编
+			fb := opts
+			fb.VideoEncoder = softwareEncoder
+			t.mu.Lock()
+			task.Encoder = softwareEncoder
+			t.mu.Unlock()
+			err = t.encode(runCtx, sourcePath, outDir, fb)
+		}
+		if err != nil {
+			t.fail(task, err)
 			return
 		}
 		t.mu.Lock()
@@ -137,6 +153,29 @@ func (t *Transcoder) Start(ctx context.Context, taskID, itemID, sourcePath strin
 		t.mu.Unlock()
 	}()
 	return task, nil
+}
+
+// encode 执行一次 ffmpeg 转码
+func (t *Transcoder) encode(ctx context.Context, sourcePath, outDir string, opts TranscodeOptions) error {
+	args := BuildTranscodeArgs(sourcePath, outDir, opts)
+	cmd := exec.CommandContext(ctx, t.BinPath, args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("ffmpeg timeout/canceled: %v", ctx.Err())
+		}
+		return fmt.Errorf("ffmpeg: %v: %s", err, string(out))
+	}
+	return nil
+}
+
+// isHardwareEncoder 是否为需要回退保护的硬件编码器
+func isHardwareEncoder(name string) bool {
+	for _, e := range hwEncoderPriority {
+		if e.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *Transcoder) fail(task *TranscodeTask, err error) {

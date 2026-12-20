@@ -110,6 +110,13 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
   })
 }
 
+async function put<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'PUT',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+
 export interface TokenResponse {
   access_token: string
   refresh_token: string
@@ -154,11 +161,7 @@ export const api = {
   probe: (id: string) => get<ProbeResult>(`/stream/${id}/probe`),
   state: (id: string) => get<PlaybackState>(`/playback/${id}/state`),
   saveState: (id: string, body: Partial<PlaybackState> & { device_id?: string }) =>
-    fetch(`${BASE}/playback/${id}/state`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<PlaybackState> }),
+    put<PlaybackState>(`/playback/${id}/state`, body),
   continueWatching: () => get<ListResponse<ContinueItem>>('/playback/continue'),
   nextEpisode: (id: string) => get<MediaItem>(`/library/items/${id}/next`),
   subtitles: (id: string) => get<{ items: SubtitleEntry[]; total: number }>(`/stream/${id}/subtitles`),

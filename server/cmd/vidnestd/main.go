@@ -28,6 +28,13 @@ func main() {
 		logger.Error("load config failed", "err", err)
 		os.Exit(1)
 	}
+	if cfg.Auth.Required && cfg.WeakJWTSecret() {
+		if cfg.Server.Mode == "release" {
+			logger.Error("refusing to start: weak/default jwt.secret; set VIDNEST_JWT_SECRET (>=16 chars)")
+			os.Exit(1)
+		}
+		logger.Warn("weak/default jwt.secret in use; set VIDNEST_JWT_SECRET (>=16 chars) before deploying")
+	}
 
 	db, err := model.Open(cfg)
 	if err != nil {

@@ -69,7 +69,8 @@ export default function Player({ item, onNext, onClose }: Props) {
         if (!disposed) {
           const audio = probe.streams.filter((s) => s.codec_type === 'audio').length
           setAudioTracks(Array.from({ length: audio }, (_, i) => i))
-          if (probe.hdr) setHdrToSdr(false)
+          // HDR 片源转码时默认开启色调映射，避免直接转 libx264 发灰
+          if (probe.hdr) setHdrToSdr(true)
         }
       } catch { /* 忽略 */ }
     })()

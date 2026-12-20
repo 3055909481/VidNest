@@ -36,11 +36,17 @@ type LocalSource struct {
 }
 
 func NewLocal(root string, exts []string) *LocalSource {
+	// 统一转绝对路径：Root 为相对路径时，WalkDir 得到的绝对路径无法与相对 Root 做 filepath.Rel，
+	// 且 safePath 会把新的相对 dir 再次拼到 root 下导致扫描静默返回空列表。
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	root = filepath.Clean(root)
 	m := make(map[string]bool, len(exts))
 	for _, e := range exts {
 		m[strings.ToLower(e)] = true
 	}
-	return &LocalSource{Root: filepath.Clean(root), VideoExts: m}
+	return &LocalSource{Root: root, VideoExts: m}
 }
 
 func (s *LocalSource) Kind() string { return "local" }
@@ -51,22 +57,32 @@ func (s *LocalSource) Path(itemPath string) (string, error) {
 }
 
 func (s *LocalSource) safePath(p string) (string, error) {
-	root, err := filepath.Abs(s.Root)
-	if err != nil {
-		return "", err
-	}
+	root := s.Root
 	var full string
 	if filepath.IsAbs(p) {
 		full = filepath.Clean(p)
 	} else {
-		// items 表存的是相对路径，须相对 root 解析
-		full = filepath.Join(root, filepath.FromSlash(p))
+		// 兼容调用方把“相对形式的 root 配置”原样传入（如 ./media）：若相对 CWD 解析后落在 root 内则直接使用
+		if cwdAbs, err := filepath.Abs(p); err == nil && within(root, cwdAbs) {
+			full = cwdAbs
+		} else {
+			// items 表存的是相对路径，须相对 root 解析
+			full = filepath.Join(root, filepath.FromSlash(p))
+		}
 	}
 	rel, err := filepath.Rel(root, full)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "", fmt.Errorf("path escapes root: %s", p)
 	}
 	return full, nil
+}
+
+func within(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
 func (s *LocalSource) List(ctx context.Context, dir string) ([]Entry, error) {
@@ -77,7 +93,11 @@ func (s *LocalSource) List(ctx context.Context, dir string) ([]Entry, error) {
 	var out []Entry
 	err = filepath.WalkDir(full, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil // 跳过不可读项
+			// 根目录本身不可读/不存在必须上报，否则扫描会被误判为"空媒体库"并下线全部条目
+			if path == full {
+				return err
+			}
+			return nil // 子项不可读跳过
 		}
 		select {
 		case <-ctx.Done():

@@ -11,8 +11,9 @@ import (
 
 // realSMBClient 用 go-smb2 实现的 SMB 客户端
 type realSMBClient struct {
-	conn  net.Conn
-	share *smb2.Share
+	conn    net.Conn
+	session *smb2.Session
+	share   *smb2.Share
 }
 
 func dialSMB(s *SMBSource) (smbClient, error) {
@@ -37,7 +38,17 @@ func dialSMB(s *SMBSource) (smbClient, error) {
 		conn.Close()
 		return nil, fmt.Errorf("smb mount %s: %w", s.Share, err)
 	}
-	return &realSMBClient{conn: conn, share: share}, nil
+	return &realSMBClient{conn: conn, session: session, share: share}, nil
+}
+
+func (c *realSMBClient) Close() error {
+	if c.session != nil {
+		_ = c.session.Logoff()
+	}
+	if c.conn != nil {
+		return c.conn.Close()
+	}
+	return nil
 }
 
 func (c *realSMBClient) ReadDir(dirname string) ([]smbEntry, error) {

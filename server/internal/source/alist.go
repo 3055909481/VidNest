@@ -139,6 +139,16 @@ func (s *AlistSource) doJSON(ctx context.Context, method, u string, body io.Read
 	return nil
 }
 
+
+// alistAbs 规范化为 Alist API 要求的绝对路径（/api/fs/list 与 /api/fs/get 需要以 "/" 开头）
+func alistAbs(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || p == "/" {
+		return "/"
+	}
+	return "/" + strings.TrimLeft(p, "/")
+}
+
 // List 递归列出 Alist 路径下所有视频
 func (s *AlistSource) List(ctx context.Context, dir string) ([]Entry, error) {
 	if err := s.ensureToken(ctx); err != nil {
@@ -147,6 +157,7 @@ func (s *AlistSource) List(ctx context.Context, dir string) ([]Entry, error) {
 	out := make([]Entry, 0)
 	var walk func(string) error
 	walk = func(p string) error {
+		p = alistAbs(p)
 		body, _ := json.Marshal(map[string]any{
 			"path": p, "password": "", "page": 1, "per_page": 0, "refresh": false,
 		})
@@ -194,7 +205,7 @@ func (s *AlistSource) Stat(ctx context.Context, p string) (Entry, error) {
 
 // getRawURL 拿到文件直链（带 token 刷新重试）
 func (s *AlistSource) getRawURL(ctx context.Context, p string) (string, error) {
-	body, _ := json.Marshal(map[string]string{"path": p})
+	body, _ := json.Marshal(map[string]string{"path": alistAbs(p)})
 	u := s.BaseURL + "/api/fs/get"
 	var gr alistGetResp
 	if err := s.doJSON(ctx, http.MethodPost, u, bytes.NewReader(body), &gr); err != nil {

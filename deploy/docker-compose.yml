@@ -20,7 +20,8 @@ services:
       - VIDNEST_REDIS_ADDR=redis:6379
       - VIDNEST_MEILISEARCH_URL=http://meili:7700
       - VIDNEST_MEILISEARCH_API_KEY=${MEILI_KEY:-vidnest_dev_master_key}
-      - VIDNEST_JWT_SECRET=${JWT_SECRET:-change-me-in-production}
+      # release 模式下弱/默认密钥会拒绝启动；必须在 .env 显式提供强随机值
+      - VIDNEST_JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set (>=16 chars) in deploy/.env}
       - VIDNEST_AUTH_REQUIRED=true
       - VIDNEST_AUTH_ALLOW_REGISTER=${ALLOW_REGISTER:-true}
       - VIDNEST_TMDB_API_KEY=${TMDB_API_KEY:-}

@@ -90,6 +90,12 @@ type pushError struct {
 	Error string `json:"error"`
 }
 
+// syncOpKey 幂等键按用户隔离：sync_ops 以 op_id 为主键，若直接用客户端生成的 op_id，
+// 另一用户恰好使用相同 op_id（计数器/时间戳）时其操作会被误判为“已处理”而静默丢弃。
+func syncOpKey(uid uuid.UUID, opID string) string {
+	return uid.String() + ":" + opID
+}
+
 // syncPush POST /api/sync/push
 // 每个 op 带 op_id 幂等；user_media_state 走乐观锁，冲突返回当前状态
 func (s *Server) syncPush(c *gin.Context) {
@@ -116,9 +122,13 @@ func (s *Server) syncPush(c *gin.Context) {
 		if op.Op == "" {
 			op.Op = "upsert"
 		}
-		// 幂等：已处理过的 op 直接视为成功
+		if len(op.OpID) == 0 || len(op.OpID) > 128 {
+			errs = append(errs, pushError{OpID: op.OpID, Error: "invalid op_id length"})
+			continue
+		}
+		// 幂等：当前用户已处理过的 op 直接视为成功
 		var existing model.SyncOp
-		if err := s.db.First(&existing, "op_id = ?", op.OpID).Error; err == nil {
+		if err := s.db.First(&existing, "op_id = ? AND user_id = ?", syncOpKey(uid, op.OpID), uid).Error; err == nil {
 			applied = append(applied, op.OpID)
 			continue
 		}
@@ -170,10 +180,15 @@ func (s *Server) applyStateSyncOp(uid uuid.UUID, op pushOp, deviceID string) (*m
 	var conflict *model.UserMediaState
 
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		// 幂等占位（主键冲突说明已被处理）
-		rec := model.SyncOp{OpID: op.OpID, UserID: uid, CreatedAt: time.Now()}
+		// 幂等占位（按用户隔离；重复时直接跳过）
+		key := syncOpKey(uid, op.OpID)
+		var seen model.SyncOp
+		if findErr := tx.First(&seen, "op_id = ? AND user_id = ?", key, uid).Error; findErr == nil {
+			return nil
+		}
+		rec := model.SyncOp{OpID: key, UserID: uid, CreatedAt: time.Now()}
 		if err := tx.Create(&rec).Error; err != nil {
-			return nil // 已处理过，忽略
+			return err
 		}
 
 		var st model.UserMediaState

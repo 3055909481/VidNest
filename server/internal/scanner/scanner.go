@@ -39,6 +39,9 @@ func (s *Scanner) ScanSource(ctx context.Context, src model.MediaSource) (ScanRe
 	if err != nil {
 		return res, err
 	}
+	if c, ok := srcImpl.(interface{ Close() error }); ok {
+		defer c.Close() // 释放 SMB 等有状态连接
+	}
 	// 扫描起点：local 用 root，远程源用根目录 "/"
 	scanRoot := source.ConfigString(src.Config, "root")
 	if scanRoot == "" {
@@ -74,6 +77,17 @@ func (s *Scanner) ScanSource(ctx context.Context, src model.MediaSource) (ScanRe
 	matched := make(map[uuid.UUID]bool, len(existing))
 
 	showIDs := map[string]uuid.UUID{}
+	// 复用已存在剧集的 show_id：新增剧集文件（下次扫描才出现）必须归入同一部剧，
+	// 否则每次扫描新建 show_id 会把同一部剧拆成多个条目。
+	// key 用文件名重新解析出的剧名，避免刮削改写 title 后与解析结果不一致。
+	for _, it := range existing {
+		if it.ShowID != nil {
+			key := strings.ToLower(ParseFilename(it.Path).Title)
+			if _, ok := showIDs[key]; !ok {
+				showIDs[key] = *it.ShowID
+			}
+		}
+	}
 	batchSize := 200
 	batch := make([]model.Item, 0, batchSize)
 	flush := func() error {

@@ -358,7 +358,7 @@ func (s *Server) listShows(c *gin.Context) {
 	}, 0)
 	if err := s.db.Model(&model.Item{}).
 		Select("show_id, title, count(*) as count").
-		Where("kind = ? AND show_id IS NOT NULL", "episode").
+		Where("kind = ? AND show_id IS NOT NULL AND available = ?", "episode", true).
 		Group("show_id, title").
 		Order("title asc").
 		Scan(&rows).Error; err != nil {
@@ -520,7 +520,7 @@ func (s *Server) search(c *gin.Context) {
 				scores[h.ID] = h.Score
 			}
 			items := make([]model.Item, 0, len(ids))
-			if err := s.db.Where("id IN ?", ids).Find(&items).Error; err == nil {
+			if err := s.db.Where("id IN ? AND available = ?", ids, true).Find(&items).Error; err == nil && len(items) > 0 {
 				// 按 Meili 分数排序
 				sort.Slice(items, func(i, j int) bool {
 					return scores[items[i].ID.String()] > scores[items[j].ID.String()]
@@ -532,10 +532,10 @@ func (s *Server) search(c *gin.Context) {
 		// Meili 失败或无结果时回退 DB，不中断请求
 	}
 
-	// PG/LIKE 兜底
+	// PG/LIKE 兜底（只返回在线条目）
 	like := "%" + kw + "%"
 	items := make([]model.Item, 0)
-	if err := s.db.Where("LOWER(title) LIKE LOWER(?) OR LOWER(original_title) LIKE LOWER(?) OR LOWER(path) LIKE LOWER(?)", like, like, like).
+	if err := s.db.Where("(LOWER(title) LIKE LOWER(?) OR LOWER(original_title) LIKE LOWER(?) OR LOWER(path) LIKE LOWER(?)) AND available = ?", like, like, like, true).
 		Limit(limit).Find(&items).Error; err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
@@ -572,6 +572,9 @@ func (s *Server) stream(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -588,6 +591,13 @@ func (s *Server) stream(c *gin.Context) {
 	})
 }
 
+// closeSource 释放源连接（SMB 会话等；local/webdav/alist 无状态不实现）
+func closeSource(impl source.Source) {
+	if c, ok := impl.(interface{ Close() error }); ok {
+		_ = c.Close()
+	}
+}
+
 // resolveSource 解析 item 所属的数据源
 func (s *Server) resolveSource(item model.Item) (source.Source, error) {
 	var src model.MediaSource
@@ -600,6 +610,9 @@ func (s *Server) resolveSource(item model.Item) (source.Source, error) {
 // resolveFilePath 解析 item 的真实磁盘路径（仅 local 源）
 func (s *Server) resolveFilePath(item model.Item) (string, error) {
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		return "", err
 	}
@@ -653,6 +666,9 @@ func (s *Server) streamDirect(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -721,6 +737,9 @@ func (s *Server) streamProbe(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -752,6 +771,9 @@ func (s *Server) startTranscode(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -836,6 +858,9 @@ func (s *Server) listSubtitles(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -888,6 +913,9 @@ func (s *Server) getSubtitleContent(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -990,6 +1018,9 @@ func (s *Server) getChapters(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -1029,6 +1060,9 @@ func (s *Server) getScreenshot(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
+	if err == nil {
+		defer closeSource(impl) // 释放 SMB 会话等有状态连接
+	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -1116,6 +1150,10 @@ func (s *Server) scrapeAll(c *gin.Context) {
 	for _, r := range results {
 		if r.Matched { matched++ }
 	}
+	// 刮削改变了标题/元数据，需刷新搜索索引，否则仍按旧文件名标题命中
+	if matched > 0 && s.indexer.Enabled() {
+		go s.indexer.Rebuild(context.Background())
+	}
 	c.JSON(200, gin.H{"results": results, "total": len(results), "matched": matched})
 }
 
@@ -1136,7 +1174,15 @@ func (s *Server) scrapeOne(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
-	c.JSON(200, s.scraper.ScrapeItem(ctx, item))
+	res := s.scraper.ScrapeItem(ctx, item)
+	if res.Matched && s.indexer.Enabled() {
+		// 重新读出数据库中的最新标题/元数据再更新索引
+		var fresh model.Item
+		if err := s.db.First(&fresh, "id = ?", id).Error; err == nil {
+			s.indexer.UpsertItem(ctx, fresh)
+		}
+	}
+	c.JSON(200, res)
 }
 
 // ---------- playback state ----------
@@ -1261,9 +1307,11 @@ func (s *Server) putState(c *gin.Context) {
 				return err
 			}
 			out = ns
-			if c, err := recordChange(tx, uid, "user_media_state", id.String(), "upsert", statePayload(ns), req.DeviceID); err == nil {
-				syncCh = c
+			ch, err := recordChange(tx, uid, "user_media_state", id.String(), "upsert", statePayload(ns), req.DeviceID)
+			if err != nil {
+				return err // 变更日志失败须回滚，否则其他设备永不同步
 			}
+			syncCh = ch
 			return nil
 		}
 
@@ -1327,9 +1375,11 @@ func (s *Server) putState(c *gin.Context) {
 		updated.Version = newVersion
 		updated.UpdatedAt = time.Now()
 		out = updated
-		if c, err := recordChange(tx, uid, "user_media_state", id.String(), "upsert", statePayload(updated), req.DeviceID); err == nil {
-			syncCh = c
+		ch, err := recordChange(tx, uid, "user_media_state", id.String(), "upsert", statePayload(updated), req.DeviceID)
+		if err != nil {
+			return err // 变更日志失败须回滚，否则其他设备永不同步
 		}
+		syncCh = ch
 		return nil
 	})
 
@@ -1368,7 +1418,8 @@ func (s *Server) continueWatching(c *gin.Context) {
 	out := make([]continueItem, 0, len(states))
 	for _, st := range states {
 		var item model.Item
-		if err := s.db.First(&item, "id = ?", st.ItemID).Error; err == nil {
+		// 仅返回仍在线（available）的条目，源离线/文件删除后不再出现在续播列表
+		if err := s.db.First(&item, "id = ? AND available = ?", st.ItemID, true).Error; err == nil {
 			out = append(out, continueItem{
 				stateResponse: toStateResponse(st),
 				Title: item.Title, Path: item.Path, Kind: item.Kind,

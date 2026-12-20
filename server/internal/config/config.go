@@ -117,3 +117,9 @@ func Load(path string) (*Config, error) {
 func (c *Config) Addr() string {
 	return fmt.Sprintf("%s:%d", c.Server.Host, c.Server.Port)
 }
+
+// WeakJWTSecret 判断 JWT 密钥是否为空、默认占位或过短（可被离线爆破/伪造 token）
+func (c *Config) WeakJWTSecret() bool {
+	s := strings.TrimSpace(c.JWT.Secret)
+	return s == "" || s == "change-me-in-production" || len(s) < 16
+}

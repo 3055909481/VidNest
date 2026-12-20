@@ -52,8 +52,17 @@ func (s *WebDAVSource) Path(string) (string, error) {
 	return "", fmt.Errorf("webdav source does not support direct local path")
 }
 
+// escapeDAVPath 按路径段转义（空格/中文/#/? 等直接拼进 URL 会破坏请求或注入 query）
+func escapeDAVPath(p string) string {
+	segs := strings.Split(strings.TrimLeft(p, "/"), "/")
+	for i, seg := range segs {
+		segs[i] = url.PathEscape(seg)
+	}
+	return strings.Join(segs, "/")
+}
+
 func (s *WebDAVSource) request(ctx context.Context, method, p string, body io.Reader) (*http.Request, error) {
-	u := s.BaseURL + "/" + strings.TrimLeft(p, "/")
+	u := s.BaseURL + "/" + escapeDAVPath(p)
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return nil, err
@@ -83,8 +92,8 @@ type davMultistatus struct {
 }
 
 func decodeHref(href, baseURL string) string {
-	// href 可能是绝对路径 /webdav/foo 或完整 URL
-	if u, err := url.Parse(href); err == nil && u.IsAbs() {
+	// href 可能是绝对路径 /webdav/foo 或完整 URL；url.Parse 会做一次路径解码（相对路径也需解码）
+	if u, err := url.Parse(href); err == nil && u.Path != "" {
 		href = u.Path
 	}
 	// 去掉 base 的路径前缀
@@ -97,11 +106,8 @@ func decodeHref(href, baseURL string) string {
 		p = strings.TrimPrefix(p, basePath)
 	}
 	p = strings.TrimLeft(p, "/")
-	unescaped, err := url.PathUnescape(p)
-	if err != nil {
-		unescaped = p
-	}
-	return strings.TrimSuffix(unescaped, "/")
+	// url.Parse 已对 Path 解码；此处不可再次 PathUnescape，否则文件名里的字面 %xx 会被二次解码
+	return strings.TrimSuffix(p, "/")
 }
 
 func (s *WebDAVSource) listDir(ctx context.Context, dir string, recursive bool) ([]Entry, error) {

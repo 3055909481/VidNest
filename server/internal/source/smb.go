@@ -6,6 +6,7 @@ import (
 	"io"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,6 +22,7 @@ type smbClient interface {
 	ReadDir(dirname string) ([]smbEntry, error)
 	Open(path string) (smbFile, error)
 	Stat(path string) (smbEntry, error)
+	Close() error
 }
 
 type smbEntry interface {
@@ -40,6 +42,7 @@ type SMBSource struct {
 	Port      int
 	VideoExts map[string]bool
 	client    smbClient
+	mu        sync.Mutex
 }
 
 func NewSMBFromConfig(cfg map[string]any, exts []string) (*SMBSource, error) {
@@ -63,6 +66,8 @@ func NewSMBFromConfig(cfg map[string]any, exts []string) (*SMBSource, error) {
 }
 
 func (s *SMBSource) ensureClient() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.client != nil {
 		return nil
 	}
@@ -72,6 +77,18 @@ func (s *SMBSource) ensureClient() error {
 	}
 	s.client = client
 	return nil
+}
+
+// Close 释放底层 SMB 会话；每个请求构造的 SMBSource 用完须关闭，否则会话/连接泄漏
+func (s *SMBSource) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		return nil
+	}
+	err := s.client.Close()
+	s.client = nil
+	return err
 }
 
 func (s *SMBSource) Kind() string { return "smb" }

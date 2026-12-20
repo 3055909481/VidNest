@@ -14,7 +14,8 @@
 - [x] P3 高级播放：字幕（外挂/内封/VTT）/HDR→SDR/音轨/章节跳过片头/下一集/截图
 - [x] P4 服务端：JWT 认证/用户隔离 + 多端同步（pull/push 幂等、设备、WS 推送）+ Web 端登录与同步接入
 - [x] P4 客户端：Tauri 2 桌面壳（复用 Web 构建）+ Flutter 3 移动端（登录/媒体库/video_player 播放/进度同步）
-- [ ] P5 打磨：TV 端 + 权限细化 + 部署
+- [x] P5 打磨：RBAC 权限 + 硬件编码器探测与回退 + Flutter TV 端 + 部署编排（nginx/compose）
+- [x] 代码审核两轮：修复认证/同步/扫描/索引/转码/媒体源等缺陷并补回归测试（193 项 Go 测试）
 
 ## 技术栈
 
@@ -46,7 +47,7 @@ vidnest/
 
 ```bash
 cd deploy
-cp .env.example .env          # 按需修改 MEDIA_ROOT / JWT_SECRET / TMDB_API_KEY
+cp .env.example .env          # 必填 JWT_SECRET（>=16 位随机值，openssl rand -hex 32）；按需改 MEDIA_ROOT / TMDB_API_KEY
 cd .. && (cd apps/web && npm run build)   # 生成 Web 静态资源供 nginx 托管
 cd deploy && docker compose up -d --build
 # Web: http://localhost (nginx: 托管前端 + 反代 /api /ws /data)
@@ -82,6 +83,16 @@ flutter analyze && flutter test && flutter build web
 ```
 
 > 桌面端通过 `http://127.0.0.1:8080` 访问本机服务端；移动端登录页可配置服务器地址（Android 模拟器默认 `http://10.0.2.2:8080`）。
+
+## 已知限制
+
+- 认证：无 `/auth/logout` 与 refresh token 吊销（前端登出仅删除本地 token；JWT 无状态，泄露的 refresh 在有效期内仍可用）
+- 定时扫描：`scan.interval_minutes` 配置项已预留但尚未启动后台定时任务，需手动触发扫描
+- Redis / MinIO：部署编排中预留但服务端尚未接入（当前使用内存索引缓存 + 本机转码目录）
+- `/data/transcode` 静态分片无鉴权（依赖 UUID 目录名不可猜）；HLS 播放器无法携带 Authorization 头
+- 远程源（WebDAV/SMB/Alist）的探测/截图/字幕/转码会下载整文件到临时目录，未做 Range 读取或大小上限
+- Web 管理界面仅支持添加 local 源，且剧集页未展开到单集播放；多源配置与剧集播放请用 API / 移动端 / TV 端
+- Android APK / iOS 需 Android SDK / macOS Xcode，本工作区仅以 `flutter build web` 验证编译
 
 ## License
 

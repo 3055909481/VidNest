@@ -88,18 +88,23 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	return nil
 }
 
-// EnsureIndex 创建索引（若不存在）
+// EnsureIndex 创建索引（若不存在）并配置 filterableAttributes（delete-filter 依赖 source_id 可过滤）
 func (c *Client) EnsureIndex(ctx context.Context) error {
 	if err := c.do(ctx, http.MethodPost, "/indexes", map[string]any{
 		"uid": c.Index, "primaryKey": "id",
 	}, nil); err != nil {
-		// 索引已存在时 Meilisearch 返回 409/400，忽略
-		if strings.Contains(err.Error(), "already") || strings.Contains(err.Error(), "400") || strings.Contains(err.Error(), "409") {
-			return nil
+		// 索引已存在时 Meilisearch 返回 400/409，忽略
+		if !strings.Contains(err.Error(), "already") && !strings.Contains(err.Error(), "400") && !strings.Contains(err.Error(), "409") {
+			return err
 		}
-		return err
 	}
-	return nil
+	// 未配置 filterable 时 delete-filter 会报 source_id is not filterable，删除源后索引永远残留
+	return c.do(ctx, http.MethodPut, "/indexes/"+c.Index+"/settings/filterable-attributes", []string{"source_id"}, nil)
+}
+
+// DeleteAllDocuments 清空索引（全量重建前调用，避免已删除条目的陈旧文档残留）
+func (c *Client) DeleteAllDocuments(ctx context.Context) error {
+	return c.do(ctx, http.MethodDelete, "/indexes/"+c.Index+"/documents", nil, nil)
 }
 
 // AddDocuments 批量写入（异步任务）

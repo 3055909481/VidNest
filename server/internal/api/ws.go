@@ -12,28 +12,53 @@ import (
 	"github.com/3055909481/VidNest/server/internal/auth"
 )
 
+// wsConn 包装连接并串行化写入（gorilla/websocket 不允许并发写）
+type wsConn struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
+func (w *wsConn) writeMessage(messageType int, data []byte) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	return w.conn.WriteMessage(messageType, data)
+}
+
+func (w *wsConn) writeJSON(v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return w.writeMessage(websocket.TextMessage, data)
+}
+
 // wsHub 连接管理：user_id -> connections
 type wsHub struct {
 	mu    sync.RWMutex
-	conns map[uuid.UUID]map[*websocket.Conn]struct{}
+	conns map[uuid.UUID]map[*wsConn]struct{}
 }
 
 func newWSHub() *wsHub {
-	return &wsHub{conns: make(map[uuid.UUID]map[*websocket.Conn]struct{})}
+	return &wsHub{conns: make(map[uuid.UUID]map[*wsConn]struct{})}
 }
 
-func (h *wsHub) add(uid uuid.UUID, conn *websocket.Conn) {
+func (h *wsHub) add(uid uuid.UUID, conn *wsConn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.conns[uid] == nil {
-		h.conns[uid] = make(map[*websocket.Conn]struct{})
+		h.conns[uid] = make(map[*wsConn]struct{})
 	}
 	h.conns[uid][conn] = struct{}{}
 }
 
-func (h *wsHub) remove(uid uuid.UUID, conn *websocket.Conn) {
+func (h *wsHub) remove(uid uuid.UUID, conn *wsConn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.removeLocked(uid, conn)
+}
+
+func (h *wsHub) removeLocked(uid uuid.UUID, conn *wsConn) {
 	if m := h.conns[uid]; m != nil {
 		delete(m, conn)
 		if len(m) == 0 {
@@ -42,24 +67,30 @@ func (h *wsHub) remove(uid uuid.UUID, conn *websocket.Conn) {
 	}
 }
 
-// broadcast 向指定用户所有连接广播 JSON 事件
+// broadcast 向指定用户所有连接广播 JSON 事件。
+// 先在锁内复制连接列表，解锁后再做网络写入，避免慢客户端阻塞整个 hub。
 func (h *wsHub) broadcast(uid uuid.UUID, event any) {
 	data, err := json.Marshal(event)
 	if err != nil {
 		return
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for conn := range h.conns[uid] {
-		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
-			_ = conn.Close()
-			delete(h.conns[uid], conn)
+	h.mu.RLock()
+	targets := make([]*wsConn, 0, len(h.conns[uid]))
+	for wc := range h.conns[uid] {
+		targets = append(targets, wc)
+	}
+	h.mu.RUnlock()
+	for _, wc := range targets {
+		if err := wc.writeMessage(websocket.TextMessage, data); err != nil {
+			_ = wc.conn.Close()
+			h.mu.Lock()
+			h.removeLocked(uid, wc)
+			h.mu.Unlock()
 		}
 	}
 }
 
-// Count 当前用户连接数（测试用）
+// count 当前用户连接数（测试用）
 func (h *wsHub) count(uid uuid.UUID) int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -71,6 +102,9 @@ var upgrader = websocket.Upgrader{
 	WriteBufferSize: 1024,
 	CheckOrigin:     func(r *http.Request) bool { return true },
 }
+
+// wsPingInterval 服务端心跳间隔（变量便于测试覆盖）
+var wsPingInterval = 30 * time.Second
 
 // wsSync 实时同步通道：GET /ws/sync?token=<access_token>
 func (s *Server) wsSync(c *gin.Context) {
@@ -102,15 +136,15 @@ func (s *Server) wsSync(c *gin.Context) {
 	if err != nil {
 		return // upgrader 已写错误响应
 	}
-	s.wsHub.add(uid, conn)
+	wc := &wsConn{conn: conn}
+	s.wsHub.add(uid, wc)
 	defer func() {
-		s.wsHub.remove(uid, conn)
+		s.wsHub.remove(uid, wc)
 		_ = conn.Close()
 	}()
 
 	// 欢迎事件（客户端可据此判断连接就绪）
-	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	_ = conn.WriteJSON(gin.H{"type": "hello", "user_id": uid.String()})
+	_ = wc.writeJSON(gin.H{"type": "hello", "user_id": uid.String()})
 
 	// 读循环：处理 ping/pong 与断开（不处理业务消息）
 	conn.SetReadLimit(4096)
@@ -119,6 +153,26 @@ func (s *Server) wsSync(c *gin.Context) {
 		_ = conn.SetReadDeadline(time.Now().Add(120 * time.Second))
 		return nil
 	})
+
+	// 心跳：浏览器不会主动发消息，若不周期性下发 Ping，读超时会把连接每 120s 断开一次
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(wsPingInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				// WriteControl 可与其他写方法并发调用
+				if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {
 			return

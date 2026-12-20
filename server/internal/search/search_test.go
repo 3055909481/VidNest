@@ -18,22 +18,30 @@ func mockMeili(t *testing.T, handler http.HandlerFunc) *Client {
 }
 
 func TestEnsureIndex(t *testing.T) {
+	var settingsBody []string
 	c := mockMeili(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/indexes" {
-			t.Errorf("path = %s", r.URL.Path)
-		}
-		if r.Header.Get("Authorization") != "Bearer testkey" {
-			t.Error("auth header missing")
-		}
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		if body["uid"] != "test_index" || body["primaryKey"] != "id" {
-			t.Errorf("body = %v", body)
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/indexes":
+			if r.Header.Get("Authorization") != "Bearer testkey" {
+				t.Error("auth header missing")
+			}
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			if body["uid"] != "test_index" || body["primaryKey"] != "id" {
+				t.Errorf("body = %v", body)
+			}
+		case r.Method == http.MethodPut && r.URL.Path == "/indexes/test_index/settings/filterable-attributes":
+			json.NewDecoder(r.Body).Decode(&settingsBody)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(http.StatusAccepted)
 	})
 	if err := c.EnsureIndex(context.Background()); err != nil {
 		t.Fatalf("EnsureIndex() error: %v", err)
+	}
+	if len(settingsBody) != 1 || settingsBody[0] != "source_id" {
+		t.Errorf("filterableAttributes = %v, want [source_id]", settingsBody)
 	}
 }
 

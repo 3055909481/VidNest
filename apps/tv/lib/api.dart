@@ -106,6 +106,9 @@ class ApiClient {
     http.Response res;
     if (method == 'GET') {
       res = await _http.get(uri, headers: _headers(json: false));
+    } else if (method == 'PUT') {
+      // 播放进度接口为 PUT；此前误走 POST 导致 404，进度永不落库
+      res = await _http.put(uri, headers: _headers(), body: jsonEncode(body ?? {}));
     } else {
       res = await _http.post(uri, headers: _headers(), body: jsonEncode(body ?? {}));
     }

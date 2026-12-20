@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -342,6 +344,9 @@ class TvPlayerPage extends StatefulWidget {
 
 class _TvPlayerPageState extends State<TvPlayerPage> {
   VideoPlayerController? _controller;
+  PlaybackState? _state;
+  Timer? _saveTimer;
+  Timer? _hideControlsTimer;
   bool _ready = false;
   bool _showControls = true;
   String? _error;
@@ -354,19 +359,48 @@ class _TvPlayerPageState extends State<TvPlayerPage> {
 
   Future<void> _init() async {
     try {
-      final state = await widget.api.state(widget.item.id);
+      _state = await widget.api.state(widget.item.id);
       final url = widget.api.mediaUrl('/api/stream/${widget.item.id}/direct');
       final c = VideoPlayerController.networkUrl(Uri.parse(url));
       _controller = c;
       await c.initialize();
       final dur = c.value.duration.inMilliseconds;
-      if (state.positionMs > 0 && dur > 0 && state.positionMs < dur * 0.95) {
-        await c.seekTo(Duration(milliseconds: state.positionMs));
+      if (_state!.positionMs > 0 && dur > 0 && _state!.positionMs < dur * 0.95) {
+        await c.seekTo(Duration(milliseconds: _state!.positionMs));
       }
       await c.play();
+      // 大屏端也需要上报播放进度，否则手机/网页无法续播
+      _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _save());
+      c.addListener(_onTick);
       if (mounted) setState(() => _ready = true);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  void _onTick() {
+    final c = _controller;
+    if (c == null || !mounted) return;
+    if (!c.value.isPlaying && !c.value.isBuffering) {
+      // 结束/暂停时尽量立即落库（节流交给服务端版本控制）
+      if (c.value.position.inMilliseconds > 0) _save();
+    }
+  }
+
+  Future<void> _save() async {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized) return;
+    final pos = c.value.position.inMilliseconds;
+    final dur = c.value.duration.inMilliseconds;
+    if (dur <= 0) return;
+    try {
+      _state = await widget.api.saveState(widget.item.id,
+          positionMs: pos, durationMs: dur, version: _state?.version ?? 0, deviceId: 'flutter-tv');
+    } catch (_) {
+      // 版本冲突：拉取最新版本，下次上报重试
+      try {
+        _state = await widget.api.state(widget.item.id);
+      } catch (_) {}
     }
   }
 
@@ -384,6 +418,9 @@ class _TvPlayerPageState extends State<TvPlayerPage> {
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
+    _hideControlsTimer?.cancel();
+    _controller?.removeListener(_onTick);
     _controller?.dispose();
     super.dispose();
   }

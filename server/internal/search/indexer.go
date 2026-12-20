@@ -44,6 +44,10 @@ func (i *Indexer) Rebuild(ctx context.Context) (int, error) {
 	if err := i.db.Find(&items).Error; err != nil {
 		return 0, err
 	}
+	// 先清空再写入：只 AddDocuments 会让已删除条目的旧文档永久残留
+	if err := i.client.DeleteAllDocuments(ctx); err != nil {
+		return 0, err
+	}
 	docs := make([]IndexDoc, 0, len(items))
 	for _, it := range items {
 		docs = append(docs, itemToDoc(it))

@@ -79,3 +79,22 @@ func TestLoadEnvOverride(t *testing.T) {
 		t.Errorf("tmdb.api_key = %q, want env-key", cfg.TMDb.APIKey)
 	}
 }
+
+func TestWeakJWTSecret(t *testing.T) {
+	cases := []struct {
+		secret string
+		weak   bool
+	}{
+		{"", true},
+		{"change-me-in-production", true},
+		{"short-secret", true},
+		{"0123456789abcdef0123456789abcdef", false},
+	}
+	for _, c := range cases {
+		cfg := &Config{}
+		cfg.JWT.Secret = c.secret
+		if got := cfg.WeakJWTSecret(); got != c.weak {
+			t.Errorf("WeakJWTSecret(%q) = %v, want %v", c.secret, got, c.weak)
+		}
+	}
+}
