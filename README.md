@@ -12,7 +12,8 @@
 - [x] 单元测试：覆盖 parse/source/scanner/config/model/metadata/media/search/api
 - [x] P2 多源：WebDAV/SMB/Alist + 剧集整理 + Meilisearch 搜索
 - [x] P3 高级播放：字幕（外挂/内封/VTT）/HDR→SDR/音轨/章节跳过片头/下一集/截图
-- [ ] P4 多端同步：Tauri 桌面 + Flutter 移动 + JWT 认证
+- [x] P4 服务端：JWT 认证/用户隔离 + 多端同步（pull/push 幂等、设备、WS 推送）+ Web 端登录与同步接入
+- [ ] P4 客户端壳：Tauri 桌面 + Flutter 移动（需本机 Rust / Flutter 工具链）
 - [ ] P3 高级播放：字幕/HDR/音轨/跳过片头/下一集
 - [ ] P4 多端同步：桌面 Tauri + 移动 Flutter
 - [ ] P5 打磨：TV 端 + 权限 + 部署

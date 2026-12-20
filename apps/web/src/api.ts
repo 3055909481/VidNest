@@ -2,24 +2,124 @@ import type { ListResponse, MediaItem, ShowGroup, Source } from './types'
 
 const BASE = '/api'
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`)
+const TOKEN_KEY = 'vidnest_tokens'
+
+export interface StoredTokens {
+  access: string
+  refresh: string
+}
+
+export function getTokens(): StoredTokens | null {
+  try {
+    const raw = localStorage.getItem(TOKEN_KEY)
+    if (!raw) return null
+    const t = JSON.parse(raw)
+    if (!t?.access) return null
+    return t as StoredTokens
+  } catch {
+    return null
+  }
+}
+
+export function saveTokens(t: StoredTokens | null) {
+  if (!t) localStorage.removeItem(TOKEN_KEY)
+  else localStorage.setItem(TOKEN_KEY, JSON.stringify(t))
+}
+
+export function hasToken(): boolean {
+  return getTokens() !== null
+}
+
+let refreshPromise: Promise<boolean> | null = null
+
+async function tryRefresh(): Promise<boolean> {
+  const tokens = getTokens()
+  if (!tokens?.refresh) return false
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${BASE}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: tokens.refresh }),
+        })
+        if (!res.ok) {
+          saveTokens(null)
+          return false
+        }
+        const data = await res.json()
+        saveTokens({ access: data.access_token, refresh: data.refresh_token })
+        return true
+      } catch {
+        return false
+      } finally {
+        refreshPromise = null
+      }
+    })()
+  }
+  return refreshPromise
+}
+
+async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+  const headers = new Headers(init?.headers)
+  if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const tokens = getTokens()
+  if (tokens?.access) headers.set('Authorization', `Bearer ${tokens.access}`)
+  const res = await fetch(`${BASE}${path}`, { ...init, headers })
+  if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
+    if (await tryRefresh()) return request<T>(path, init, true)
+    saveTokens(null)
+    window.dispatchEvent(new Event('vidnest:logout'))
+  }
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
-  return res.json()
+  return res.json() as Promise<T>
+}
+
+async function get<T>(path: string): Promise<T> {
+  return request<T>(path)
 }
 
 async function post<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  return request<T>(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
-  return res.json()
+}
+
+export interface TokenResponse {
+  access_token: string
+  refresh_token: string
+  token_type: string
+  expires_in: number
+  user: { id: string; username: string; role: string }
+}
+
+export interface SyncChange {
+  seq: number
+  entity: string
+  entity_id: string
+  op: string
+  payload: Record<string, unknown>
+  device_id: string
+  created_at: string
 }
 
 export const api = {
   health: () => get<{ status: string; service: string }>('/health'),
+  // ---- auth ----
+  register: (username: string, password: string) =>
+    post<TokenResponse>('/auth/register', { username, password }),
+  login: (username: string, password: string) =>
+    post<TokenResponse>('/auth/login', { username, password }),
+  me: () => get<{ id: string; username: string; role: string }>('/auth/me'),
+  // ---- sync ----
+  syncPull: (since: number) => get<{ changes: SyncChange[]; cursor: number; has_more: boolean }>(`/sync/pull?since=${since}`),
+  syncPush: (deviceId: string, ops: Array<{
+    op_id: string; entity: string; entity_id: string; op: string; payload: Record<string, unknown>
+  }>) => post<{ applied: string[]; conflicts: unknown[]; errors: unknown[]; last_seq: number }>('/sync/push', { device_id: deviceId, ops }),
+  registerDevice: (id: string, name: string, platform: string) =>
+    post<{ id: string; name: string; platform: string }>('/sync/devices', { id, name, platform }),
+  devices: () => get<ListResponse<{ id: string; name: string; platform: string }>>('/sync/devices'),
   sources: () => get<ListResponse<Source>>('/sources'),
   createSource: (body: { kind: string; name: string; config: { root: string } }) =>
     post<Source>('/sources', body),

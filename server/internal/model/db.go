@@ -49,5 +49,8 @@ func Migrate(db *gorm.DB) error {
 		&Item{},
 		&UserMediaState{},
 		&User{},
+		&SyncChange{},
+		&SyncOp{},
+		&Device{},
 	)
 }

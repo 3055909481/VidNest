@@ -72,6 +72,41 @@ type User struct {
 
 func (User) TableName() string { return "users" }
 
+// SyncChange 变更日志（游标拉取用，seq 自增）
+type SyncChange struct {
+	Seq       int64     `gorm:"primaryKey;autoIncrement" json:"seq"`
+	UserID    uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
+	Entity    string    `gorm:"type:text" json:"entity"`
+	EntityID  string    `gorm:"type:text" json:"entity_id"`
+	Op        string    `gorm:"type:text" json:"op"` // upsert | delete
+	Payload   JSONMap   `gorm:"type:jsonb" json:"payload"`
+	DeviceID  string    `gorm:"type:text" json:"device_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (SyncChange) TableName() string { return "sync_changes" }
+
+// SyncOp 已处理操作幂等表
+type SyncOp struct {
+	OpID      string    `gorm:"type:text;primaryKey" json:"op_id"`
+	UserID    uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (SyncOp) TableName() string { return "sync_ops" }
+
+// Device 设备注册信息
+type Device struct {
+	ID         string    `gorm:"type:text;primaryKey" json:"id"`
+	UserID     uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
+	Name       string    `gorm:"type:text" json:"name"`
+	Platform   string    `gorm:"type:text" json:"platform"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+func (Device) TableName() string { return "devices" }
+
 // BeforeCreate 自动填充 UUID
 func (m *MediaSource) BeforeCreate(tx *gorm.DB) error {
 	if m.ID == uuid.Nil {

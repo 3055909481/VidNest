@@ -18,6 +18,7 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/3055909481/VidNest/server/internal/auth"
 	"github.com/3055909481/VidNest/server/internal/config"
 	"github.com/3055909481/VidNest/server/internal/media"
 	"github.com/3055909481/VidNest/server/internal/metadata"
@@ -35,6 +36,8 @@ type Server struct {
 	scraper    *metadata.Scraper
 	transcoder *media.Transcoder
 	indexer    *search.Indexer
+	auth       *auth.Manager
+	wsHub      *wsHub
 	log        *slog.Logger
 }
 
@@ -63,6 +66,8 @@ func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
 		scraper: metadata.NewScraper(db, client, cfg.TMDb.Workers, log),
 		transcoder: media.NewTranscoder(outputRoot, 2),
 		indexer: indexer,
+		auth:    auth.NewManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMin, cfg.JWT.RefreshTTLDays),
+		wsHub:   newWSHub(),
 		log: log,
 	}
 }
@@ -81,11 +86,27 @@ func (s *Server) Router() *http.Server {
 		MaxAge:           12 * time.Hour,
 	}))
 
+	// ---------- 公开端点 ----------
 	r.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "vidnest", "ts": time.Now().Unix()})
 	})
+	r.POST("/api/auth/register", s.register)
+	r.POST("/api/auth/login", s.login)
+	r.POST("/api/auth/refresh", s.refresh)
+	r.GET("/ws/sync", s.wsSync) // token 通过 ?token= 传递（浏览器 WS 不能自定义头）
 
-	sources := r.Group("/api/sources")
+	// 转码输出静态服务（HLS 分片）
+	r.Static("/data/transcode", func() string {
+		out := s.cfg.Storage.TranscodeDir
+		if out == "" { out = "./data/transcode" }
+		return out
+	}())
+
+	// ---------- 认证保护 ----------
+	api := r.Group("/api", s.authRequired())
+	api.GET("/auth/me", s.me)
+
+	sources := api.Group("/sources")
 	{
 		sources.GET("", s.listSources)
 		sources.POST("", s.createSource)
@@ -95,7 +116,7 @@ func (s *Server) Router() *http.Server {
 		sources.POST("/:id/scan", s.scanSource)
 	}
 
-	lib := r.Group("/api/library")
+	lib := api.Group("/library")
 	{
 		lib.GET("/movies", s.listMovies)
 		lib.GET("/shows", s.listShows)
@@ -103,36 +124,38 @@ func (s *Server) Router() *http.Server {
 		lib.GET("/shows/:id/seasons/:season/episodes", s.listEpisodes)
 		lib.GET("/shows/:id/missing", s.missingEpisodes)
 		lib.GET("/items/:id", s.getItem)
+		lib.GET("/items/:id/next", s.nextEpisode)
 	}
 
-	r.GET("/api/search", s.search)
-	r.POST("/api/search/reindex", s.reindex)
-	r.GET("/api/stream/:id", s.stream)
-	r.GET("/api/stream/:id/direct", s.streamDirect)
-	r.GET("/api/stream/:id/probe", s.streamProbe)
-	r.POST("/api/stream/:id/transcode", s.startTranscode)
-	r.GET("/api/stream/:id/transcode", s.getTranscode)
-	r.GET("/api/stream/:id/subtitles", s.listSubtitles)
-	r.GET("/api/stream/:id/subtitles/content", s.getSubtitleContent)
-	r.GET("/api/stream/:id/chapters", s.getChapters)
-	r.GET("/api/stream/:id/screenshot", s.getScreenshot)
-	r.GET("/api/library/items/:id/next", s.nextEpisode)
+	api.GET("/search", s.search)
+	api.POST("/search/reindex", s.reindex)
+	api.GET("/stream/:id", s.stream)
+	api.GET("/stream/:id/direct", s.streamDirect)
+	api.GET("/stream/:id/probe", s.streamProbe)
+	api.POST("/stream/:id/transcode", s.startTranscode)
+	api.GET("/stream/:id/transcode", s.getTranscode)
+	api.GET("/stream/:id/subtitles", s.listSubtitles)
+	api.GET("/stream/:id/subtitles/content", s.getSubtitleContent)
+	api.GET("/stream/:id/chapters", s.getChapters)
+	api.GET("/stream/:id/screenshot", s.getScreenshot)
 
-	// 转码输出静态服务（HLS 分片）
-	r.Static("/data/transcode", func() string {
-		out := s.cfg.Storage.TranscodeDir
-		if out == "" { out = "./data/transcode" }
-		return out
-	}())
-
-	playback := r.Group("/api/playback")
+	playback := api.Group("/playback")
 	{
 		playback.GET("/:id/state", s.getState)
 		playback.PUT("/:id/state", s.putState)
 		playback.GET("/continue", s.continueWatching)
 	}
 
-	meta := r.Group("/api/metadata")
+	// ---------- 多端同步 ----------
+	sync := api.Group("/sync")
+	{
+		sync.GET("/pull", s.syncPull)
+		sync.POST("/push", s.syncPush)
+		sync.POST("/devices", s.registerDevice)
+		sync.GET("/devices", s.listDevices)
+	}
+
+	meta := api.Group("/metadata")
 	{
 		meta.POST("/scrape", s.scrapeAll)
 		meta.POST("/scrape/:id", s.scrapeOne)
@@ -1153,7 +1176,7 @@ func (s *Server) getState(c *gin.Context) {
 		return
 	}
 	var st model.UserMediaState
-	err = s.db.First(&st, "user_id = ? AND item_id = ?", demoUserID, id).Error
+	err = s.db.First(&st, "user_id = ? AND item_id = ?", s.currentUserID(c), id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// 无记录返回默认空状态
@@ -1194,18 +1217,20 @@ func (s *Server) putState(c *gin.Context) {
 		return
 	}
 
+	uid := s.currentUserID(c)
 	var out model.UserMediaState
 	var conflict *model.UserMediaState
+	var syncCh *model.SyncChange
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var st model.UserMediaState
-		findErr := tx.First(&st, "user_id = ? AND item_id = ?", demoUserID, id).Error
+		findErr := tx.First(&st, "user_id = ? AND item_id = ?", uid, id).Error
 		if findErr != nil {
 			if !errors.Is(findErr, gorm.ErrRecordNotFound) {
 				return findErr
 			}
 			// 首次写入：并发下可能同时走到这里，靠主键冲突兜底
 			ns := model.UserMediaState{
-				UserID: demoUserID, ItemID: id, Version: 1, UpdatedAt: time.Now(),
+				UserID: uid, ItemID: id, Version: 1, UpdatedAt: time.Now(),
 				DeviceID: req.DeviceID,
 			}
 			if req.PositionMs != nil && *req.PositionMs > 0 {
@@ -1225,13 +1250,16 @@ func (s *Server) putState(c *gin.Context) {
 			if err := tx.Create(&ns).Error; err != nil {
 				// 主键冲突（并发首次写）→ 视为版本冲突交给客户端重试
 				var cur model.UserMediaState
-				if tx.First(&cur, "user_id = ? AND item_id = ?", demoUserID, id).Error == nil {
+				if tx.First(&cur, "user_id = ? AND item_id = ?", uid, id).Error == nil {
 					conflict = &cur
 					return errVersionConflict
 				}
 				return err
 			}
 			out = ns
+			if c, err := recordChange(tx, uid, "user_media_state", id.String(), "upsert", statePayload(ns), req.DeviceID); err == nil {
+				syncCh = c
+			}
 			return nil
 		}
 
@@ -1271,7 +1299,7 @@ func (s *Server) putState(c *gin.Context) {
 
 		// 条件更新：WHERE version = 旧值，避免并发覆盖
 		res := tx.Model(&model.UserMediaState{}).
-			Where("user_id = ? AND item_id = ? AND version = ?", demoUserID, id, st.Version).
+			Where("user_id = ? AND item_id = ? AND version = ?", uid, id, st.Version).
 			Updates(map[string]any{
 				"position_ms": updated.PositionMs,
 				"duration_ms": updated.DurationMs,
@@ -1287,7 +1315,7 @@ func (s *Server) putState(c *gin.Context) {
 		if res.RowsAffected == 0 {
 			// 版本已被其他请求推进
 			var cur model.UserMediaState
-			if tx.First(&cur, "user_id = ? AND item_id = ?", demoUserID, id).Error == nil {
+			if tx.First(&cur, "user_id = ? AND item_id = ?", uid, id).Error == nil {
 				conflict = &cur
 			}
 			return errVersionConflict
@@ -1295,6 +1323,9 @@ func (s *Server) putState(c *gin.Context) {
 		updated.Version = newVersion
 		updated.UpdatedAt = time.Now()
 		out = updated
+		if c, err := recordChange(tx, uid, "user_media_state", id.String(), "upsert", statePayload(updated), req.DeviceID); err == nil {
+			syncCh = c
+		}
 		return nil
 	})
 
@@ -1310,6 +1341,7 @@ func (s *Server) putState(c *gin.Context) {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	s.notifyChange(uid, syncCh)
 	c.JSON(200, toStateResponse(out))
 }
 
@@ -1318,7 +1350,7 @@ func (s *Server) continueWatching(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
 	if limit < 1 || limit > 100 { limit = 20 }
 	var states []model.UserMediaState
-	if err := s.db.Where("user_id = ? AND played = ? AND position_ms > 0", demoUserID, false).
+	if err := s.db.Where("user_id = ? AND played = ? AND position_ms > 0", s.currentUserID(c), false).
 		Order("updated_at desc").Limit(limit).Find(&states).Error; err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return

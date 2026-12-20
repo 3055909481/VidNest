@@ -44,6 +44,10 @@ type Config struct {
 		AccessTTLMin   int    `mapstructure:"access_ttl_min"`
 		RefreshTTLDays int    `mapstructure:"refresh_ttl_days"`
 	} `mapstructure:"jwt"`
+	Auth struct {
+		Required      bool `mapstructure:"required"`
+		AllowRegister bool `mapstructure:"allow_register"`
+	} `mapstructure:"auth"`
 	Scan struct {
 		IntervalMinutes int      `mapstructure:"interval_minutes"`
 		Workers         int      `mapstructure:"workers"`
@@ -76,6 +80,8 @@ func Load(path string) (*Config, error) {
 		"meilisearch.url", "meilisearch.api_key",
 		"tmdb.api_key", "tmdb.workers",
 		"storage.transcode_dir",
+		"jwt.secret", "jwt.access_ttl_min", "jwt.refresh_ttl_days",
+		"auth.required", "auth.allow_register",
 		"scan.workers", "scan.interval_minutes",
 		"log.level",
 	} {
@@ -87,6 +93,9 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("database.driver", "postgres")
 	v.SetDefault("database.sqlite_path", "./data/vidnest.db")
 	v.SetDefault("tmdb.workers", 4)
+	v.SetDefault("auth.required", true)
+	v.SetDefault("auth.allow_register", true)
+	v.SetDefault("jwt.secret", "change-me-in-production")
 	v.SetDefault("scan.interval_minutes", 60)
 	v.SetDefault("scan.workers", 4)
 	v.SetDefault("log.level", "info")

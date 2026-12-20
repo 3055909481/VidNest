@@ -84,3 +84,23 @@ input:focus { border-color: #2d6cdf; }
   background: #1b1f26; color: #c9ced8; border: 1px solid #333944;
   border-radius: 6px; padding: 5px 8px; font-size: 12px;
 }
+.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+.login-card {
+  width: 320px; display: flex; flex-direction: column; gap: 12px;
+  background: #1a1e25; border: 1px solid #2c323d; border-radius: 12px; padding: 28px 26px;
+}
+.login-card .brand { font-size: 22px; }
+.login-sub { color: #8b93a1; font-size: 13px; margin-bottom: 6px; }
+.login-card input { width: 100%; }
+.login-card button[type="submit"] {
+  background: #2d6cdf; border: none; color: #fff; border-radius: 6px;
+  padding: 10px 14px; font-size: 14px; cursor: pointer; margin-top: 4px;
+}
+.login-card button[type="submit"]:disabled { opacity: .55; cursor: default; }
+.link-btn { background: none; border: none; color: #6b9fff; font-size: 12px; cursor: pointer; padding: 0; }
+.login-error { color: #d95050; font-size: 12px; }
+.user-chip { font-size: 12px; color: #aab2bf; }
+.logout-btn {
+  background: #1b1f26; color: #c9ced8; border: 1px solid #333944;
+  border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+}
