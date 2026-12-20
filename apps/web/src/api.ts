@@ -1,17 +1,45 @@
 import type { ListResponse, MediaItem, MissingEpisode, SeasonGroup, ShowGroup, Source, TaskStatus } from './types'
 
-// Tauri 桌面壳中页面 origin 为 tauri://localhost，API 需指向本机服务端
+import {
+  configuredServerUrl, saveServerUrl, normalizeServerUrl, resolveApiOrigin, DEFAULT_TAURI_URL,
+} from './serverUrl'
+
+// Tauri 桌面壳中页面 origin 不是服务端地址，默认指向本机 8080；可在登录页「服务器设置」里改
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-export const API_ORIGIN: string =
-  (import.meta.env.VITE_API_ORIGIN as string | undefined) ||
-  (isTauri ? 'http://127.0.0.1:8080' : '')
-const BASE = `${API_ORIGIN}/api`
+
+/** 动态读取，用户改地址后立即生效（无需刷新） */
+export function apiOrigin(): string {
+  return resolveApiOrigin(
+    (import.meta.env.VITE_API_ORIGIN as string | undefined) || '',
+    isTauri, configuredServerUrl(),
+  )
+}
+export { saveServerUrl, normalizeServerUrl, DEFAULT_TAURI_URL }
+export function currentServerDisplay(): string { return apiOrigin() || location.origin }
+const baseUrl = (): string => `${apiOrigin()}/api`
 
 // 服务端返回的资源相对路径（字幕/截图/转码分片）在桌面壳中需补全 origin
 export function absUrl(u: string): string {
   if (!u) return u
   if (/^https?:\/\//.test(u)) return u
-  return `${API_ORIGIN}${u.startsWith('/') ? '' : '/'}${u}`
+  return `${apiOrigin()}${u.startsWith('/') ? '' : '/'}${u}`
+}
+
+/** 连通性探测：登录页「测试连接」用，失败原因可直接展示给用户 */
+export async function testServer(raw: string): Promise<{ ok: boolean; url: string; detail: string }> {
+  const url = normalizeServerUrl(raw) || apiOrigin() || location.origin
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 6000)
+  try {
+    const res = await fetch(`${url}/api/health`, { signal: ctrl.signal })
+    const data = await res.json().catch(() => ({})) as { service?: string }
+    if (res.ok && data.service === 'vidnest') return { ok: true, url, detail: '服务端已就绪' }
+    return { ok: false, url, detail: `HTTP ${res.status}：${url} 不是 VidNest 服务端` }
+  } catch (e) {
+    return { ok: false, url, detail: /AbortError/i.test(String(e)) ? '连接超时（6 秒）' : '无法连接（容器未启动 / 地址端口不对 / 被防火墙拦截）' }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 const TOKEN_KEY = 'vidnest_tokens'
@@ -79,7 +107,7 @@ async function tryRefresh(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const res = await fetch(`${BASE}/auth/refresh`, {
+        const res = await fetch(`${baseUrl()}/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: tokens.refresh }),
@@ -106,7 +134,7 @@ async function request<T>(path: string, init?: RequestInit, retried = false): Pr
   if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const tokens = getTokens()
   if (tokens?.access) headers.set('Authorization', `Bearer ${tokens.access}`)
-  const res = await fetch(`${BASE}${path}`, { ...init, headers })
+  const res = await fetch(`${baseUrl()}${path}`, { ...init, headers })
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
     if (await tryRefresh()) return request<T>(path, init, true)
     saveTokens(null)

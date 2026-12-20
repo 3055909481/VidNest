@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { api, API_ORIGIN, deviceId, getTokens, hasToken, saveTokens } from './api'
+import {
+  api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
+} from './api'
 import {
   loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig, sourceLabel,
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
@@ -34,7 +36,7 @@ function posterOf(it: LibraryItem): string {
 
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [checking, setChecking] = useState(true)
+  const [loginOpen, setLoginOpen] = useState(false)
   const [cfg, setCfg] = useState<ClientConfig>(() => loadConfig())
   const [tab, setTab] = useState<Tab>('home')
   const [heroIndex, setHeroIndex] = useState(0)
@@ -78,9 +80,15 @@ export default function App() {
           if (alive) setCfg(remote)
         } catch { saveTokens(null) }
       }
-      if (alive) setChecking(false)
     })()
     return () => { alive = false }
+  }, [])
+
+  // 会话失效时只清登录态，不拦主界面（未登录仍是完整可用的本地模式）
+  useEffect(() => {
+    const onLogout = () => setUser(null)
+    window.addEventListener('vidnest:logout', onLogout)
+    return () => window.removeEventListener('vidnest:logout', onLogout)
   }, [])
 
   // WS：同账号其他设备配置变更时自动拉取
@@ -91,7 +99,7 @@ export default function App() {
     const connect = () => {
       const tokens = getTokens()
       if (!tokens?.access || closed) return
-      const origin = API_ORIGIN || location.origin
+      const origin = apiOrigin() || location.origin
       ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/ws/sync?token=${encodeURIComponent(tokens.access)}`)
       ws.onmessage = (ev) => {
         try {
@@ -126,9 +134,6 @@ export default function App() {
     setDetail(null)
     setPlayer(null)
   }, [])
-
-  if (checking) return <div className="center-note">加载中…</div>
-  if (!user) return <Login onAuthed={(u) => { setUser(u); void pullConfig().then(setCfg) }} />
 
   const items = cfg.library_index
   const sections = [...cfg.preferences.sections].sort((a, b) => a.order - b.order)
@@ -179,7 +184,9 @@ export default function App() {
         <div className="top-actions">
           <button className="ghost" onClick={() => setSearchOpen(true)}>搜索</button>
           <button className="ghost" onClick={() => setWizard(true)}>＋ 添加媒体库</button>
-          <span className="avatar" title={user.username}>{user.username.slice(0, 1).toUpperCase()}</span>
+          {user
+            ? <span className="avatar" title={`${user.username} · 已登录`}>{user.username.slice(0, 1).toUpperCase()}</span>
+            : <button className="ghost" onClick={() => setLoginOpen(true)} title="可选：登录后跨设备同步">登录 / 同步</button>}
         </div>
       </header>
 
@@ -245,7 +252,7 @@ export default function App() {
             }} />
         ) : (
           <SettingsPage cfg={cfg} user={user} update={update} notify={notify} logout={logout}
-            excluded={excludedServers}
+            onLogin={() => setLoginOpen(true)} excluded={excludedServers}
             onToggleServer={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
             onReset={() => update((d) => { Object.assign(d, emptyConfig()) }, ['file_sources', 'media_servers', 'library_index', 'preferences'])} />
         )}
@@ -289,6 +296,12 @@ export default function App() {
           notify(s.kind === 'webdav' || s.kind === 'alist'
             ? `已导入 ${newItems.length} 部影片`
             : '配置已保存，请在 Windows / Android / Android TV 客户端中完成连接与扫描')
+        }} />}
+      {loginOpen && <Login onClose={() => setLoginOpen(false)}
+        onAuthed={(u) => {
+          setUser(u); setLoginOpen(false)
+          void pullConfig().then(setCfg)
+          notify(`已登录 ${u.username}，跨设备同步已开启`)
         }} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
@@ -655,20 +668,52 @@ function ServersPage(props: {
 // ---------- 设置 ----------
 
 function SettingsPage(props: {
-  cfg: ClientConfig; user: AuthUser
+  cfg: ClientConfig; user: AuthUser | null
   update: (mutate: (d: ClientConfig) => void, keys: string[]) => void
-  notify: (s: string) => void; logout: () => void; excluded: string[]
+  notify: (s: string) => void; logout: () => void; onLogin: () => void; excluded: string[]
   onToggleServer: (id: string) => void; onReset: () => void
 }) {
-  const { cfg, user, update, notify, logout, excluded, onToggleServer, onReset } = props
+  const { cfg, user, update, notify, logout, onLogin, excluded, onToggleServer, onReset } = props
   const p = cfg.preferences
+  const [serverInput, setServerInput] = useState(() => currentServerDisplay())
+  const [serverNote, setServerNote] = useState('')
+  const [testing, setTesting] = useState(false)
+  const doTestServer = async () => {
+    setTesting(true); setServerNote('')
+    const r = await testServer(serverInput)
+    if (r.ok) { saveServerUrl(r.url); setServerInput(r.url) }
+    setServerNote((r.ok ? '✓ ' : '✕ ') + r.detail + ' · ' + r.url)
+    setTesting(false)
+  }
   return (
     <div className="page settings">
-      <div className="page-head"><h1>设置</h1><span className="count">{user.username} · {user.role}</span></div>
-      <div className="block"><h3>账号与同步</h3>
-        <div className="setting-line"><span>登录同一账号后，文件源、影视服务器、媒体库与播放进度自动跨设备同步</span><span className="pill">已启用</span></div>
+      <div className="page-head"><h1>设置</h1><span className="count">{user ? `${user.username} · ${user.role}` : '未登录 · 仅本机'}</span></div>
+      <div className="block"><h3>账号与同步（可选）</h3>
+        <div className="setting-line"><span>{user
+          ? '已登录：文件源、影视服务器、媒体库与播放进度自动跨设备同步'
+          : '无需登录即可完整使用本地媒体库；登录后才会启用跨设备配置同步'}</span>
+          <span className="pill">{user ? '已启用' : '仅本机'}</span></div>
         <div className="setting-line"><span>设备 ID</span><code>{deviceId()}</code></div>
-        <div className="form-actions"><button onClick={async () => { await pullConfig(); notify('已从云端拉取最新配置') }}>立即同步</button><button className="danger" onClick={logout}>退出登录</button></div>
+        <div className="form-actions">
+          {user ? <>
+            <button onClick={async () => { await pullConfig(); notify('已从云端拉取最新配置') }}>立即同步</button>
+            <button className="danger" onClick={() => { logout(); notify('已退出登录，配置仅保留在本机') }}>退出登录</button>
+          </> : <button className="primary" onClick={onLogin}>登录 / 注册以开启跨设备同步</button>}
+        </div>
+      </div>
+      <div className="block"><h3>服务端地址（可选，仅用于连接桥与登录）</h3>
+        <div className="setting-line"><span>当前：<code>{currentServerDisplay()}</code></span></div>
+        <div className="setting-line">
+          <input value={serverInput} onChange={(e) => { setServerInput(e.target.value); setServerNote('') }}
+            placeholder="http://192.168.1.10:8080" spellCheck={false} />
+          <div className="inline-actions">
+            <button disabled={testing} onClick={() => void doTestServer()}>{testing ? '测试中…' : '测试连接'}</button>
+            <button onClick={() => { saveServerUrl(serverInput); notify('服务端地址已保存') }}>保存</button>
+            <button onClick={() => { saveServerUrl(''); setServerInput(currentServerDisplay()); setServerNote('') }}>恢复默认</button>
+          </div>
+        </div>
+        {serverNote && <div className={serverNote.startsWith('✓') ? 'server-ok' : 'form-error'}>{serverNote}</div>}
+        <div className="hint">浏览器直接打开服务端页面时无需修改（同源）；Windows 客户端默认连本机 `http://127.0.0.1:8080`，Docker 部署在别的机器时填宿主机 IP。服务端只用于认证、跨设备配置同步与浏览器连接桥，媒体仍由客户端直连。</div>
       </div>
       <div className="block"><h3>影片识别</h3>
         <label className="setting-line">TMDB API Key<input type="password" value={p.tmdbApiKey}

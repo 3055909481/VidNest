@@ -222,13 +222,15 @@ func (s *Server) Router() *http.Server {
 		downloads.DELETE("/:id", s.deleteDownload)
 	}
 
-	// 浏览器连接桥：同源按需转发目录/登录/Range 流，桌面与移动端原生直连不经过此桥
-	bridge := api.Group("/bridge")
+	// 浏览器连接桥：未登录也要能连自己的 NAS/网盘，故不挂在 authRequired 分组下。
+	// 安全性由 SSRF 校验（含 dial 层/重定向）、方法/请求头白名单、大小与超时上限保证；
+	// 桥不触碰用户配置/数据库，只做按需转发；桌面与移动端原生直连不经过此桥。
+	bridge := r.Group("/api/bridge")
 	{
 		bridge.POST("/http", s.bridgeHTTP)
 		bridge.POST("/sign", s.bridgeSign)
+		bridge.GET("/stream", s.bridgeStream) // 自包含短时令牌，供 <video src> 使用
 	}
-	r.GET("/api/bridge/stream", s.bridgeStream) // 自包含短时令牌，供 <video src> 使用
 
 	// 跨设备配置同步（瘦同步中枢：仅认证 + 配置/进度同步，不代理媒体）
 	configs := api.Group("/config")

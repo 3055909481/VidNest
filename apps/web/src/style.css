@@ -295,3 +295,15 @@ a { color: var(--accent); }
 .recap span { color: var(--muted); font-size: 12px; }
 .server-kind-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .server-kind-tabs .chip { cursor: pointer; }
+
+.login-card .link-btn.small { color: var(--muted); font-size: 11px; }
+.server-settings { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.server-settings label { color: var(--muted); font-size: 11px; }
+.server-settings small { color: var(--muted); font-size: 11px; line-height: 1.6; }
+.server-settings .server-actions { display: flex; gap: 8px; }
+.server-settings .server-actions button { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 7px 10px; font-size: 12px; cursor: pointer; }
+.server-ok { color: #4ade80; font-size: 12px; }
+
+.login-overlay { display: grid; place-items: center; background: rgba(6, 8, 13, .82); }
+.login-card { position: relative; }
+.login-close { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; font-size: 12px; cursor: pointer; }

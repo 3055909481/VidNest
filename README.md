@@ -1,6 +1,6 @@
 # VidNest
 
-客户端直连的个人影音库：按 VidHub 3.0 / 网易爆米花的成熟交互逻辑组织媒体库，登录同一账号即可跨设备同步配置与进度。
+客户端直连的个人影音库：按 VidHub 3.0 / 网易爆米花的成熟交互逻辑组织媒体库。**无需登录即可完整使用**；需要跨设备同步配置与进度时再选择性登录。
 
 > 服务端**只负责认证与跨设备配置同步**；实际的 NAS / 网盘 / Emby·Jellyfin 等媒体服务器全部由客户端直连，服务端不扫描、不刮削、不代理媒体流。本项目不内置任何片源。
 
@@ -80,7 +80,7 @@ cp .env.example .env          # 可选：VIDNEST_VERSION / HTTP_PORT / JWT_SECRE
 docker compose up -d
 # Web + API：http://<服务器IP>:8080/  （镜像内置 SPA，服务端直接托管）
 # 健康检查：http://<服务器IP>:8080/api/health
-# 首次打开注册，第 1 个用户自动成为 admin
+# 无需登录即可添加媒体库、直连播放；如需跨设备同步，在「设置 → 账号与同步」注册（第 1 个用户为 admin）
 ```
 
 从 Release 的部署包启动：解压 `vidnest-deploy-<tag>.tar.gz` 后同样是 `cp .env.example .env && docker compose up -d`。
@@ -170,14 +170,14 @@ flutter analyze && flutter test && flutter build web
 
 Web 客户端直连第三方存储会被 CORS 与「`<video>` 不能携带 Authorization 头」限制，因此提供**按需、同源、不落盘**的转发通道（桌面端 / 移动端用原生网络栈，完全不经过桥）：
 
-- `POST /api/bridge/http`：转发 PROPFIND / GET / POST 目录与登录请求（请求体 1MB、响应 4MB、15s 超时上限，需登录）
-- `POST /api/bridge/sign`：把 WebDAV 直链与 Basic 凭据加密进 2 小时自包含令牌，避免在 URL 暴露凭据（需登录）
+- `POST /api/bridge/http`：转发 PROPFIND / GET / POST 目录与登录请求（请求体 1MB、响应 4MB、15s 超时上限，无需登录）
+- `POST /api/bridge/sign`：把 WebDAV 直链与 Basic 凭据加密进 2 小时自包含令牌，避免在 URL 暴露凭据（无需登录）
 - `GET /api/bridge/stream?t=`：用令牌转发 Range 媒体流，供 `<video src>` 播放
-- 安全：仅 http/https；请求头白名单；禁止回环 / 链路本地 / 云元数据地址（防 SSRF，含 DNS rebinding 与重定向校验）；`VIDNEST_BRIDGE_ALLOW_LOOPBACK=true` 才允许同机源
+- 安全：桥端点不要求 JWT（未登录可用），也不读写任何用户数据；仅 http/https；请求头白名单；禁止回环 / 链路本地 / 云元数据地址（防 SSRF，含 DNS rebinding 与重定向校验）；`VIDNEST_BRIDGE_ALLOW_LOOPBACK=true` 才允许同机源
 - 播放优先走上游直链（AList `raw_url`、Emby `api_key`、Plex `X-Plex-Token`），只有需要 Basic 认证的 WebDAV 才经过桥
 
 ```bash
-git tag -a v1.2.0 -m "VidNest v1.2.0" && git push origin v1.2.0
+git tag -a v1.2.2 -m "VidNest v1.2.2" && git push origin v1.2.2
 ```
 
 ## 已知限制

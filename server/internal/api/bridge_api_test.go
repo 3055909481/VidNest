@@ -142,10 +142,19 @@ func TestBridgeHTTPRejects(t *testing.T) {
 			t.Errorf("body %s => %d %v, want 400 containing %q", c.body, code, res, c.want)
 		}
 	}
-	// 未登录不可用
-	code, _ := doJSONAuth(t, h, "POST", "/api/bridge/http", `{"url":"http://192.168.1.10/x","method":"GET"}`, "")
-	if code != http.StatusUnauthorized {
-		t.Errorf("anonymous bridge = %d, want 401", code)
+}
+
+func TestBridgeHTTPAnonymousAllowed(t *testing.T) {
+	// 未登录也要能连自己的 NAS/网盘：连接桥是公开转发端点，靠 SSRF/白名单/限额防护
+	_, h, _ := bridgeTestApp(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer up.Close()
+	body, _ := json.Marshal(bridgeHTTPRequest{URL: up.URL, Method: "GET"})
+	code, res := doJSONAuth(t, h, "POST", "/api/bridge/http", string(body), "")
+	if code != http.StatusOK || res["status"] != float64(http.StatusOK) {
+		t.Fatalf("anonymous bridge = %d %v, want 200", code, res)
 	}
 }
 
