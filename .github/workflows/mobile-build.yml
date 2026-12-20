@@ -35,21 +35,3 @@ jobs:
             apps/mobile/build/app/outputs/flutter-apk/*.apk
             apps/tv/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
-
-  ios-compile:
-    # macOS runner 需账号额度；仅手动触发且失败不阻塞工作流
-    if: github.event_name == 'workflow_dispatch'
-    continue-on-error: true
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.50.3"
-          channel: stable
-          cache: true
-      - name: Compile-only iOS build (no codesign)
-        working-directory: apps/mobile
-        run: |
-          flutter pub get
-          flutter build ios --release --no-codesign

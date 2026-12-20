@@ -6,11 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v1.0.2, must already exist)"
+        description: "Release tag to publish (e.g. v1.2.0, must already exist)"
         required: true
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
@@ -18,54 +19,12 @@ concurrency:
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  IMAGE: ghcr.io/${{ github.repository_owner }}/vidnest
 
 jobs:
-  server:
-    name: server (${{ matrix.goos }}/${{ matrix.goarch }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { goos: linux, goarch: amd64 }
-          - { goos: linux, goarch: arm64 }
-          - { goos: windows, goarch: amd64 }
-          - { goos: darwin, goarch: amd64 }
-          - { goos: darwin, goarch: arm64 }
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-      - name: Build vidnestd (${{ matrix.goos }}/${{ matrix.goarch }})
-        working-directory: server
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
-        run: |
-          mkdir -p ../dist
-          ext=""
-          if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          go build -trimpath -ldflags "-s -w" \
-            -o "../dist/vidnestd_${GOOS}_${GOARCH}${ext}" ./cmd/vidnestd
-          # Windows GUI 子系统版本：无控制台黑框，启动后自动打开浏览器，日志写文件
-          if [ "$GOOS" = "windows" ]; then
-            go build -trimpath -ldflags "-s -w -H=windowsgui -X main.guiMode=true" \
-              -o "../dist/vidnestd-gui.exe" ./cmd/vidnestd
-          fi
-          ls -lh ../dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: server-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/*
-          if-no-files-found: error
-
+  # Web 静态页：既进入 Docker 镜像（服务端直接托管），也作为 Windows 客户端的前端资源
   web:
-    name: web + deploy bundle
+    name: web client
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,25 +35,91 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Build Web
+      - name: Build & test Web
         working-directory: apps/web
         run: |
           npm ci --no-audit --no-fund
+          npm test
           npm run build
-      - name: Package artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist/
+          if-no-files-found: error
+
+  # 服务端唯一交付物：Docker 镜像（GHCR） + 部署包
+  docker:
+    name: docker image + deploy bundle
+    needs: [web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & push server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.TAG }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Package deploy bundle
         run: |
           mkdir -p dist
-          tar -czf "dist/vidnest-web-${TAG}.tar.gz" -C apps/web/dist .
-          tar -czf "dist/vidnest-deploy-${TAG}.tar.gz" \
-            deploy/docker-compose.yml deploy/nginx.conf deploy/.env.example \
-            server/configs/config.yaml server/Dockerfile README.md
+          cp README.md deploy/README.md
+          tar -czf "dist/vidnest-deploy-${TAG}.tar.gz" -C deploy \
+            docker-compose.yml .env.example nginx.conf README.md
           ls -lh dist
       - uses: actions/upload-artifact@v4
         with:
-          name: web-bundle
+          name: deploy-bundle
           path: dist/*
           if-no-files-found: error
 
+  # 客户端：Windows（Tauri NSIS 安装包）
+  windows:
+    name: windows client (nsis)
+    needs: [web]
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Windows installer
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund
+          npx tauri build --bundles nsis
+          mkdir -p ../../dist
+          cp src-tauri/target/release/bundle/nsis/*.exe "../../dist/VidNest-Windows-Setup-${TAG}.exe"
+          ls -lh ../../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/*
+          if-no-files-found: error
+
+  # 客户端：Android 手机 + Android TV
   mobile:
     name: android + tv apks
     runs-on: ubuntu-latest
@@ -138,7 +163,7 @@ jobs:
 
   release:
     name: publish GitHub release
-    needs: [server, web, mobile]
+    needs: [docker, windows, mobile]
     if: always() && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     steps:
@@ -146,86 +171,6 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Assemble Windows portable bundle
-        run: |
-          set -e
-          if [ -f artifacts/vidnestd-gui.exe ] && [ -f "artifacts/vidnest-web-${TAG}.tar.gz" ]; then
-            mkdir -p portable/configs portable/web
-            cp artifacts/vidnestd_windows_amd64.exe portable/VidNest-Console.exe
-            cp artifacts/vidnestd-gui.exe portable/VidNest.exe
-            tar -xzf "artifacts/vidnest-web-${TAG}.tar.gz" -C portable/web
-            cat > portable/configs/config.yaml <<'YAML'
-          server:
-            host: 127.0.0.1
-            port: 8080
-            mode: release
-            web_dir: ./web
-          database:
-            driver: sqlite
-            sqlite_path: ./data/vidnest.db
-          redis:
-            addr: ""
-          meilisearch:
-            url: ""
-          tmdb:
-            api_key: ""
-            workers: 4
-          identity:
-            client: VidHub
-            version: 1.0.0
-            user_agent: VidHub/1.0.0
-            device: VidHub
-          storage:
-            transcode_dir: ./data/transcode
-            image_dir: ./data/images
-            trickplay_dir: ./data/trickplay
-            download_dir: ./data/downloads
-          jwt:
-            secret: ""
-            access_ttl_min: 15
-            refresh_ttl_days: 30
-          auth:
-            required: true
-            allow_register: true
-          scan:
-            interval_minutes: 60
-            watch: true
-            workers: 4
-            video_exts: [".mp4", ".mkv", ".avi", ".mov", ".m4v", ".ts", ".webm", ".flv", ".wmv", ".rmvb", ".iso"]
-          log:
-            level: info
-          YAML
-            cat > portable/使用说明.txt <<'TXT'
-          VidNest Windows 便携版（内含服务端 + 内置 Web 客户端）
-
-          说明：VidNest.exe / VidNest-Console.exe 是服务端（vidnestd），
-          只负责账号认证与跨设备配置同步，不存放也不转存媒体文件；
-          视频由客户端直连 NAS、网盘、Emby/Jellyfin 等服务器读取。
-          浏览器打开的就是随包内置的 Web 客户端；手机/TV 客户端可填
-          http://<本机IP>:8080 连到这个服务端。
-
-          1. 双击 VidNest.exe（无控制台黑框，自动打开浏览器 http://127.0.0.1:8080）
-          2. 首次打开注册账号，第一个用户自动成为 admin
-          3. 数据与日志在 data/：vidnest.db、jwt_secret、device_id、vidnestd.log
-          4. 需要查看控制台输出时改用 VidNest-Console.exe
-          5. 结束服务：在任务管理器中结束 VidNest.exe
-          6. 改端口：设置环境变量 VIDNEST_SERVER_PORT 或修改 configs/config.yaml
-          7. 启动失败会弹出提示窗口，详细信息见 data/vidnestd.log
-          TXT
-            python3 - <<'PY'
-          import os, zipfile
-          out = 'artifacts/vidnest-windows-amd64.zip'
-          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-              for root, _, files in os.walk('portable'):
-                  for f in files:
-                      p = os.path.join(root, f)
-                      z.write(p, os.path.relpath(p, 'portable'))
-          print('wrote', out, os.path.getsize(out), 'bytes')
-          PY
-          else
-            echo "Windows portable inputs missing; skipping bundle"
-          fi
-          ls -lh artifacts
       - name: Checksums
         run: |
           cd artifacts
@@ -240,12 +185,12 @@ jobs:
           draft: false
           prerelease: false
           files: artifacts/**
-      # 给每个产物打中文用途标签（尤其是标明哪个是 server），并写分组说明正文
+      # 给每个产物打中文用途标签（标明服务端是 Docker 镜像/部署包，其余是客户端），并写分组说明正文
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           clean: false
-      - name: Label release assets (mark which one is the server)
+      - name: Label release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}

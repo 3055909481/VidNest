@@ -49,6 +49,11 @@ storage:
   trickplay_dir: "./data/trickplay"   # 拖动预览雪碧图
   download_dir: "./data/downloads"    # 离线下载文件
 
+# 浏览器连接桥：Web 客户端受 CORS 限制时的同源按需转发（默认只允许局域网/公网目标）
+# 与服务端同机的 AList/Emby 需要允许回环地址；也可用 VIDNEST_BRIDGE_ALLOW_LOOPBACK=true
+bridge:
+  allow_loopback: false
+
 jwt:
   secret: "change-me-in-production"
   access_ttl_min: 15

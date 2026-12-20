@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, API_ORIGIN, deviceId, getTokens, hasToken, saveTokens } from './api'
 import {
   loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig, sourceLabel,
-  type ClientConfig, type FileSource, type LibraryItem, type MediaServer, type SourceKind,
+  type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
-  browseDir, listVideos, playUrl, serverBase, serverLogin, serverFolders, serverItems, serverPlayUrl,
-  CORS_NOTE, type DirEntry, type ServerMediaFolder,
+  listVideos, playUrl, serverBase, serverLogin, serverFolders, serverItems, serverPlayUrl, serverTest,
+  CORS_NOTE, type ServerMediaFolder,
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
+import { SERVER_FIELDS, SERVER_SPECS, serverSpecOf } from './storageCatalog'
+import { FieldForm, HelpPanel } from './StorageForm'
+import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 
 type Tab = 'home' | 'sources' | 'servers' | 'settings'
@@ -274,15 +277,19 @@ export default function App() {
             d.playback[player.itemId] = { ...cur, positionMs: pos, durationMs: dur, played: dur > 0 && pos / dur > 0.95 ? true : cur.played }
           }, ['playback'])} />
       )}
-      {wizard && <AddWizard cfg={cfg} onClose={() => setWizard(false)} onDone={(s, newItems) => {
-        update((d) => {
-          if (!d.file_sources.some((x) => x.id === s.id)) d.file_sources = [...d.file_sources, s]
-          d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...newItems]
-        }, ['file_sources', 'library_index'])
-        setWizard(false)
-        setTab('home')
-        notify(`已导入 ${newItems.length} 部影片`)
-      }} />}
+      {wizard && <AddStorageWizard cfg={cfg} onClose={() => setWizard(false)}
+        onGoServers={() => { setWizard(false); switchTab('servers') }}
+        onDone={(s, newItems) => {
+          update((d) => {
+            if (!d.file_sources.some((x) => x.id === s.id)) d.file_sources = [...d.file_sources, s]
+            d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...newItems]
+          }, ['file_sources', 'library_index'])
+          setWizard(false)
+          setTab('sources')
+          notify(s.kind === 'webdav' || s.kind === 'alist'
+            ? `已导入 ${newItems.length} 部影片`
+            : '配置已保存，请在 Windows / Android / Android TV 客户端中完成连接与扫描')
+        }} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   )
@@ -559,33 +566,65 @@ function ServersPage(props: {
 }) {
   const { servers, excluded, browse, onAdd, onToggleSync, onDelete, onEnter, onCloseBrowse, onFolder, notify } = props
   const [adding, setAdding] = useState(false)
-  const [form, setForm] = useState({ name: '', kind: 'emby', host: '', port: '8096', scheme: 'https', username: '', password: '' })
+  const [kind, setKind] = useState<MediaServer['kind']>('emby')
+  const [form, setForm] = useState<Record<string, string>>({ port: '8096', scheme: 'http' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [ok, setOk] = useState('')
+  const spec = serverSpecOf(kind)
+
+  const draft = (): Omit<MediaServer, 'id' | 'addedAt'> => ({
+    name: (form.name || '').trim() || `${spec.label} · ${form.host || ''}`,
+    kind, host: (form.host || '').trim().replace(/^https?:\/\//i, '').replace(/:\d+$/, '').replace(/\/+$/, ''),
+    port: Number(form.port) || Number(spec.defaultPort), scheme: (form.scheme === 'https' ? 'https' : 'http'),
+    path: form.path || '', username: form.username || '', password: form.password || '',
+    token: form.token || '', auth_mode: form.token ? 'token' : 'password', sync_enabled: true,
+  })
+
+  const chooseKind = (k: MediaServer['kind']) => {
+    const next = serverSpecOf(k)
+    setKind(k)
+    setForm((p) => ({ ...p, port: next.defaultPort, scheme: next.defaultScheme }))
+    setError(''); setOk('')
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!form.host) { setError('请填写服务器地址'); return }
+    onAdd(draft())
+    setAdding(false); setForm({ port: spec.defaultPort, scheme: spec.defaultScheme }); setError(''); setOk('')
+  }
+
+  const test = async () => {
+    setBusy(true); setError(''); setOk('')
+    try {
+      const r = await serverTest({ ...draft(), id: 'test', addedAt: Date.now() })
+      setOk(`连接成功：识别到 ${r.folders} 个媒体库（VidHub 身份）`)
+    } catch (e) { setError(`连接失败：${String(e)}`) }
+    finally { setBusy(false) }
+  }
+
   return (
     <div className="page">
-      <div className="page-head"><h1>影视服务器</h1><button className="primary" onClick={() => setAdding(true)}>＋ 添加</button></div>
-      {adding && <form className="form-card" onSubmit={(e) => {
-        e.preventDefault()
-        onAdd({ name: form.name || form.host, kind: form.kind as MediaServer['kind'], host: form.host,
-          port: Number(form.port) || 8096, scheme: form.scheme as 'http' | 'https',
-          username: form.username, password: form.password, sync_enabled: true })
-        setAdding(false)
-      }}>
+      <div className="page-head"><h1>影视服务器</h1>
+        <button className="primary" onClick={() => { chooseKind('emby'); setAdding(true) }}>＋ 添加服务器</button></div>
+      {adding && <form className="form-card" onSubmit={submit}>
         <h3>添加影视服务器</h3>
-        <div className="form-grid">
-          <label>类型<select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-            <option value="emby">Emby</option><option value="jellyfin">Jellyfin</option>
-            <option value="plex">Plex</option><option value="fnos">飞牛影视</option>
-            <option value="ugnas">绿联云影视</option><option value="zspace">极空间影视</option>
-          </select></label>
-          <label>名称<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="自动获取" /></label>
-          <label>服务器地址<input required value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} placeholder="192.168.1.10" /></label>
-          <label>端口<input value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} /></label>
-          <label>协议<select value={form.scheme} onChange={(e) => setForm({ ...form, scheme: e.target.value })}><option value="http">HTTP</option><option value="https">HTTPS</option></select></label>
-          <label>用户名<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></label>
-          <label>密码<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+        <div className="server-kind-tabs">
+          {SERVER_SPECS.map((s) => <button type="button" key={s.kind}
+            className={kind === s.kind ? 'chip active' : 'chip'} onClick={() => chooseKind(s.kind)}>{s.label}</button>)}
         </div>
-        <div className="form-actions"><button className="primary" type="submit">添加</button><button type="button" onClick={() => setAdding(false)}>取消</button></div>
-        <div className="hint">身份统一使用 VidHub 客户端标识，避免共享库风控；{CORS_NOTE}</div>
+        <div className="hint">当前类型：{spec.summary}</div>
+        <FieldForm fields={SERVER_FIELDS} values={form} onChange={(v) => { setForm(v); setError(''); setOk('') }} />
+        <HelpPanel title={spec.label} help={spec.help} doc={spec.doc} />
+        <div className="form-note">身份统一使用 VidHub 客户端标识，避免共享库按陌生软件风控；{CORS_NOTE}</div>
+        {error && <div className="form-error">{error}</div>}
+        {ok && <div className="form-ok">{ok}</div>}
+        <div className="form-actions">
+          <button className="primary" type="submit">添加</button>
+          <button type="button" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试连接'}</button>
+          <button type="button" onClick={() => setAdding(false)}>取消</button>
+        </div>
       </form>}
       {!servers.length && !adding && <div className="center-note">还没有影视服务器，点击右上角添加</div>}
       <div className="server-list">
@@ -679,133 +718,6 @@ function SettingsPage(props: {
         <div className="hint">服务端只负责认证与跨设备配置同步；媒体连接均由客户端直连 NAS / 网盘 / 影视服务器。{CORS_NOTE}</div>
         <div className="hint">服务端辅助模式（扫描/刮削/HLS 转码等旧能力）仍保留在 API 中，可按需接入桌面端。</div>
         <div className="form-actions"><button className="danger" onClick={() => { if (confirm('清空本机配置？')) onReset() }}>清空本机配置</button></div>
-      </div>
-    </div>
-  )
-}
-
-// ---------- 添加媒体库向导 ----------
-
-const KIND_GROUPS: { group: string; kinds: { kind: SourceKind; label: string }[] }[] = [
-  { group: '本地存储', kinds: [{ kind: 'local', label: '添加本地目录（桌面/移动端）' }] },
-  { group: '网络存储', kinds: [{ kind: 'smb', label: '添加 SMB / NAS' }, { kind: 'webdav', label: '添加 WebDAV / AList' }] },
-  { group: '云盘存储', kinds: [{ kind: 'alist', label: '添加 AList 网盘' }, { kind: 'cloud', label: '网盘直连（授权，桌面/移动端）' }] },
-]
-
-const KIND_FIELDS: Partial<Record<SourceKind, { key: string; label: string; placeholder?: string; type?: string }[]>> = {
-  webdav: [
-    { key: 'url', label: '服务器地址', placeholder: 'http://192.168.1.10:5244/dav' },
-    { key: 'username', label: '用户名' }, { key: 'password', label: '密码', type: 'password' },
-    { key: 'path', label: '起始路径', placeholder: '/' },
-  ],
-  alist: [
-    { key: 'url', label: 'AList 地址', placeholder: 'http://192.168.1.10:5244' },
-    { key: 'token', label: 'Token', type: 'password' },
-    { key: 'path', label: '起始路径', placeholder: '/' },
-  ],
-  smb: [
-    { key: 'host', label: '服务器地址' }, { key: 'port', label: '端口', placeholder: '445' },
-    { key: 'username', label: '用户名' }, { key: 'password', label: '密码', type: 'password' },
-  ],
-  local: [{ key: 'path', label: '目录路径', placeholder: '/media/movies' }],
-}
-
-function AddWizard(props: {
-  cfg: ClientConfig; onClose: () => void
-  onDone: (s: FileSource, items: LibraryItem[]) => void
-}) {
-  const { cfg, onClose, onDone } = props
-  const [step, setStep] = useState<0 | 1 | 2 | 3>(0)
-  const [kind, setKind] = useState<SourceKind>('webdav')
-  const [name, setName] = useState('')
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [dirs, setDirs] = useState<DirEntry[]>([])
-  const [selected, setSelected] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  const config = (): FileSource => ({
-    id: `src-${Date.now()}`,
-    name: name.trim() || `${kind} 媒体库`,
-    kind, enabled: true, sync_enabled: true,
-    folders: selected.length ? selected : [values.path || '/'],
-    config: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')) as FileSource['config'],
-    createdAt: Date.now(),
-  })
-
-  const test = async () => {
-    setBusy(true); setError('')
-    try {
-      const entries = await browseDir(config(), values.path || '/')
-      setDirs(entries.filter((e) => e.isDir))
-      setStep(2)
-    } catch (e) { setError(`连接失败：${String(e)}`) }
-    finally { setBusy(false) }
-  }
-
-  const finish = async () => {
-    setBusy(true); setError('')
-    const s = config()
-    try {
-      const videos = await listVideos(s, s.folders)
-      const fresh: LibraryItem[] = []
-      const key = cfg.preferences.tmdbApiKey
-      for (let i = 0; i < videos.length; i++) {
-        const parsed = parseName(videos[i].name)
-        const meta = key && i < 60 ? await tmdbSearch(parsed, key) : null
-        fresh.push(makeItem(s.id, videos[i], parsed, meta))
-      }
-      onDone(s, fresh)
-    } catch (e) { setError(`扫描失败：${String(e)}`) }
-    finally { setBusy(false) }
-  }
-
-  return (
-    <div className="overlay wizard-overlay">
-      <div className="wizard">
-        <div className="wizard-head"><h2>{['添加存储', '填写连接信息', '选择影片文件夹', '完成'][step]}</h2>
-          <button className="close-x" onClick={onClose}>✕</button></div>
-        {step === 0 && <div className="wizard-body">
-          {KIND_GROUPS.map((g) => <div className="block" key={g.group}><h3>{g.group}</h3>
-            <div className="kind-list">{g.kinds.map((k) => (
-              <button className="kind-row" key={k.kind} onClick={() => { setKind(k.kind); setStep(1) }}>
-                <span className="folder-icon small">▤</span>{k.label}<span>›</span>
-              </button>
-            ))}</div>
-          </div>)}
-          <div className="hint">影视服务器（Emby/Jellyfin/Plex）请在「影视服务器」页添加。</div>
-        </div>}
-        {step === 1 && <div className="wizard-body">
-          <div className="form-grid">
-            <label>名称<input value={name} onChange={(e) => setName(e.target.value)} placeholder="我的影视库" /></label>
-            {(KIND_FIELDS[kind] || []).map((f) => (
-              <label key={f.key}>{f.label}<input type={f.type || 'text'} placeholder={f.placeholder}
-                value={values[f.key] || ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} /></label>
-            ))}
-          </div>
-          {error && <div className="form-error">{error}</div>}
-          <div className="form-actions"><button onClick={() => setStep(0)}>上一步</button>
-            <button className="primary" disabled={busy} onClick={() => void test()}>{busy ? '连接中…' : '测试并浏览'}</button></div>
-          <div className="hint">{CORS_NOTE}</div>
-        </div>}
-        {step === 2 && <div className="wizard-body">
-          <div className="folder-tree">
-            {dirs.length ? dirs.map((d) => (
-              <label className="switch-line" key={d.path}><span>▤ {d.name}<small> {d.path}</small></span>
-                <input type="checkbox" checked={selected.includes(d.path)}
-                  onChange={(e) => setSelected(e.target.checked ? [...selected, d.path] : selected.filter((x) => x !== d.path))} /></label>
-            )) : <div className="hint">没有子文件夹，将直接导入所选起始目录</div>}
-          </div>
-          <div className="form-actions"><button onClick={() => setStep(1)}>上一步</button>
-            <button className="primary" onClick={() => setStep(3)}>下一步（已选 {selected.length} 个文件夹）</button></div>
-        </div>}
-        {step === 3 && <div className="wizard-body">
-          <label>文件源名称<input value={name} onChange={(e) => setName(e.target.value)} placeholder="我的影视库" /></label>
-          <div className="hint">完成后自动扫描所选文件夹下的所有视频，按文件名识别电影/剧集并生成海报墙。</div>
-          {error && <div className="form-error">{error}</div>}
-          <div className="form-actions"><button onClick={() => setStep(2)}>上一步</button>
-            <button className="primary" disabled={busy} onClick={() => void finish()}>{busy ? '扫描刮削中…' : '完成'}</button></div>
-        </div>}
       </div>
     </div>
   )

@@ -58,6 +58,10 @@ type Config struct {
 		TrickplayDir string `mapstructure:"trickplay_dir"` // 拖动预览缩略图雪碧图
 		DownloadDir  string `mapstructure:"download_dir"`  // 离线下载文件
 	} `mapstructure:"storage"`
+	// Bridge 浏览器连接桥：Web 客户端受 CORS 限制时的同源按需转发（不代理/存储媒体库内容）
+	Bridge struct {
+		AllowLoopback bool `mapstructure:"allow_loopback"` // 与服务端同机的 AList/Emby 才需要开启
+	} `mapstructure:"bridge"`
 	JWT struct {
 		Secret         string `mapstructure:"secret"`
 		AccessTTLMin   int    `mapstructure:"access_ttl_min"`
@@ -104,6 +108,7 @@ func Load(path string) (*Config, error) {
 		"opensubtitles.api_key", "opensubtitles.username", "opensubtitles.password", "opensubtitles.base_url",
 		"identity.client", "identity.version", "identity.user_agent", "identity.device", "identity.device_id",
 		"storage.transcode_dir", "storage.image_dir", "storage.trickplay_dir", "storage.download_dir",
+		"bridge.allow_loopback",
 		"jwt.secret", "jwt.access_ttl_min", "jwt.refresh_ttl_days",
 		"auth.required", "auth.allow_register",
 		"scan.workers", "scan.interval_minutes", "scan.watch",
@@ -126,6 +131,7 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("storage.image_dir", "./data/images")
 	v.SetDefault("storage.trickplay_dir", "./data/trickplay")
 	v.SetDefault("storage.download_dir", "./data/downloads")
+	v.SetDefault("bridge.allow_loopback", false)
 	v.SetDefault("auth.required", true)
 	v.SetDefault("auth.allow_register", true)
 	v.SetDefault("jwt.secret", "change-me-in-production")

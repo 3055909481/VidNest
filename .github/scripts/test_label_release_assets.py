@@ -24,25 +24,23 @@ class LabelMappingTest(unittest.TestCase):
                 self.assertTrue(desc)
 
     def test_server_assets_are_marked(self):
-        server = [n for n in m.DEMO_ASSETS(TAG) if n.startswith("vidnestd") or n == "vidnest-windows-amd64.zip"]
-        self.assertEqual(len(server), 7)
-        for name in server:
-            with self.subTest(name=name):
-                group, label, _ = m.label_for(name, TAG)
-                self.assertEqual(group, "server")
-                self.assertIn("服务端", label)
+        server = [n for n in m.DEMO_ASSETS(TAG) if m.label_for(n, TAG)[0] == "server"]
+        self.assertEqual(server, [f"vidnest-deploy-{TAG}.tar.gz"])
+        group, label, _ = m.label_for(server[0], TAG)
+        self.assertEqual(group, "server")
+        self.assertIn("服务端", label)
 
     def test_clients_are_not_labeled_as_server(self):
-        for name in ("vidnest-tv-release.apk", "vidnest-mobile-app-arm64-v8a-release.apk", f"vidnest-web-{TAG}.tar.gz"):
+        for name in ("vidnest-tv-release.apk", "vidnest-mobile-app-arm64-v8a-release.apk", f"VidNest-Windows-Setup-{TAG}.exe"):
             with self.subTest(name=name):
                 group, label, _ = m.label_for(name, TAG)
                 self.assertEqual(group, "client")
                 self.assertNotIn("服务端", label)
 
     def test_tag_specific_names(self):
-        self.assertEqual(m.label_for(f"vidnest-web-{TAG}.tar.gz", TAG)[0], "client")
-        self.assertEqual(m.label_for(f"vidnest-deploy-{TAG}.tar.gz", TAG)[0], "deploy")
-        self.assertEqual(m.label_for("vidnest-web-v9.9.9.tar.gz", TAG)[0], "deploy")
+        self.assertEqual(m.label_for(f"VidNest-Windows-Setup-{TAG}.exe", TAG)[0], "client")
+        self.assertEqual(m.label_for(f"vidnest-deploy-{TAG}.tar.gz", TAG)[0], "server")
+        self.assertEqual(m.label_for("VidNest-Windows-Setup-v9.9.9.exe", TAG)[0], "deploy")
 
     def test_unknown_asset_falls_back(self):
         group, label, _ = m.label_for("mystery.bin", TAG)
@@ -58,8 +56,8 @@ class BodyTest(unittest.TestCase):
 
     def test_body_explains_which_is_server(self):
         self.assertIn("哪个是 server", self.body)
-        self.assertIn("vidnestd", self.body)
-        self.assertIn("127.0.0.1:8080", self.body)
+        self.assertIn("ghcr.io/3055909481/vidnest:" + TAG, self.body)
+        self.assertIn("docker compose up -d", self.body)
 
     def test_body_lists_all_assets(self):
         for name in m.DEMO_ASSETS(TAG):
@@ -85,7 +83,7 @@ class BodyTest(unittest.TestCase):
         self.assertNotIn("## 更新记录", body)
 
     def test_partial_assets_skip_empty_groups(self):
-        body = m.build_body(TAG, [{"name": "vidnestd_linux_amd64", "id": 1}], "")
+        body = m.build_body(TAG, [{"name": f"vidnest-deploy-{TAG}.tar.gz", "id": 1}], "")
         self.assertIn("### 服务端", body)
         self.assertNotIn("### 客户端", body)
 

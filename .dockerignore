@@ -1,0 +1,14 @@
+.git
+.github
+.work
+.workbuddy
+.toolchain
+apps/desktop/src-tauri/target
+apps/mobile/build
+apps/tv/build
+apps/web/dist
+apps/web/node_modules
+**/node_modules
+data
+deploy/data
+*.log

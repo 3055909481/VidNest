@@ -156,8 +156,19 @@ export interface SyncChange {
   created_at: string
 }
 
+export interface BridgeResponse {
+  status: number
+  headers: Record<string, string>
+  body_base64: string
+}
+
 export const api = {
   health: () => get<{ status: string; service: string }>('/health'),
+  // ---- 浏览器连接桥（同源按需转发，桌面/移动端不走这里）----
+  bridgeHttp: (body: { url: string; method: string; headers?: Record<string, string>; body?: string }) =>
+    post<BridgeResponse>('/bridge/http', body),
+  bridgeSign: (body: { url: string; headers?: Record<string, string> }) =>
+    post<{ path: string; expires_in: number }>('/bridge/sign', body),
   // ---- auth ----
   register: (username: string, password: string, devId?: string) =>
     post<TokenResponse>('/auth/register', { username, password, device_id: devId ?? '' }),

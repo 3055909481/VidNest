@@ -265,3 +265,33 @@ a { color: var(--accent); }
   .detail-poster { width: 180px; flex-basis: 180px; }
   .setting-line input, .setting-line select { min-width: 130px; }
 }
+
+/* ---------- 添加存储 / 配置表单 ---------- */
+.form-grid.one { grid-template-columns: 1fr; }
+.form-grid .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.field-label { color: var(--text); font-size: 12px; font-weight: 600; }
+.req { color: #f87171; font-style: normal; margin-left: 3px; }
+.field-help { color: var(--muted); font-size: 11px; line-height: 1.55; font-weight: 400; }
+.field input, .field select { width: 100%; min-width: 0; }
+.help-panel { margin-top: 16px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; font-size: 13px; }
+.help-panel summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.help-panel p { color: var(--text); line-height: 1.75; margin: 12px 0 0; }
+.form-note { color: var(--muted); font-size: 12px; line-height: 1.7; margin-top: 12px; }
+.form-ok { color: #4ade80; font-size: 13px; margin-top: 12px; }
+.kind-group { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; margin-bottom: 16px; }
+.kind-group h3 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.kind-row .kind-text { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.kind-row .kind-text strong { font-weight: 500; }
+.kind-row .kind-text small { color: var(--muted); font-size: 11px; }
+.kind-row .chev { margin-left: auto; color: var(--muted); font-size: 18px; }
+.kind-row:hover .chev { color: var(--accent); }
+.wizard-sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.link.inline { display: inline; color: var(--accent); background: none; border: none; padding: 0 4px; font-size: inherit; cursor: pointer; }
+.folder-path { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; }
+.folder-path .inline-actions input { background: var(--bg-soft); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 7px 10px; min-width: 180px; }
+.dir-open { cursor: pointer; flex: 1; }
+.dir-open:hover { color: var(--accent); }
+.recap { display: flex; flex-direction: column; gap: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.recap span { color: var(--muted); font-size: 12px; }
+.server-kind-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.server-kind-tabs .chip { cursor: pointer; }

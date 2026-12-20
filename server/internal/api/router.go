@@ -222,6 +222,14 @@ func (s *Server) Router() *http.Server {
 		downloads.DELETE("/:id", s.deleteDownload)
 	}
 
+	// 浏览器连接桥：同源按需转发目录/登录/Range 流，桌面与移动端原生直连不经过此桥
+	bridge := api.Group("/bridge")
+	{
+		bridge.POST("/http", s.bridgeHTTP)
+		bridge.POST("/sign", s.bridgeSign)
+	}
+	r.GET("/api/bridge/stream", s.bridgeStream) // 自包含短时令牌，供 <video src> 使用
+
 	// 跨设备配置同步（瘦同步中枢：仅认证 + 配置/进度同步，不代理媒体）
 	configs := api.Group("/config")
 	{

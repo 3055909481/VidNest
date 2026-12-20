@@ -23,37 +23,31 @@ API = "https://api.github.com"
 # 分组顺序决定 Release 正文的展示顺序
 GROUPS = [
     ("服务端 / Server（只做认证与跨设备配置同步）", "server"),
-    ("客户端 / Client（直连 NAS、网盘、Emby/Jellyfin）", "client"),
+    ("客户端 / Client（直连 NAS、网盘、Emby/Jellyfin/Plex）", "client"),
     ("部署与校验", "deploy"),
 ]
 
 SERVER_HINT = (
-    "`vidnestd` = VidNest Daemon，即**服务端程序**。客户端（Web/手机/TV）都通过它登录并同步配置；"
-    "它不存放、不转存你的媒体文件，实际视频由客户端直连 NAS/网盘/影视服务器读取。"
-    "默认监听 `http://127.0.0.1:8080`，零配置启动（sqlite + 随机 JWT 密钥持久化到 `data/`）。"
+    "**服务端只有一个 Docker 镜像**：`ghcr.io/3055909481/vidnest:<tag>`（同时推送 `:latest`），"
+    "不在 Release 附件里重复提供各平台二进制；部署用 `vidnest-deploy-*.tar.gz` 里的 compose 文件即可。"
+    "服务端只做账号认证与跨设备配置/进度同步（内置 sqlite + 自动持久化 JWT 密钥 + 内置 Web 页），"
+    "不存放、不转存媒体文件，视频由客户端直连 NAS/网盘/Emby/Jellyfin/Plex 读取。"
 )
 
 
 def label_for(name: str, tag: str) -> tuple[str, str, str]:
     """返回 (分组, 中文标签, 简短说明)。未知产物归入 deploy 分组并保留原名。"""
     server = {
-        "vidnestd_linux_amd64": ("【服务端】Linux x86_64", "服务器/NAS 常用，命令行运行"),
-        "vidnestd_linux_arm64": ("【服务端】Linux ARM64", "ARM 服务器/软路由，命令行运行"),
-        "vidnestd_darwin_amd64": ("【服务端】macOS Intel", "命令行运行"),
-        "vidnestd_darwin_arm64": ("【服务端】macOS Apple Silicon", "命令行运行"),
-        "vidnestd_windows_amd64.exe": ("【服务端】Windows x86_64 控制台版", "有控制台窗口，便于看日志"),
-        "vidnestd-gui.exe": ("【服务端】Windows 无黑框 GUI 版", "双击启动、自动打开浏览器"),
-        "vidnest-windows-amd64.zip": ("【服务端 + 内置 Web】Windows 便携包（推荐）", "解压双击 VidNest.exe 即用"),
+        f"vidnest-deploy-{tag}.tar.gz": ("【服务端】Docker 部署包", "compose / .env 示例 / nginx 反代 / README"),
     }
     client = {
-        f"vidnest-web-{tag}.tar.gz": ("【Web 客户端】静态网页包", "解压到静态服务器或由服务端 web_dir 托管"),
+        f"VidNest-Windows-Setup-{tag}.exe": ("【Windows 客户端】安装包 (NSIS)", "双击安装，内含 Web 界面"),
         "vidnest-mobile-app-arm64-v8a-release.apk": ("【手机客户端】Android arm64", "绝大多数现代手机"),
         "vidnest-mobile-app-armeabi-v7a-release.apk": ("【手机客户端】Android 32 位", "老旧手机"),
         "vidnest-mobile-app-x86_64-release.apk": ("【手机客户端】Android x86_64", "模拟器 / x86 设备"),
         "vidnest-tv-release.apk": ("【TV 客户端】Android TV", "电视/盒子，遥控器方向键导航"),
     }
     deploy = {
-        f"vidnest-deploy-{tag}.tar.gz": ("【部署包】Docker Compose / nginx / 配置样例", "自建服务部署参考"),
         "SHA256SUMS": ("【校验】全部产物 SHA256 校验和", "下载后用 sha256sum -c 校验"),
     }
     for group, table in (("server", server), ("client", client), ("deploy", deploy)):
@@ -90,8 +84,8 @@ def build_body(tag: str, assets: list[dict], old_body: str) -> str:
     lines = [
         "## 产物用途说明",
         "",
-        "> **哪个是 server？** 所有 `vidnestd_*` / `vidnestd-gui.exe` 以及 `vidnest-windows-amd64.zip`"
-        " 里的 `VidNest.exe` 都是服务端；`*.apk` 是手机/TV 客户端，`vidnest-web-*.tar.gz` 是网页客户端。",
+        "> **哪个是 server？** 服务端只以 Docker 镜像发布：`ghcr.io/3055909481/vidnest:" + tag + "`；"
+        " Release 里 `vidnest-deploy-*.tar.gz` 是它的部署配置，其余均为客户端安装包（Windows / Android / Android TV）。",
         "",
         SERVER_HINT,
         "",
@@ -106,16 +100,20 @@ def build_body(tag: str, assets: list[dict], old_body: str) -> str:
         lines.append("")
 
     lines += [
-        "### 快速上手（服务端）",
+        "### 快速上手",
         "",
         "```bash",
-        "# Linux / macOS",
-        "chmod +x vidnestd_linux_amd64 && ./vidnestd_linux_amd64",
-        "# 浏览器打开 http://127.0.0.1:8080 ，首次注册的第一个用户为 admin",
+        "mkdir vidnest && cd vidnest",
+        "tar -xzf vidnest-deploy-" + tag + ".tar.gz",
+        "cp .env.example .env      # 可选：指定 VIDNEST_VERSION / HTTP_PORT / JWT_SECRET",
+        "docker compose up -d",
+        "# 浏览器打开 http://<服务器IP>:8080 ，首次注册的第一个用户为 admin",
         "```",
         "",
-        "Windows 直接下载 `vidnest-windows-amd64.zip` 解压后双击 `VidNest.exe`；"
-        "手机/TV 客户端安装后在设置里填入服务端地址（如 `http://192.168.1.10:8080`）。",
+        "镜像已由 CI 推送到 GHCR，无需本地源码构建；也可直接 "
+        "`docker run -d -p 8080:8080 -v ./data:/app/data ghcr.io/3055909481/vidnest:" + tag + "`。",
+        "Windows 客户端安装后在设置里填服务端地址（如 `http://192.168.1.10:8080`），"
+        "Android / Android TV 客户端同理；媒体文件由客户端直连，不经服务端。",
         "",
     ]
     # 保留 GitHub 自动生成的更新记录（PR 列表 + Full Changelog 链接）
@@ -172,7 +170,7 @@ def main() -> int:
             print(f"  {name} -> {label}")
 
     if args.dry_run:
-        print("\n[dry-run] 未发起写请求")
+        print("[dry-run] 未发起写请求", file=sys.stderr)
         return 0
 
     request("PATCH", f"{API}/repos/{args.repo}/releases/{rel['id']}", args.token, {"body": body})
@@ -190,12 +188,10 @@ def main() -> int:
 
 def DEMO_ASSETS(tag: str) -> list[str]:
     return [
-        "vidnestd_linux_amd64", "vidnestd_linux_arm64", "vidnestd_darwin_amd64",
-        "vidnestd_darwin_arm64", "vidnestd_windows_amd64.exe", "vidnestd-gui.exe",
-        "vidnest-windows-amd64.zip", f"vidnest-web-{tag}.tar.gz",
+        f"vidnest-deploy-{tag}.tar.gz", f"VidNest-Windows-Setup-{tag}.exe",
         "vidnest-mobile-app-arm64-v8a-release.apk", "vidnest-mobile-app-armeabi-v7a-release.apk",
         "vidnest-mobile-app-x86_64-release.apk", "vidnest-tv-release.apk",
-        f"vidnest-deploy-{tag}.tar.gz", "SHA256SUMS",
+        "SHA256SUMS",
     ]
 
 

@@ -1,110 +1,207 @@
-// 客户端直连层：浏览器可直连 WebDAV / AList / Emby / Jellyfin；
-// SMB/本地目录由桌面(Tauri)或移动端(Flutter)原生实现，Web 端提示切换客户端。
-import { identityHeaders } from './identity'
+// 客户端直连层：WebDAV、AList/OpenList、Emby、Jellyfin、Plex。
+// 浏览器受 CORS 与「<video> 不能自定义头」限制时，自动经同源「连接桥」转发目录/登录请求；
+// 播放优先使用上游直链（AList raw_url / Emby api_key / Plex token），只有需要 Basic 认证的
+// WebDAV 才用短时签名令牌走桥。桌面端/移动端使用原生网络栈，完全不经过桥。
+import { api, absUrl } from './api'
+import { identityHeaders, embyAuthorization } from './identity'
+import { normalizeUrl, joinHostPort } from './storageCatalog'
+import { isNative, nativeInvoke, convertFileSrc, type NativeEntry } from './native'
 import type { FileSource, MediaServer } from './config'
 
-export interface DirEntry {
-  path: string
-  name: string
-  isDir: boolean
-  size?: number
-}
-
-export interface VideoFile {
-  path: string
-  name: string
-  size: number
-}
+export interface DirEntry { path: string; name: string; isDir: boolean; size?: number }
+export interface VideoFile { path: string; name: string; size: number }
+export interface ServerMediaFolder { id: string; name: string }
 
 const VIDEO_EXT = /\.(mp4|mkv|avi|mov|m4v|ts|webm|flv|wmv|rmvb|iso|m2ts|strm)$/i
+const EMBY_AUTH = embyAuthorization()
 
-function joinURL(base: string, p: string): string {
-  const left = base.replace(/\/$/, '')
-  const right = '/' + String(p || '').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')
-  return left + right
-}
+export type BridgeMode = 'auto' | 'direct' | 'bridge'
+let mode: BridgeMode = 'auto'
+export function setBridgeMode(m: BridgeMode) { mode = m }
+export function getBridgeMode(): BridgeMode { return mode }
+
+interface Call { url: string; method: 'GET' | 'POST' | 'PROPFIND'; headers?: Record<string, string>; body?: string }
+interface Reply { status: number; headers: Record<string, string>; body: string; json: () => any }
 
 function cfgStr(s: FileSource, k: string): string {
   const v = s.config?.[k]
   return typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v)
 }
 
-function sourceBase(s: FileSource): string {
-  const raw = cfgStr(s, 'url') || cfgStr(s, 'host')
-  if (!raw) throw new Error('缺少服务器地址')
-  if (/^https?:\/\//.test(raw)) return raw.replace(/\/$/, '')
-  const scheme = cfgStr(s, 'scheme') || 'http'
-  const port = cfgStr(s, 'port')
-  return `${scheme}://${raw}${port ? ':' + port : ''}`
+function utf8Base64(s: string): string {
+  const bytes = new TextEncoder().encode(s)
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin)
 }
 
-function authHeaders(s: FileSource): Record<string, string> {
-  const h: Record<string, string> = { ...identityHeaders() }
-  const token = cfgStr(s, 'token')
+function base64Utf8(s: string): string {
+  const bin = atob(s)
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0))
+  return new TextDecoder().decode(bytes)
+}
+
+function reply(status: number, headers: Record<string, string>, body: string): Reply {
+  return { status, headers, body, json: () => JSON.parse(body) }
+}
+
+function isNetworkFailure(e: unknown): boolean {
+  // CORS / 预检失败在浏览器里表现为 TypeError: Failed to fetch
+  return e instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(String(e))
+}
+
+async function direct(c: Call): Promise<Reply> {
+  const res = await fetch(c.url, { method: c.method, headers: c.headers, body: c.body })
+  const headers: Record<string, string> = {}
+  res.headers.forEach((v, k) => { headers[k] = v })
+  return reply(res.status, headers, await res.text())
+}
+
+async function viaBridge(c: Call): Promise<Reply> {
+  const r = await api.bridgeHttp({
+    url: c.url, method: c.method, headers: c.headers,
+    body: c.body ? utf8Base64(c.body) : undefined,
+  })
+  return reply(r.status, r.headers, base64Utf8(r.body_base64 || ''))
+}
+
+async function call(c: Call): Promise<Reply> {
+  const headers = { ...identityHeaders(), ...c.headers }
+  const req = { ...c, headers }
+  if (mode === 'direct') return direct(req)
+  if (mode === 'bridge') return viaBridge(req)
+  try {
+    return await direct(req)
+  } catch (e) {
+    if (!isNetworkFailure(e)) throw e
+    return viaBridge(req)
+  }
+}
+
+function checked(r: Reply, what: string): Reply {
+  if (r.status < 200 || r.status >= 300) {
+    const hint = r.status === 401 || r.status === 403
+      ? '（账号密码 / 令牌不对，或目标服务未开放该接口的访问权限）'
+      : r.status === 404 ? '（地址或路径不对，检查是否漏了 /dav 等路径）' : ''
+    throw new Error(`${what} 失败：HTTP ${r.status}${hint}${r.body ? ' · ' + r.body.slice(0, 160) : ''}`)
+  }
+  return r
+}
+
+/** 逐段编码，且避免对已编码路径二次编码 */
+function encodePathSegments(p: string): string {
+  return '/' + String(p || '').replace(/^\/+|\/+$/g, '').split('/').map((seg) => {
+    let d = seg
+    try { d = decodeURIComponent(seg) } catch { /* 原样保留 */ }
+    return encodeURIComponent(d)
+  }).join('/')
+}
+
+function joinURL(base: string, p: string): string {
+  return base.replace(/\/$/, '') + (p && p !== '/' ? encodePathSegments(p) : '/')
+}
+
+function basicAuth(s: FileSource): Record<string, string> {
   const user = cfgStr(s, 'username')
   const pass = cfgStr(s, 'password')
-  if (token) h['Authorization'] = token
-  else if (user) h['Authorization'] = 'Basic ' + btoa(`${user}:${pass}`)
-  return h
+  return user ? { Authorization: 'Basic ' + utf8Base64(`${user}:${pass}`) } : {}
 }
 
-async function checked(res: Response, what: string): Promise<Response> {
-  if (!res.ok) throw new Error(`${what} 失败：HTTP ${res.status}`)
-  return res
+function sourceBase(s: FileSource): string {
+  const raw = cfgStr(s, 'url')
+  if (!raw) throw new Error('缺少服务器地址')
+  return normalizeUrl(raw)
 }
 
 // ---------- WebDAV ----------
 
-async function webdavPropfind(s: FileSource, dir: string): Promise<DirEntry[]> {
-  const base = sourceBase(s)
-  const res = await checked(await fetch(joinURL(base, dir || '/'), {
-    method: 'PROPFIND', headers: { ...authHeaders(s), Depth: '1' },
-  }), 'WebDAV 列目录')
-  const xml = await res.text()
-  const doc = new DOMParser().parseFromString(xml, 'application/xml')
-  const basePath = new URL(base).pathname.replace(/\/$/, '')
-  const out: DirEntry[] = []
-  doc.querySelectorAll('response').forEach((node) => {
-    const href = node.querySelector('href')?.textContent?.trim() || ''
-    let p = decodeURIComponent(href)
-    if (/^https?:\/\//.test(p)) p = new URL(p).pathname
-    if (basePath && p.startsWith(basePath)) p = p.slice(basePath.length)
-    p = p.replace(/^\/+/, '').replace(/\/$/, '')
-    if (!p || p === dir.replace(/^\/+|\/+$/g, '')) return
-    const isDir = !!node.querySelector('resourcetype collection')
-    const size = Number(node.querySelector('getcontentlength')?.textContent || 0)
-    out.push({ path: p, name: p.split('/').pop() || p, isDir, size })
-  })
-  return out
+const PROPFIND_BODY = '<?xml version="1.0" encoding="utf-8"?>' +
+  '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:displayname/></d:prop></d:propfind>'
+
+function firstNS(node: Element | Document, local: string): Element | null {
+  const byNS = node.getElementsByTagNameNS('*', local)
+  if (byNS.length) return byNS[0]
+  const plain = node.getElementsByTagName(local)
+  return plain.length ? plain[0] : null
 }
 
-async function webdavVideos(s: FileSource, folder: string, cap = 2000): Promise<VideoFile[]> {
-  const out: VideoFile[] = []
-  const queue = [folder]
-  while (queue.length && out.length < cap) {
-    const dir = queue.shift() as string
-    let entries: DirEntry[]
-    try { entries = await webdavPropfind(s, dir) } catch { continue }
-    for (const e of entries) {
-      if (e.isDir) queue.push(e.path)
-      else if (VIDEO_EXT.test(e.name)) out.push({ path: e.path, name: e.name, size: e.size ?? 0 })
-    }
+function parseWebDAV(xml: string, base: string, dir: string): DirEntry[] {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('WebDAV 返回的 XML 无法解析')
+  const responses = Array.from(doc.getElementsByTagNameNS('*', 'response'))
+  const list = responses.length ? responses : Array.from(doc.getElementsByTagName('response'))
+  const basePath = new URL(base).pathname.replace(/\/$/, '')
+  const current = String(dir || '').replace(/^\/+|\/+$/g, '')
+  const out: DirEntry[] = []
+  for (const node of list) {
+    const href = firstNS(node, 'href')?.textContent?.trim() || ''
+    if (!href) continue
+    let p = ''
+    try {
+      p = new URL(href, base).pathname
+    } catch { p = href }
+    if (basePath && (p === basePath || p.startsWith(basePath + '/'))) p = p.slice(basePath.length)
+    try { p = decodeURIComponent(p) } catch { /* 保留原样 */ }
+    p = p.replace(/^\/+/, '').replace(/\/+$/, '')
+    if (!p || p === current) continue
+    const rt = firstNS(node, 'resourcetype')
+    const isDir = !!(rt && (rt.getElementsByTagNameNS('*', 'collection').length || rt.getElementsByTagName('collection').length))
+    const size = Number(firstNS(node, 'getcontentlength')?.textContent || 0)
+    out.push({ path: p, name: p.split('/').pop() || p, isDir, size })
   }
   return out
 }
 
-// ---------- AList ----------
+async function webdavList(s: FileSource, dir: string): Promise<DirEntry[]> {
+  const base = sourceBase(s)
+  const r = checked(await call({
+    url: joinURL(base, dir || '/'), method: 'PROPFIND',
+    headers: { ...basicAuth(s), Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' },
+    body: PROPFIND_BODY,
+  }), 'WebDAV 列目录')
+  // 207 Multi-Status 是正常响应
+  if (r.status !== 207 && (r.status < 200 || r.status >= 300)) throw new Error(`WebDAV 列目录失败：HTTP ${r.status}`)
+  return parseWebDAV(r.body, base, dir)
+}
+
+// ---------- AList / OpenList ----------
+
+const alistTokens = new Map<string, string>()
+
+async function alistToken(s: FileSource): Promise<string> {
+  const fixed = cfgStr(s, 'token')
+  if (fixed) return fixed
+  const cached = alistTokens.get(s.id)
+  if (cached) return cached
+  const user = cfgStr(s, 'username')
+  const pass = cfgStr(s, 'password')
+  if (!user) throw new Error('请填写 AList 令牌，或填写管理员账号密码用于自动登录')
+  const r = checked(await call({
+    url: sourceBase(s) + '/api/auth/login', method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: user, password: pass }),
+  }), 'AList 登录')
+  const data = r.json()
+  if (data.code !== 200 || !data.data?.token) throw new Error(data.message || 'AList 未返回令牌')
+  alistTokens.set(s.id, data.data.token as string)
+  return data.data.token as string
+}
+
+function alistPath(dir: string): string {
+  const p = String(dir || '/').replace(/^\/+|\/+$/g, '')
+  return p ? '/' + p : '/'
+}
 
 async function alistList(s: FileSource, dir: string): Promise<DirEntry[]> {
-  const base = sourceBase(s)
-  const path = '/' + String(dir || '/').replace(/^\/+|\/+$/g, '')
-  const res = await checked(await fetch(base + '/api/fs/list', {
-    method: 'POST',
-    headers: { ...authHeaders(s), 'Content-Type': 'application/json' },
+  const token = await alistToken(s)
+  const path = alistPath(dir)
+  const r = checked(await call({
+    url: sourceBase(s) + '/api/fs/list', method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: token },
     body: JSON.stringify({ path, page: 1, per_page: 0, refresh: false }),
   }), 'AList 列目录')
-  const data = await res.json()
-  if (data.code !== 200) throw new Error(data.message || 'AList 返回错误')
+  const data = r.json()
+  if (data.code !== 200) throw new Error(data.message || 'AList 返回错误（令牌或路径不正确？）')
   const content = data.data?.content ?? []
   return content.map((f: { name: string; is_dir: boolean; size: number }) => ({
     path: (path === '/' ? '' : path) + '/' + f.name,
@@ -112,115 +209,244 @@ async function alistList(s: FileSource, dir: string): Promise<DirEntry[]> {
   }))
 }
 
-async function alistVideos(s: FileSource, folder: string, cap = 2000): Promise<VideoFile[]> {
-  const out: VideoFile[] = []
-  const queue = [folder]
-  while (queue.length && out.length < cap) {
-    const dir = queue.shift() as string
-    let entries: DirEntry[]
-    try { entries = await alistList(s, dir) } catch { continue }
-    for (const e of entries) {
-      if (e.isDir) queue.push(e.path)
-      else if (VIDEO_EXT.test(e.name)) out.push({ path: e.path, name: e.name, size: e.size ?? 0 })
-    }
-  }
-  return out
+async function alistRawUrl(s: FileSource, path: string): Promise<string> {
+  const token = await alistToken(s)
+  const r = checked(await call({
+    url: sourceBase(s) + '/api/fs/get', method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: token },
+    body: JSON.stringify({ path: alistPath(path), password: '' }),
+  }), 'AList 获取直链')
+  const data = r.json()
+  if (data.code !== 200) throw new Error(data.message || 'AList 未返回文件信息')
+  const raw = data.data?.raw_url as string | undefined
+  if (!raw) throw new Error('AList 未返回直链（驱动不支持直链时可改用 WebDAV / AList 入口）')
+  return /^https?:\/\//i.test(raw) ? raw : new URL(raw, sourceBase(s)).toString()
 }
 
-// ---------- 对外接口 ----------
+// ---------- 原生通道（Windows 客户端：本地目录 / SMB UNC） ----------
+
+const smbReady = new Set<string>()
+
+export function isNativeSource(s: FileSource): boolean {
+  return isNative && (s.kind === 'local' || s.kind === 'smb')
+}
+
+/** 原生源的根：local 为配置的绝对路径，smb 为 \\host\share + 共享内起始目录 */
+function nativeRoot(s: FileSource): string {
+  if (s.kind === 'local') return (cfgStr(s, 'path') || '/').replace(/[/\\]+$/, '') || '/'
+  const host = cfgStr(s, 'host').replace(/^smb:\/\//i, '').replace(/[/\\]/g, '')
+  const share = cfgStr(s, 'share').replace(/^[/\\]+|[/\\]+$/g, '')
+  const sub = (cfgStr(s, 'path') || '/').replace(/^[/\\]+/, '').replace(/\//g, '\\').replace(/\\+$/, '')
+  return `\\\\${host}\\${share}` + (sub ? '\\' + sub : '')
+}
+
+/** 相对路径 → 原生完整路径（browseDir/listVideos 中的 path 始终是相对起始目录的） */
+function nativeFullPath(s: FileSource, rel: string): string {
+  const root = nativeRoot(s)
+  const p = String(rel || '').replace(/^\/+/, '')
+  if (!p || p === '/') return root
+  if (s.kind === 'smb') return root + '\\' + p.replace(/\//g, '\\')
+  return root + (root.endsWith('/') || root.endsWith('\\') ? '' : '/') + p
+}
+
+async function ensureNative(s: FileSource): Promise<void> {
+  if (s.kind !== 'smb' || smbReady.has(s.id)) return
+  const unc = await nativeInvoke<string>('connect_smb', {
+    host: cfgStr(s, 'host'), share: cfgStr(s, 'share'),
+    username: cfgStr(s, 'username'), password: cfgStr(s, 'password'), domain: cfgStr(s, 'domain'),
+  })
+  if (!unc) throw new Error('SMB 连接未返回共享路径')
+  smbReady.add(s.id)
+}
+
+async function nativeList(s: FileSource, dir: string): Promise<DirEntry[]> {
+  await ensureNative(s)
+  const full = nativeFullPath(s, dir)
+  const entries = await nativeInvoke<NativeEntry[]>('list_native_dir', { path: full })
+  const base = String(dir || '').replace(/^\/+|\/+$/g, '')
+  return (entries || []).map((e) => ({
+    path: base ? base + '/' + e.name : e.name,
+    name: e.name, isDir: e.is_dir, size: e.size,
+  }))
+}
+
+// ---------- 文件源对外接口 ----------
+
+const NATIVE_ONLY = '该来源是原生协议，浏览器无法直连。请用 Windows 客户端或 Android / Android TV 客户端添加；Web 端可改用「WebDAV / AList」或「AList 网盘」入口连接同一份文件。'
+
+export function supportsBrowse(s: FileSource): boolean {
+  return s.kind === 'webdav' || s.kind === 'alist' || isNativeSource(s)
+}
+
+export function defaultFolders(s: FileSource): string[] {
+  if (isNativeSource(s)) return ['/']
+  return [cfgStr(s, 'path') || '/']
+}
 
 export async function browseDir(s: FileSource, dir: string): Promise<DirEntry[]> {
-  if (s.kind === 'webdav') return webdavPropfind(s, dir)
+  if (s.kind === 'webdav') return webdavList(s, dir)
   if (s.kind === 'alist') return alistList(s, dir)
-  if (s.kind === 'smb' || s.kind === 'local' || s.kind === 'cloud') {
-    throw new Error('该来源需在桌面端 / 移动端连接（浏览器不支持本地或 SMB 直连）')
-  }
-  throw new Error(`暂不支持 ${s.kind} 的目录浏览`)
+  if (isNativeSource(s)) return nativeList(s, dir)
+  throw new Error(NATIVE_ONLY)
+}
+
+export async function testConnection(s: FileSource): Promise<{ entries: number; via: string }> {
+  if (!supportsBrowse(s)) throw new Error(NATIVE_ONLY)
+  const root = isNativeSource(s) ? '/' : cfgStr(s, 'path') || '/'
+  const entries = await browseDir(s, root)
+  return { entries: entries.length, via: isNativeSource(s) ? 'native' : mode }
 }
 
 export async function listVideos(s: FileSource, folders: string[]): Promise<VideoFile[]> {
-  const all: VideoFile[] = []
-  for (const f of folders) {
-    let part: VideoFile[] = []
-    if (s.kind === 'webdav') part = await webdavVideos(s, f)
-    else if (s.kind === 'alist') part = await alistVideos(s, f)
-    else throw new Error('该来源需在桌面端 / 移动端扫描')
-    for (const v of part) if (!all.some((x) => x.path === v.path)) all.push(v)
+  if (!supportsBrowse(s)) throw new Error(NATIVE_ONLY)
+  const out: VideoFile[] = []
+  const seen = new Set<string>()
+  let firstError = ''
+  for (const folder of folders.length ? folders : ['/']) {
+    const queue = [folder]
+    let visited = 0
+    while (queue.length && out.length < 5000 && visited < 500) {
+      const dir = queue.shift() as string
+      visited++
+      let entries: DirEntry[]
+      try {
+        entries = await browseDir(s, dir)
+      } catch (e) {
+        if (!firstError) firstError = String(e)
+        continue
+      }
+      for (const e of entries) {
+        if (e.isDir) { if (!seen.has(e.path)) { seen.add(e.path); queue.push(e.path) } }
+        else if (VIDEO_EXT.test(e.name) && !out.some((x) => x.path === e.path)) {
+          out.push({ path: e.path, name: e.name, size: e.size ?? 0 })
+        }
+      }
+    }
   }
-  return all
+  if (!out.length && firstError) throw new Error(`扫描未找到影片，首个目录错误：${firstError}`)
+  return out
 }
 
 export async function playUrl(s: FileSource, path: string): Promise<string> {
-  if (s.kind === 'webdav') return joinURL(sourceBase(s), path)
-  if (s.kind === 'alist') {
-    const res = await checked(await fetch(sourceBase(s) + '/api/fs/get', {
-      method: 'POST', headers: { ...authHeaders(s), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: '/' + String(path).replace(/^\/+/, ''), password: '' }),
-    }), 'AList 获取直链')
-    const data = await res.json()
-    if (data.code !== 200 || !data.data?.raw_url) throw new Error(data.message || '未获取到直链')
-    return data.data.raw_url as string
+  if (isNativeSource(s)) return convertFileSrc(nativeFullPath(s, path))
+  if (s.kind === 'alist') return alistRawUrl(s, path)
+  if (s.kind === 'webdav') {
+    const url = joinURL(sourceBase(s), path)
+    const auth = basicAuth(s)
+    if (!auth.Authorization) return url // 匿名 WebDAV 可直连
+    // <video> 不能携带 Authorization 头，用短时自包含令牌走同源 Range 转发
+    try {
+      const signed = await api.bridgeSign({ url, headers: auth })
+      return absUrl(signed.path)
+    } catch {
+      throw new Error('浏览器无法携带 WebDAV 认证头，且同源连接桥不可用；请用 Windows 客户端播放，或开启 WebDAV 匿名只读访问')
+    }
   }
-  throw new Error('该来源没有可用的浏览器直连地址')
+  throw new Error(NATIVE_ONLY)
 }
 
-// ---------- 影视服务器（Emby / Jellyfin） ----------
+// ---------- 影视服务器（Emby / Jellyfin / Plex） ----------
 
 export function serverBase(ms: MediaServer): string {
-  const path = ms.path ? '/' + ms.path.replace(/^\/+|\/+$/g, '') : ''
-  return `${ms.scheme}://${ms.host}:${ms.port}${path}`
+  return joinHostPort(ms.host, ms.port, ms.scheme || 'http', ms.path)
 }
 
-export function serverHeaders(ms: MediaServer): Record<string, string> {
-  const h: Record<string, string> = {
-    ...identityHeaders(),
-    'X-Emby-Authorization': `MediaBrowser Client="VidHub", Device="VidHub", Version="1.0.0"`,
+function isPlex(ms: MediaServer): boolean { return ms.kind === 'plex' }
+
+export function serverHeaders(ms: MediaServer, token = ''): Record<string, string> {
+  if (isPlex(ms)) {
+    return {
+      ...identityHeaders(), Accept: 'application/json',
+      'X-Plex-Token': token || ms.token || '',
+      'X-Plex-Client-Identifier': 'VidHub-Web',
+      'X-Plex-Product': 'VidHub', 'X-Plex-Version': '1.0.0', 'X-Plex-Device': 'VidHub',
+    }
   }
-  const token = ms.password || ms.username || ''
-  if (token) h['X-Emby-Token'] = ms.username && ms.password ? '' : token
-  return h
+  const t = token || ms.token || ''
+  return {
+    ...identityHeaders(), 'X-Emby-Authorization': EMBY_AUTH, 'X-Emby-Token': t,
+    ...(t ? { Authorization: `MediaBrowser Token="${t}"` } : {}),
+    Accept: 'application/json',
+  }
 }
 
-// 通过用户名/密码登录拿访问令牌（Emby / Jellyfin 通用）
+async function serverCall(ms: MediaServer, path: string, token = '', init?: { method?: 'GET' | 'POST'; body?: string }): Promise<Reply> {
+  const method = init?.method || 'GET'
+  const headers = { ...serverHeaders(ms, token), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) }
+  return checked(await call({ url: serverBase(ms) + path, method, headers, body: init?.body }), '影视服务器请求')
+}
+
+async function embyToken(ms: MediaServer): Promise<string> {
+  if (ms.token) return ms.token
+  if (ms.auth_mode === 'token') throw new Error('请选择 API 密钥 / 令牌并填写')
+  if (!ms.username || !ms.password) throw new Error('请填写 Emby/Jellyfin 用户名与密码，或改用 API 密钥')
+  const r = await serverCall(ms, '/Users/AuthenticateByName', '', {
+    method: 'POST', body: JSON.stringify({ Username: ms.username, Pw: ms.password }),
+  })
+  const data = r.json()
+  const t = data.AccessToken || data.access_token
+  if (!t) throw new Error('服务器未返回访问令牌')
+  return t as string
+}
+
 export async function serverLogin(ms: MediaServer): Promise<string> {
-  const res = await checked(await fetch(serverBase(ms) + '/Users/AuthenticateByName', {
-    method: 'POST',
-    headers: { ...identityHeaders(), 'Content-Type': 'application/json', 'X-Emby-Authorization': 'MediaBrowser Client="VidHub", Device="VidHub", Version="1.0.0"' },
-    body: JSON.stringify({ Username: ms.username, Pw: ms.password }),
-  }), '影视服务器登录')
-  const data = await res.json()
-  const token = data.AccessToken || data.access_token
-  if (!token) throw new Error('服务器未返回访问令牌')
-  return token as string
+  if (isPlex(ms)) {
+    if (!ms.token) throw new Error('Plex 必须填写 X-Plex-Token（在 plex.tv/web 打开影片的「查看 XML」，URL 里 X-Plex-Token= 即为令牌）')
+    // 用 /identity 验证令牌与连通性
+    await serverCall(ms, '/identity', ms.token)
+    return ms.token
+  }
+  const token = await embyToken(ms)
+  await serverCall(ms, '/System/Info', token)
+  return token
 }
 
-export interface ServerMediaFolder { id: string; name: string; movieCount?: number; seriesCount?: number }
+export async function serverTest(ms: MediaServer): Promise<{ token: string; folders: number }> {
+  const token = await serverLogin(ms)
+  const folders = await serverFolders(ms, token)
+  return { token, folders: folders.length }
+}
 
-export async function serverFolders(ms: MediaServer, token?: string): Promise<ServerMediaFolder[]> {
-  const h = { ...identityHeaders(), 'X-Emby-Token': token || '', 'X-Emby-Authorization': 'MediaBrowser Client="VidHub", Device="VidHub", Version="1.0.0"' }
-  const res = await checked(await fetch(serverBase(ms) + '/Library/MediaFolders', { headers: h }), '读取媒体库')
-  const data = await res.json()
-  const items = data.Items ?? data.items ?? []
-  return items.map((x: { Id?: string; id?: string; Name?: string; name?: string }) => ({ id: x.Id || x.id || '', name: x.Name || x.name || '' }))
+export async function serverFolders(ms: MediaServer, token: string): Promise<ServerMediaFolder[]> {
+  if (isPlex(ms)) {
+    const r = await serverCall(ms, '/library/sections', token)
+    const dirs = r.json().MediaContainer?.Directory ?? []
+    return dirs.map((x: { key: string; title: string }) => ({ id: String(x.key), name: x.title }))
+  }
+  // 普通用户令牌读取 /Library/MediaFolders 会 403，回退到 /UserViews
+  let r: Reply
+  try { r = await serverCall(ms, '/Library/MediaFolders', token) }
+  catch { r = await serverCall(ms, '/UserViews', token) }
+  const items = r.json().Items ?? []
+  return items.map((x: { Id?: string; id?: string; Name?: string; name?: string }) => ({
+    id: String(x.Id || x.id || ''), name: x.Name || x.name || '',
+  }))
 }
 
 export async function serverItems(ms: MediaServer, token: string, folderId?: string): Promise<VideoFile[]> {
+  if (isPlex(ms)) {
+    if (!folderId) return []
+    const r = await serverCall(ms, `/library/sections/${encodeURIComponent(folderId)}/all`, token)
+    const list = r.json().MediaContainer?.Metadata ?? []
+    return list.flatMap((x: { title?: string; Media?: { Part?: { key?: string; size?: number }[] }[] }) => {
+      const part = x.Media?.[0]?.Part?.[0]
+      if (!part?.key) return []
+      return [{ path: part.key, name: x.title || part.key.split('/').pop() || '', size: part.size ?? 0 }]
+    })
+  }
   const q = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', Fields: 'Path,MediaSources', Limit: '500' })
   if (folderId) q.set('ParentId', folderId)
-  const res = await checked(await fetch(serverBase(ms) + '/Items?' + q.toString(), {
-    headers: { ...identityHeaders(), 'X-Emby-Token': token, 'X-Emby-Authorization': 'MediaBrowser Client="VidHub", Device="VidHub", Version="1.0.0"' },
-  }), '读取影视服务器条目')
-  const data = await res.json()
-  const items = data.Items ?? []
+  const r = await serverCall(ms, '/Items?' + q.toString(), token)
+  const items = r.json().Items ?? []
   return items.map((x: { Id: string; Name: string; Path?: string; MediaSources?: { Size?: number }[] }) => ({
-    path: x.Id, name: (x.Path || x.Name || '').split('/').pop() || x.Name,
+    path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
     size: x.MediaSources?.[0]?.Size ?? 0,
   }))
 }
 
 export function serverPlayUrl(ms: MediaServer, token: string, itemId: string): string {
+  if (isPlex(ms)) return `${serverBase(ms)}${itemId.startsWith('/') ? '' : '/'}${itemId}?X-Plex-Token=${encodeURIComponent(token)}`
   return `${serverBase(ms)}/Videos/${encodeURIComponent(itemId)}/stream?Static=true&api_key=${encodeURIComponent(token)}`
 }
 
-// 浏览器直连第三方服务需要对方允许 CORS；桌面/移动客户端用原生网络栈不受限
-export const CORS_NOTE = '浏览器直连需要目标服务允许跨域(CORS)；如遇跨域限制，请使用桌面端或移动端。'
+export const CORS_NOTE = '浏览器直连第三方服务可能被 CORS 拦截；遇到连接失败会自动切换同源连接桥（仅转发目录/登录请求，不存放媒体）。原生协议请用 Windows / Android / Android TV 客户端。'

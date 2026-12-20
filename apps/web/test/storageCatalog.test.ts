@@ -1,0 +1,77 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  KIND_SPECS, KIND_GROUPS, CLOUD_PROVIDERS, SERVER_SPECS, SERVER_FIELDS,
+  specOf, visibleFields, defaultsOf, validateFields, serverSpecOf, normalizeUrl, joinHostPort,
+} from '../src/storageCatalog.ts'
+
+test('目录覆盖截图中的三个分组且 kind 唯一', () => {
+  assert.deepEqual([...KIND_GROUPS], ['本地存储', '网络存储', '云盘存储'])
+  const kinds = KIND_SPECS.map((s) => s.kind)
+  assert.equal(new Set(kinds).size, kinds.length)
+  for (const g of KIND_GROUPS) assert.ok(KIND_SPECS.some((s) => s.group === g), `missing ${g}`)
+  assert.ok(KIND_SPECS.some((s) => s.kind === 'webdav'))
+  assert.ok(KIND_SPECS.some((s) => s.kind === 'alist'))
+  assert.ok(KIND_SPECS.some((s) => s.kind === 'smb'))
+  assert.ok(KIND_SPECS.some((s) => s.kind === 'cloud'))
+})
+
+test('主流网盘与影视服务器都有配置入口', () => {
+  for (const p of ['aliyun', 'baidu', 'quark', '115', 'onedrive', 'plex', 'google_drive']) {
+    // 网盘 provider 在 cloud 字段中；服务器类型在 SERVER_SPECS 中
+    assert.ok(CLOUD_PROVIDERS.some((x) => x.value === p) || SERVER_SPECS.some((x) => x.kind === p), `missing ${p}`)
+  }
+  for (const k of ['emby', 'jellyfin', 'plex'] as const) {
+    assert.ok(SERVER_SPECS.some((s) => s.kind === k), `missing server ${k}`)
+  }
+  assert.ok(SERVER_FIELDS.some((f) => f.key === 'token'))
+  assert.ok(SERVER_FIELDS.some((f) => f.key === 'path'))
+})
+
+test('每个必填字段都有示例或帮助，避免用户不知道怎么填', () => {
+  for (const spec of KIND_SPECS) {
+    assert.ok(spec.help.length > 20, `${spec.kind} 缺少配置说明`)
+    for (const f of spec.fields.filter((x) => x.required)) {
+      assert.ok(f.help || f.placeholder, `${spec.kind}.${f.key} 缺少填写提示`)
+    }
+  }
+})
+
+test('条件字段按网盘类型切换', () => {
+  const cloud = specOf('cloud')!
+  const quark = visibleFields(cloud, { provider: 'quark' })
+  assert.ok(quark.some((f) => f.key === 'cookie'))
+  assert.ok(!quark.some((f) => f.key === 'username'))
+  const pikpak = visibleFields(cloud, { provider: 'pikpak' })
+  assert.ok(pikpak.some((f) => f.key === 'username'))
+  assert.ok(pikpak.some((f) => f.key === 'password'))
+  assert.ok(!pikpak.some((f) => f.key === 'cookie'))
+})
+
+test('表单默认值与校验', () => {
+  assert.equal(defaultsOf(specOf('alist')!).path, '/')
+  assert.equal(defaultsOf(specOf('smb')!).port, '445')
+  const webdav = specOf('webdav')!
+  assert.match(validateFields(webdav, {}) || '', /服务器地址/)
+  assert.match(validateFields(webdav, { url: '192.168.1.10:5244/dav' }) || '', /http/)
+  assert.match(validateFields(webdav, { url: 'http://[bad' }) || '', /格式/)
+  assert.equal(validateFields(webdav, { url: 'http://192.168.1.10:5244/dav' }), null)
+  assert.match(validateFields(specOf('smb')!, { host: 'smb://nas', share: 'media' }) || '', /smb:\/\//)
+  assert.match(validateFields(specOf('cloud')!, {}) || '', /网盘类型/)
+})
+
+test('影视服务器默认端口/协议符合主流配置', () => {
+  assert.equal(serverSpecOf('emby').defaultPort, '8096')
+  assert.equal(serverSpecOf('emby').defaultScheme, 'http')
+  assert.equal(serverSpecOf('jellyfin').defaultPort, '8096')
+  assert.equal(serverSpecOf('plex').defaultPort, '32400')
+  assert.equal(serverSpecOf('plex').authMode, 'token')
+  assert.equal(serverSpecOf('unknown' as never).kind, 'other')
+})
+
+test('URL 拼装', () => {
+  assert.equal(normalizeUrl('http://192.168.1.10:5244/dav/'), 'http://192.168.1.10:5244/dav')
+  assert.equal(normalizeUrl('dav.example.com'), 'http://dav.example.com')
+  assert.equal(joinHostPort('192.168.1.10', 8096, 'http'), 'http://192.168.1.10:8096')
+  assert.equal(joinHostPort('https://emby.example.com', '8920', 'https', '/emby'), 'https://emby.example.com:8920/emby')
+})

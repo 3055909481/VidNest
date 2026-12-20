@@ -1,5 +1,6 @@
 // 客户端配置层：本地优先 + 登录后的跨设备配置同步（服务端只做认证与配置同步）
 import { api, deviceId, hasToken } from './api'
+import { CLOUD_PROVIDERS } from './storageCatalog'
 
 export type SourceKind = 'local' | 'webdav' | 'alist' | 'smb' | 'emby' | 'jellyfin' | 'cloud'
 
@@ -23,6 +24,9 @@ export interface MediaServer {
   scheme: 'http' | 'https'
   username?: string
   password?: string
+  /** API 密钥 / X-Plex-Token：免账号密码登录，Plex 必填 */
+  token?: string
+  auth_mode?: 'password' | 'token'
   path?: string
   sync_enabled: boolean
   privacy?: boolean
@@ -216,6 +220,10 @@ export function sourceLabel(s: FileSource): string {
   const labels: Record<SourceKind, string> = {
     local: '本地目录', webdav: 'WebDAV / AList', alist: 'AList 网盘', smb: 'SMB / NAS',
     emby: 'Emby', jellyfin: 'Jellyfin', cloud: '网盘直连',
+  }
+  if (s.kind === 'cloud') {
+    const p = CLOUD_PROVIDERS.find((x) => x.value === String(s.config?.provider || ''))
+    return p ? `网盘直连 · ${p.label}` : '网盘直连'
   }
   return labels[s.kind] ?? s.kind
 }

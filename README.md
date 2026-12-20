@@ -28,7 +28,10 @@
 |---|---|
 | 客户端（Web / Tauri 桌面 / Flutter 移动·TV） | 直连 WebDAV·AList·SMB·网盘·Emby·Jellyfin；目录浏览与勾选文件夹；按文件名刮削（TMDB）；海报墙、详情页、解码播放；本地保存配置与进度 |
 | 服务端（瘦同步中枢） | 账号与 JWT 认证、设备/会话吊销、`/api/config/*` 用户级配置同步（乐观锁 + `sync_changes` 游标 + WebSocket 广播）、同步开关；**不接触媒体文件** |
+| 浏览器连接桥（同源按需转发） | Web 客户端受 CORS 限制时代为转发目录/登录小请求、为 WebDAV 直链签发短时令牌并转发 Range 流；不保存源配置、不扫描、不索引，桌面/移动端不经过 |
 | 可选「服务端辅助模式」 | 旧版扫描/刮削/HLS 转码/图片缓存/离线下载等 API 仍保留，供桌面端或特殊场景接入，但不是默认链路 |
+
+当前发布范围：服务端仅 Docker 镜像；客户端 Windows / Android / Android TV（Web 界面随镜像内置）。
 
 配置 key：`file_sources`、`media_servers`、`library_index`、`preferences`、`playback`；每项的云端同步开关由用户决定（关闭后仅本机可见，不进入同步流）。
 
@@ -38,8 +41,8 @@
 - **媒体库**：`最近添加 / 电影 / 电视剧 / 未观看 / 动画 / 纪录片 / 综艺` 分类行 +「查看全部」；类目可在设置里显示/隐藏/排序；搜索页含历史记录、推荐观看、聚合搜索可开关指定影视服务器。
 - **详情页**：海报 + 背景毛玻璃、评分/年份/归类、剧情简介弹窗、演职人员、文件路径/名称/大小、播放按钮、剧集快速选择（季 Tab + 集网格）。
 - **文件源**：空状态引导「添加」；卡片显示来源与影片数；长按/右键菜单含重新扫描、重命名、禁用、删除、云端同步开关。
-- **添加媒体库向导**：分组选类型（本地/网络/云盘）→ 填连接信息 → 测试并浏览目录树 → 勾选文件夹（只选文件夹）→ 命名 → 自动扫描刮削生成海报墙。
-- **影视服务器**：独立 Tab，列表显示地址、线路、当前服务器标识；通过 VidHub 客户端身份登录（`/Users/AuthenticateByName`），进入后使用服务器自带自定义媒体库与元数据，播放由客户端解码。
+- **添加媒体库向导**：按「添加存储」面板分组选类型（本地存储：本地目录；网络存储：SMB/NAS、WebDAV/AList；云盘存储：AList 网盘、网盘直连）→ 填主流字段（地址/端口/共享名/令牌/账号密码/起始路径，每项带示例与「怎么配置」说明）→ 测试连接 → 浏览目录树并勾选文件夹 → 自动扫描刮削生成海报墙。SMB/本地目录/网盘授权等原生协议在 Web 端只登记配置；Windows 客户端（Tauri）另提供 `list_native_dir` / `connect_smb` 原生命令，本地目录与 SMB/NAS 共享（`net use` 建立会话、UNC 直读）可直接测试连接、浏览目录、扫描并用 `asset` 协议播放。
+- **影视服务器**：独立 Tab，支持 Emby / Jellyfin / Plex（及飞牛·绿联·极空间兼容类型）；选择类型自动填入默认端口与协议（Emby/Jellyfin 8096·HTTP，Plex 32400），可用账号密码或 API 密钥，Plex 用 `X-Plex-Token`；「测试连接」用 VidHub 身份登录后列出服务器自带的媒体库，播放由客户端按上游直链解码。
 - **命名规则**：电影「片名.年份」、剧集「剧名.S01E01」、特别篇 S00E01；支持 `[tmdbid=27205]` 优先识别；TMDB API Key 在设置中填写。
 
 ## 技术栈
@@ -47,8 +50,7 @@
 | 层 | 选型 |
 |---|---|
 | 同步服务 | Go 1.26 / Gin / GORM（瘦中枢：认证 + 配置同步） |
-| 数据库 | PostgreSQL 16 + Redis 7（或便携 sqlite + 内存缓存） |
-| 搜索 | Meilisearch |
+| 数据库 | 默认 sqlite（`data/vidnest.db`）；旧版 PostgreSQL / Redis / Meilisearch API 仍保留为可选辅助模式 |
 | 流媒体 | FFmpeg 6/7 |
 | Web | React 18 + TypeScript + Vite + hls.js |
 | 桌面 | Tauri 2 (Rust) + mpv sidecar |
@@ -70,15 +72,21 @@ vidnest/
 
 ## 快速启动
 
+服务端只需 Docker（单容器、无需源码与数据库）：
+
 ```bash
 cd deploy
-cp .env.example .env          # 必填 JWT_SECRET（>=16 位随机值，openssl rand -hex 32）；按需改 MEDIA_ROOT / TMDB_API_KEY
-cd .. && (cd apps/web && npm run build)   # 生成 Web 静态资源供 nginx 托管
-cd deploy && docker compose up -d --build
-# Web: http://localhost (nginx: 托管前端 + 反代 /api /ws /data)
-# API: http://localhost:8080/api/health
-# 首次打开 Web 注册，第 1 个用户自动成为 admin，后续为 member
+cp .env.example .env          # 可选：VIDNEST_VERSION / HTTP_PORT / JWT_SECRET / BRIDGE_ALLOW_LOOPBACK
+docker compose up -d
+# Web + API：http://<服务器IP>:8080/  （镜像内置 SPA，服务端直接托管）
+# 健康检查：http://<服务器IP>:8080/api/health
+# 首次打开注册，第 1 个用户自动成为 admin
 ```
+
+从 Release 的部署包启动：解压 `vidnest-deploy-<tag>.tar.gz` 后同样是 `cp .env.example .env && docker compose up -d`。
+`JWT_SECRET` 留空时首次启动自动生成强随机值写入 `data/jwt_secret`，重启不变；数据在 `deploy/data/`。
+
+客户端在设置里填服务端地址（如 `http://192.168.1.10:8080`）即可登录并同步配置；媒体文件由客户端直连，不经过服务端。
 
 **权限**：admin 可管理媒体源/扫描/刮削/重建索引/任务；member 只能浏览、播放、保存进度与同步。
 **硬解**：转码自动探测 `h264_nvenc` → `h264_qsv` → `h264_videotoolbox` → `libx264`，可用 `GET /api/system/capabilities` 查看；也支持 `video_encoder` 显式指定。
@@ -131,51 +139,50 @@ flutter analyze && flutter test && flutter build web
 
 > 桌面端通过 `http://127.0.0.1:8080` 访问本机服务端；移动端登录页可配置服务器地址（Android 模拟器默认 `http://10.0.2.2:8080`）。
 
-## 发布
+## 发布（服务端 = Docker；客户端 = Windows / Android / Android TV）
 
-推送 `v*` tag（或手动触发 `release` workflow）后，GitHub Actions 会：
-- 交叉编译 Go 服务端 5 个平台（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64，CGO 关闭），并额外构建 Windows 无黑框 GUI 版 `vidnestd-gui.exe`
-- 构建 Web 静态包 `vidnest-web-<tag>.tar.gz` 与部署包 `vidnest-deploy-<tag>.tar.gz`（compose/nginx/env 示例/配置/Dockerfile）
-- 构建 **Android 手机 APK**（split-per-abi）与 **Android TV APK**，直接附加到 Release
-- 组装 **Windows 便携包** `vidnest-windows-amd64.zip`（`VidNest.exe` GUI 版 + Console 版 + `web/` + 便携 `configs/config.yaml` + 使用说明）
-- 汇总 `SHA256SUMS` 并创建 GitHub Release；发布后自动给每个产物打中文用途标签（`label`），并在 Release 正文写入分组说明
+推送 `v*` tag（或手动触发 `release` workflow）后，GitHub Actions 的 5 个 job：
 
-### Release 产物对照表：哪个是 server
+| Job | 产物 |
+| --- | --- |
+| `web client` | 编译 Web SPA（`npm test` + `npm run build`），供 Docker 镜像与 Windows 客户端内置 |
+| `docker image + deploy bundle` | 构建并推送 `ghcr.io/3055909481/vidnest:<tag>` 与 `:latest`；打包 `vidnest-deploy-<tag>.tar.gz` |
+| `windows client (nsis)` | `VidNest-Windows-Setup-<tag>.exe`（Tauri 2 安装包） |
+| `android + tv apks` | 3 个分 ABI 手机 APK + `vidnest-tv-release.apk` |
+| `publish GitHub release` | `SHA256SUMS` + 创建 Release + 逐产物中文用途标签与分组说明正文 |
 
-**服务端 = 所有 `vidnestd*` 文件**（`vidnestd` = VidNest Daemon），以及便携包里的 `VidNest.exe` / `VidNest-Console.exe`。它只负责账号认证与跨设备配置同步，不存放、不转存媒体文件；视频由客户端直连 NAS/网盘/Emby/Jellyfin 读取。Release 页面上每个产物名旁都带 `【服务端】`/`【Web 客户端】` 等标签。
+### 产物对照表：哪个是 server
+
+**服务端只有一个 Docker 镜像** `ghcr.io/3055909481/vidnest:<tag>`，由 CI 推送到 GHCR，不再发布 5 平台二进制 / Windows 便携包 / GUI exe。Release 里 `vidnest-deploy-*.tar.gz` 是它的部署配置，其余全是客户端安装包：
 
 | 产物 | 角色 | 说明 |
 | --- | --- | --- |
-| `vidnest-windows-amd64.zip` | **服务端 + 内置 Web（推荐）** | 解压双击 `VidNest.exe`，自动打开 `http://127.0.0.1:8080` |
-| `vidnestd-gui.exe` | **服务端** | Windows 无黑框 GUI 版，双击启动并自动开浏览器 |
-| `vidnestd_windows_amd64.exe` | **服务端** | Windows 控制台版（有黑框，便于看日志） |
-| `vidnestd_linux_amd64` / `vidnestd_linux_arm64` | **服务端** | Linux x86_64 / ARM64，服务器、NAS、软路由 |
-| `vidnestd_darwin_amd64` / `vidnestd_darwin_arm64` | **服务端** | macOS Intel / Apple Silicon |
-| `vidnest-web-<tag>.tar.gz` | Web 客户端 | 静态 SPA，可交给 nginx 或由服务端 `web_dir` 托管 |
-| `vidnest-mobile-app-*-release.apk` | 手机客户端 | Android 分 ABI 包（arm64 / 32 位 / x86_64） |
-| `vidnest-tv-release.apk` | TV 客户端 | Android TV，遥控器方向键导航 |
-| `vidnest-deploy-<tag>.tar.gz` | 部署包 | compose / nginx / env 示例 / config / Dockerfile |
+| `ghcr.io/3055909481/vidnest:<tag>` | **服务端（Docker 镜像）** | 认证 + 跨设备配置/进度同步；内置 sqlite、随机密钥持久化、内置 Web 页 |
+| `vidnest-deploy-<tag>.tar.gz` | **服务端部署包** | `docker-compose.yml` / `.env.example` / `nginx.conf`（可选反代）/ README |
+| `VidNest-Windows-Setup-<tag>.exe` | Windows 客户端 | Tauri 2 NSIS 安装包，内含 Web 界面 |
+| `vidnest-mobile-app-*-release.apk` | Android 客户端 | 分 ABI：arm64 / 32 位 / x86_64 |
+| `vidnest-tv-release.apk` | Android TV 客户端 | 遥控器方向键导航 |
 | `SHA256SUMS` | 校验 | `sha256sum -c SHA256SUMS` |
 
-服务端零配置启动：`chmod +x vidnestd_linux_amd64 && ./vidnestd_linux_amd64`，浏览器打开 `http://127.0.0.1:8080`，首次注册的第一个用户为 admin；手机/TV 客户端在设置里填服务端地址（如 `http://192.168.1.10:8080`）。
+镜像自带 Web 客户端，服务端 `web_dir` 直接托管 SPA 并提供 SPA 回退，无需 nginx / PostgreSQL / Redis / Meilisearch。所有出站请求统一使用 VidHub 客户端身份。
 
-### Windows 便携版（解决双击黑框闪退）
+### 浏览器连接桥
 
-裸 `vidnestd_windows_amd64.exe` 双击时若没有 `configs/config.yaml`，旧版会尝试连 PostgreSQL 失败并立即退出，控制台黑框一闪而过。现在：
+Web 客户端直连第三方存储会被 CORS 与「`<video>` 不能携带 Authorization 头」限制，因此提供**按需、同源、不落盘**的转发通道（桌面端 / 移动端用原生网络栈，完全不经过桥）：
 
-1. **零配置可运行**：无配置文件时自动使用本地 sqlite（`./data/vidnest.db`）、本机监听、随机 JWT 密钥持久化到 `data/jwt_secret`（重启不变）、VidHub 客户端身份。
-2. **无黑框 GUI 版**：`vidnestd-gui.exe`（Windows GUI 子系统，构建参数 `-H=windowsgui`）不创建控制台窗口，启动后自动打开 `http://127.0.0.1:8080`；服务端口可用 `VIDNEST_SERVER_PORT` 覆盖，自动化冒烟可用 `VIDNEST_NO_BROWSER=1`。
-3. **内置 Web 托管**：`server.web_dir` 指向含 `index.html` 的目录时，服务端直接托管 SPA 并提供 SPA 回退（无需 nginx）；便携包已内置 `web/`。
-4. **失败可见**：启动/运行错误写入 `data/vidnestd.log`，Windows 下弹消息框说明原因（如端口占用），不再静默退出。
-5. `VidNest-Console.exe` 供需要看控制台输出时使用；结束服务在任务管理器结束 `VidNest.exe`。
+- `POST /api/bridge/http`：转发 PROPFIND / GET / POST 目录与登录请求（请求体 1MB、响应 4MB、15s 超时上限，需登录）
+- `POST /api/bridge/sign`：把 WebDAV 直链与 Basic 凭据加密进 2 小时自包含令牌，避免在 URL 暴露凭据（需登录）
+- `GET /api/bridge/stream?t=`：用令牌转发 Range 媒体流，供 `<video src>` 播放
+- 安全：仅 http/https；请求头白名单；禁止回环 / 链路本地 / 云元数据地址（防 SSRF，含 DNS rebinding 与重定向校验）；`VIDNEST_BRIDGE_ALLOW_LOOPBACK=true` 才允许同机源
+- 播放优先走上游直链（AList `raw_url`、Emby `api_key`、Plex `X-Plex-Token`），只有需要 Basic 认证的 WebDAV 才经过桥
 
 ```bash
-git tag -a v1.0.0 -m "VidNest v1.0.0" && git push origin v1.0.0
+git tag -a v1.2.0 -m "VidNest v1.2.0" && git push origin v1.2.0
 ```
 
 ## 已知限制
 
-- Android 手机/TV APK 由 `release.yml` 在打 tag 时构建并附加到 Release（默认 debug 签名，可安装；正式上架签名仍需配置 keystore）；iOS 仅 `.github/workflows/mobile-build.yml` 手动 `--no-codesign` 编译验证（macOS runner 需账号额度）
+- Android 手机/TV APK 由 `release.yml` 在打 tag 时构建并附加到 Release（默认 debug 签名，可安装；正式上架签名仍需配置 keystore）；当前不发布 iOS / macOS / Linux 客户端与服务端裸二进制
 - 桌面端（Tauri 2）仅复用 Web 前端，未实现本地文件直读 / mpv sidecar
 - HLS 媒体令牌 2 小时（直连 15 分钟）过期后播放器未自动续期：长时间暂停后需重新播放（重新换取令牌）
 - 多实例部署需共享 Redis；内存缓存模式下 access 黑名单与登录限流仅对单实例有效（refresh 吊销/重放检测走数据库，多实例一致）
