@@ -95,6 +95,17 @@ flutter analyze && flutter test && flutter build web
 
 > 桌面端通过 `http://127.0.0.1:8080` 访问本机服务端；移动端登录页可配置服务器地址（Android 模拟器默认 `http://10.0.2.2:8080`）。
 
+## 发布
+
+推送 `v*` tag（或手动触发 `release` workflow）后，GitHub Actions 会：
+- 交叉编译 Go 服务端 5 个平台（linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64，CGO 关闭）
+- 构建 Web 静态包 `vidnest-web-<tag>.tar.gz` 与部署包 `vidnest-deploy-<tag>.tar.gz`（compose/nginx/env 示例/配置/Dockerfile）
+- 汇总 `SHA256SUMS` 并创建 GitHub Release
+
+```bash
+git tag -a v1.0.0 -m "VidNest v1.0.0" && git push origin v1.0.0
+```
+
 ## 已知限制
 
 - Android APK / iOS 真机包需要 Android SDK / macOS Xcode；仓库提供 `.github/workflows/mobile-build.yml`（Android 可直接产出 APK artifact；iOS 仅 `--no-codesign` 编译验证，正式签名需配置证书 Secrets）
