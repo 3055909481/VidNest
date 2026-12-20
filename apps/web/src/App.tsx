@@ -76,6 +76,7 @@ export default function App() {
   const [addSignal, setAddSignal] = useState(0)
   const [addKind, setAddKind] = useState<MediaServer['kind']>('emby')
   const toastTimer = useRef<number | null>(null)
+  const autoImported = useRef<Set<string>>(new Set())
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -227,6 +228,17 @@ export default function App() {
     } catch (e) { notify(`读取失败：${String(e)}`) }
   }
 
+  // 旧配置/新版本首次启动：已有启用的影视服务器但媒体库无条目时自动导入一次
+  useEffect(() => {
+    const missing = cfg.media_servers.find((ms) => ms.enabled !== false &&
+      !autoImported.current.has(ms.id) &&
+      !cfg.library_index.some((i) => i.sourceId === `server:${ms.id}`))
+    if (missing) { autoImported.current.add(missing.id); void refreshServer(missing) }
+  }, [cfg.media_servers, cfg.library_index])
+
+  const activeLibrary = cfg.media_servers.find((m) => m.enabled !== false)
+  const activeName = activeLibrary ? (activeLibrary.name.split(' · ')[0] || activeLibrary.name) : '我的媒体库'
+
   const doSearch = (q: string) => {
     setSearch(q)
     if (q.trim() && !history.includes(q.trim())) {
@@ -252,8 +264,8 @@ export default function App() {
             label: s.name, checked: s.enabled !== false,
             onClick: () => {
               update((d) => { d.media_servers.forEach((m) => { m.enabled = m.id === s.id }) }, ['media_servers'])
-              notify(`已切换到「${s.name}」的媒体库`)
               switchTab('home')
+              void refreshServer(s)
             },
           })),
           { label: '我的媒体库', checked: !cfg.media_servers.some((m) => m.enabled !== false),
@@ -330,8 +342,10 @@ export default function App() {
         {tab === 'home' ? (
           <>
             <button className="vh-account" onClick={() => setMenu('account')}>
-              <span className="vh-avatar">{user ? user.username.slice(0, 1).toUpperCase() : 'V'}</span>
-              <span>{cfg.media_servers.find((m) => m.enabled !== false)?.name || '我的媒体库'}</span>
+              <span className="vh-avatar lib">{activeLibrary
+                ? (activeLibrary.kind === 'plex' ? 'P' : activeLibrary.kind === 'jellyfin' ? 'J' : '▶')
+                : '▣'}</span>
+              <span>{activeName}</span>
             </button>
             <span className="vh-spacer" />
             <button className="vh-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
@@ -360,6 +374,16 @@ export default function App() {
           </>
         )}
       </header>
+      <nav className="tabbar">
+        {([
+          ['home', '媒体库', '▶'], ['sources', '文件源', '▣'],
+          ['servers', '影视服务器', '⬡'], ['settings', '设置', '⚙'],
+        ] as [Tab, string, string][]).map(([id, label, icon]) => (
+          <button key={id} className={tab === id ? 'tab active' : 'tab'} onClick={() => switchTab(id)}>
+            <span className="tab-icon">{icon}</span><span>{label}</span>
+          </button>
+        ))}
+      </nav>
 
       <main className="content">
         {searchOpen ? (
@@ -374,7 +398,8 @@ export default function App() {
           <HomePage heroes={heroes} hero={hero} heroIndex={heroIndex} setHeroIndex={setHeroIndex}
             sections={sections} sectionItems={sectionItems} onSection={setSection}
             onOpen={openDetail} onPlay={startPlay} onAdd={() => setWizard(true)}
-            playback={playback} backgroundStyle={cfg.preferences.backgroundStyle} />
+            playback={playback} backgroundStyle={cfg.preferences.backgroundStyle}
+            servers={cfg.media_servers} onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms))} />
         ) : tab === 'sources' ? (
           <SourcesPage sources={cfg.file_sources} items={items} onAdd={() => setWizard(true)}
             onRescan={async (s) => {
@@ -440,16 +465,6 @@ export default function App() {
         )}
       </main>
 
-      <nav className="tabbar">
-        {([
-          ['home', '媒体库', '▶'], ['sources', '文件源', '▣'],
-          ['servers', '影视服务器', '⬡'], ['settings', '设置', '⚙'],
-        ] as [Tab, string, string][]).map(([id, label, icon]) => (
-          <button key={id} className={tab === id ? 'tab active' : 'tab'} onClick={() => switchTab(id)}>
-            <span className="tab-icon">{icon}</span><span>{label}</span>
-          </button>
-        ))}
-      </nav>
 
       {detail && (
         <DetailView item={detail} items={items} playback={playback} onClose={() => setDetail(null)}
@@ -517,8 +532,9 @@ function HomePage(props: {
   sectionItems: (id: string) => LibraryItem[]
   onSection: (id: string) => void; onOpen: (i: LibraryItem) => void; onPlay: (i: LibraryItem) => void
   onAdd: () => void; playback: ClientConfig['playback']; backgroundStyle: 'landscape' | 'portrait'
+  servers?: MediaServer[]; onRefreshServers?: () => void
 }) {
-  const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex, playback, backgroundStyle } = props
+  const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex, playback, backgroundStyle, servers = [], onRefreshServers } = props
   const all = sectionItems('recent')
   const continuing = [...all].filter((i) => playback[i.id]?.positionMs).sort((a, b) =>
     (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
@@ -543,6 +559,10 @@ function HomePage(props: {
         <h1>打造你的私人影视库</h1>
         <p>连接 NAS、网盘或影视服务器，自动识别影片并生成海报墙</p>
         <button className="primary" onClick={onAdd}>添加存储</button>
+        {servers.length > 0 && <div className="empty-hint">
+          <div>已配置 {servers.length} 个影视服务器，正在读取其媒体库；若长时间为空，请检查服务器地址与账号权限。</div>
+          <button className="link" onClick={onRefreshServers}>刷新服务器媒体库</button>
+        </div>}
         <div className="empty-hint">{CORS_NOTE}</div>
       </div>
     )

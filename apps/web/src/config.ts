@@ -180,9 +180,14 @@ export async function pullConfig(): Promise<ClientConfig> {
           cfg.media_servers = [...cfg.media_servers.filter((s) => !s.sync_enabled), ...remote]
           break
         }
-        case 'library_index':
-          cfg.library_index = (items ?? []) as LibraryItem[]
+        case 'library_index': {
+          // 本地优先：云端为空（或旧账号无索引）时不能清掉本机已导入的影片
+          const merged = new Map<string, LibraryItem>()
+          for (const x of cfg.library_index) merged.set(x.id, x)
+          for (const x of (items ?? []) as LibraryItem[]) merged.set(x.id, x)
+          cfg.library_index = [...merged.values()]
           break
+        }
         case 'preferences':
           cfg.preferences = { ...cfg.preferences, ...(row.payload as Partial<Preferences>) }
           break

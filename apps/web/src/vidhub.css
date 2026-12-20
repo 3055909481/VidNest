@@ -313,3 +313,51 @@ body { background: var(--vh-bg); }
 .vh-cast { flex: 0 0 76px; text-align: center; font-size: 11px; color: #c7c7cc; }
 .vh-cast-avatar { width: 70px; height: 70px; border-radius: 10px; background: #3a3a3c; display: grid; place-items: center; font-size: 24px; color: #8e8e93; margin-bottom: 6px; }
 .vh-file-info { color: #8e8e93; font-size: 12px; line-height: 1.8; }
+
+/* ---------- Windows / 桌面宽屏适配（手机端样式在上方保持不变） ---------- */
+.vh-avatar.lib { background: rgba(16, 185, 176, .2); color: #10b9b0; font-size: 15px; }
+@media (min-width: 900px) {
+  .app-shell { max-width: none; margin: 0; box-shadow: none; }
+  .topbar { height: 62px; padding: 0 28px; }
+  .vh-title, .vh-form-title { font-size: 19px; }
+  .vh-account { max-width: 320px; font-size: 15px; }
+  .tabbar {
+    position: sticky; top: 62px; left: auto; transform: none;
+    width: 100%; max-width: none; height: 50px; border-radius: 0;
+    border-left: none; border-right: none; box-shadow: none;
+    background: rgba(20, 20, 22, .96); justify-content: flex-start; gap: 8px; padding: 0 24px;
+  }
+  .tabbar .tab { flex: none; flex-direction: row; gap: 8px; font-size: 13px; padding: 8px 16px; border-radius: 9px; }
+  .tabbar .tab.active { background: rgba(16, 185, 176, .16); }
+  .content { padding-bottom: 32px; }
+  .page { padding: 20px 28px; max-width: 1500px; margin: 0 auto; }
+  .vh-row-head { padding: 0 28px; }
+  .row-scroll { padding-left: 28px; padding-right: 28px; gap: 16px; }
+  .vh-hero { min-height: 520px; padding-bottom: 16px; }
+  .vh-hero-info { padding-top: 240px; }
+  .vh-hero-title { font-size: 42px; }
+  .vh-hero-meta { font-size: 15px; }
+  .vh-hero-overview { max-width: 680px; font-size: 14px; -webkit-line-clamp: 4; }
+  .poster-card { flex-basis: 150px; width: 150px; }
+  .poster-title { font-size: 14px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
+  .grid .poster-card { width: 100%; }
+  .vh-continue { flex-basis: 380px; }
+  .vh-server-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  .vh-server-card { min-height: 176px; }
+  .server-list { gap: 14px; }
+  .vh-menu-mask { width: 100%; }
+  .vh-menu { right: 28px; width: 330px; }
+  .vh-subpage { max-width: none; }
+  .vh-subbody { max-width: 1000px; margin: 0 auto; }
+  .wizard { max-width: 760px; }
+  .wizard-body { max-width: 680px; margin: 0 auto; }
+  .vh-pro { max-width: 760px; margin-left: auto; margin-right: auto; }
+  .vh-group, .block { max-width: 1000px; margin-left: auto; margin-right: auto; }
+  .vh-detail-hero { min-height: 620px; }
+  .vh-detail-hero h1 { font-size: 46px; }
+  .vh-detail-body { max-width: 1100px; margin: 0 auto; }
+  .vh-player-panel { width: 430px; }
+  .vh-player-popup { right: 28px; }
+  .toast { bottom: 30px; }
+}
