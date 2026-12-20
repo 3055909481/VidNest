@@ -37,6 +37,8 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - name: Build & test Web
         working-directory: apps/web
+        env:
+          VITE_APP_VERSION: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           npm ci --no-audit --no-fund
           npm test

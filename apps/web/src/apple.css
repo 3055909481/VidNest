@@ -202,3 +202,35 @@ button:active { transform: scale(.97); }
 :root[data-platform="mobile"] .vh-sidebar-servers { display: none; }
 .tabbar .tab { min-width: 0; }
 .tabbar .tab span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 播放器弹幕层 ---------- */
+.vh-dm-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+.vh-dm-item { position: absolute; white-space: nowrap; font-weight: 600; line-height: 1.2;
+  text-shadow: 0 0 3px #000, 0 0 6px rgba(0, 0, 0, .85); will-change: transform; }
+.vh-dm-scroll { left: 100%; animation-name: vh-dm-scroll; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes vh-dm-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-100% - 100vw)); }
+}
+.vh-dm-fixed { left: 0; right: 0; text-align: center; }
+.vh-dm-block { width: 100%; background: #2c2c2e; border: none; color: #fff; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+
+/* ---------- 本机视频浏览弹窗 ---------- */
+.vh-dialog.vh-dialog-wide { width: min(620px, 100%); }
+.vh-dialog code { background: rgba(255,255,255,.08); border-radius: 5px; padding: 1px 5px; font-size: 12px; }
+.vh-local-form { display: flex; gap: 8px; margin-bottom: 10px; }
+.vh-local-form input { flex: 1; min-width: 0; }
+.vh-local-form button { border: none; border-radius: 10px; padding: 0 16px; font-size: 13px; background: rgba(255,255,255,.1); color: inherit; cursor: pointer; white-space: nowrap; }
+.vh-local-form button.primary { background: var(--apple-accent-dark); color: #fff; font-weight: 600; }
+.vh-local-path { color: #98a2b1; font-size: 12px; margin: 6px 0 8px; word-break: break-all; }
+.vh-local-list { max-height: 46vh; overflow: auto; border-top: 1px solid rgba(255,255,255,.08); }
+.vh-local-row { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: none;
+  border-bottom: 1px solid rgba(255,255,255,.06); color: inherit; padding: 10px 4px; font-size: 13px; text-align: left; cursor: pointer; }
+.vh-local-row:hover { background: rgba(255,255,255,.05); }
+.vh-local-ico { width: 22px; text-align: center; color: var(--apple-accent-dark); }
+.vh-local-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vh-local-meta { color: #8e8e93; font-size: 11px; }
+:root[data-theme="light"] .vh-local-list { border-color: rgba(0,0,0,.08); }
+:root[data-theme="light"] .vh-local-row { border-color: rgba(0,0,0,.06); }
+:root[data-theme="light"] .vh-local-row:hover { background: rgba(0,0,0,.04); }
+:root[data-theme="light"] .vh-dialog code { background: rgba(0,0,0,.06); }

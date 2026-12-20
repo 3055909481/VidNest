@@ -26,6 +26,7 @@ test('画面与字幕：F/P/S/倍速/字幕延时', () => {
   assert.equal(matchShortcut({ key: 'Enter', altKey: true }), 'fullscreen')
   assert.equal(matchShortcut({ key: 'p' }), 'pip')
   assert.equal(matchShortcut({ key: 's' }), 'screenshot')
+  assert.equal(matchShortcut({ key: 'd' }), 'danmaku')
   assert.equal(matchShortcut({ key: '[' }), 'speedDown')
   assert.equal(matchShortcut({ key: ']' }), 'speedUp')
   assert.equal(matchShortcut({ key: ',' }), 'subtitleBack')

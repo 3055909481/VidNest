@@ -4,7 +4,7 @@ export type ShortcutAction =
   | 'toggle' | 'seekBack' | 'seekForward' | 'seekBigBack' | 'seekBigForward'
   | 'volumeUp' | 'volumeDown' | 'mute' | 'fullscreen' | 'speedUp' | 'speedDown'
   | 'screenshot' | 'subtitleBack' | 'subtitleForward' | 'next' | 'prev'
-  | 'pip' | 'help' | 'close' | 'search'
+  | 'pip' | 'help' | 'close' | 'search' | 'danmaku'
 
 export interface ShortcutDef {
   action: ShortcutAction
@@ -26,6 +26,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { action: 'volumeUp', keys: ['↑'], label: '音量 +', group: '进度与音量' },
   { action: 'volumeDown', keys: ['↓'], label: '音量 -', group: '进度与音量' },
   { action: 'mute', keys: ['M'], label: '静音', group: '进度与音量' },
+  { action: 'danmaku', keys: ['D'], label: '开 / 关弹幕', group: '画面与字幕' },
   { action: 'fullscreen', keys: ['F', 'Alt + Enter'], label: '全屏', group: '画面与字幕' },
   { action: 'pip', keys: ['P'], label: '画中画', group: '画面与字幕' },
   { action: 'screenshot', keys: ['S'], label: '截图', group: '画面与字幕' },
@@ -70,6 +71,7 @@ export function matchShortcut(e: KeyLike): ShortcutAction | null {
   if (norm(k) === 'F') return 'fullscreen'
   if (norm(k) === 'P') return 'pip'
   if (norm(k) === 'S') return 'screenshot'
+  if (norm(k) === 'D') return 'danmaku'
   if (k === '[') return 'speedDown'
   if (k === ']') return 'speedUp'
   if (k === ',') return 'subtitleBack'

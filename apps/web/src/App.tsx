@@ -18,6 +18,10 @@ import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
 import DiscoverPage from './DiscoverPage'
 import { matchShortcut, shortcutGroups, type ShortcutAction } from './shortcuts'
+import { activeDanmaku, danmakuDensity, filterDanmaku, parseBlockWords, parseDanmaku, type DanmakuItem } from './danmaku'
+import { assToVtt, looksLikeAss } from './ass'
+import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
+import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
 
 type Tab = 'home' | 'discover' | 'sources' | 'servers' | 'settings'
 type AuthUser = { id: string; username: string; role: string }
@@ -86,6 +90,12 @@ export default function App() {
   const toastTimer = useRef<number | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkInput, setLinkInput] = useState('')
+  const [localOpen, setLocalOpen] = useState(false)
+  const [localDir, setLocalDir] = useState('')
+  const [localInput, setLocalInput] = useState('')
+  const [localEntries, setLocalEntries] = useState<NativeEntry[]>([])
+  const [localBusy, setLocalBusy] = useState(false)
+  const [localErr, setLocalErr] = useState('')
   const autoImported = useRef<Set<string>>(new Set())
   const importing = useRef(false)
   const cfgRef = useRef(cfg)
@@ -358,6 +368,31 @@ export default function App() {
     void refreshServer(ms)
   }
 
+  // 本机视频浏览：Windows 客户端经 Tauri 原生命令列目录，asset 协议直接播放
+  const SEP = String.fromCharCode(92)
+  const VIDEO_RE = /\.(mp4|m4v|webm|mov|mkv|avi|ts|m2ts|flv|wmv)$/i
+  const loadLocalDir = async (dir: string) => {
+    const d = dir.trim()
+    if (!d) { setLocalErr(`请输入目录路径，例如 D:${SEP}Movies 或 \\\\192.168.1.10${SEP}media`); return }
+    setLocalBusy(true); setLocalErr('')
+    try {
+      const entries = await nativeInvoke<NativeEntry[]>('list_native_dir', { path: d })
+      entries.sort((a, b) => (a.is_dir === b.is_dir ? a.name.localeCompare(b.name) : a.is_dir ? -1 : 1))
+      setLocalDir(d); setLocalInput(d); setLocalEntries(entries)
+    } catch (e) {
+      setLocalErr(String(e).replace(/^Error:/, '').trim()); setLocalEntries([])
+    }
+    setLocalBusy(false)
+  }
+  const parentDir = (d: string) => {
+    const x = d.replace(/[\\/]+$/, '')
+    const i = Math.max(x.lastIndexOf('\\'), x.lastIndexOf('/'))
+    if (i < 0) return d
+    const parent = x.slice(0, i)
+    if (/^[A-Za-z]:$/.test(parent)) return parent + '\\'
+    return parent || d
+  }
+
   const doSearch = (q: string) => {
     setSearch(q)
     if (q.trim() && !history.includes(q.trim())) {
@@ -412,7 +447,7 @@ export default function App() {
           { label: '获取云端文件源', icon: '☁', onClick: pulled },
           { label: '添加/修改文件源', icon: '＋', onClick: () => setWizard(true) },
           { label: '打开视频链接', icon: '＋', onClick: () => { setLinkInput(''); setLinkOpen(true) } },
-          { label: '打开本地视频', icon: '▤', onClick: say('本地视频请用 Windows 客户端打开') },
+          { label: '打开本地视频', icon: '▤', onClick: () => { setLocalErr(''); setLocalOpen(true) } },
           { label: '编辑', icon: '✎', onClick: () => { switchTab('sources'); notify('长按/右键文件源卡片可重命名、禁用、删除') } },
           { label: '', sep: true },
           { label: '排序', icon: '☰' },
@@ -704,6 +739,45 @@ export default function App() {
             <button className="primary" type="submit">播放</button>
           </div>
         </form>
+      </div>}
+      {localOpen && <div className="vh-dialog-mask" onClick={() => setLocalOpen(false)}>
+        <div className="vh-dialog vh-dialog-wide" onClick={(e) => e.stopPropagation()}>
+          <h3>打开本地视频</h3>
+          {!isNative
+            ? <p>本机文件夹 / SMB 共享需要 Windows 客户端直读（Tauri 原生通道）；Web 端请用「打开视频链接」或添加 WebDAV / AList 源。</p>
+            : <>
+              <p>输入或粘贴本机目录（如 <code>D:{SEP}Movies</code>）或 SMB 共享路径（如 <code>\\192.168.1.10\media</code>）。</p>
+              <form className="vh-local-form" onSubmit={(e) => { e.preventDefault(); void loadLocalDir(localInput) }}>
+                <input value={localInput} onChange={(e) => setLocalInput(e.target.value)} placeholder={`D:${SEP}Movies`} spellCheck={false} />
+                <button className="primary" type="submit" disabled={localBusy}>{localBusy ? '读取中…' : '打开'}</button>
+                {localDir && <button type="button" onClick={() => void loadLocalDir(parentDir(localDir))}>上一级</button>}
+              </form>
+              {localErr && <div className="form-error">{localErr}</div>}
+              {localDir && <div className="vh-local-path">当前目录：<code>{localDir}</code> · {localEntries.length} 项</div>}
+              <div className="vh-local-list">
+                {localEntries.map((en) => {
+                  if (en.is_dir) return (
+                    <button className="vh-local-row" key={en.path} onClick={() => void loadLocalDir(en.path)}>
+                      <span className="vh-local-ico">▸</span><span className="vh-local-name">{en.name}</span><span className="vh-local-meta">文件夹</span>
+                    </button>
+                  )
+                  if (!VIDEO_RE.test(en.name)) return null
+                  return (
+                    <button className="vh-local-row" key={en.path} onClick={() => {
+                      setLocalOpen(false)
+                      setPlayer({ url: convertFileSrc(en.path), title: en.name.replace(/\.[^.]+$/, ''), itemId: en.path })
+                    }}>
+                      <span className="vh-local-ico">▶</span><span className="vh-local-name">{en.name}</span>
+                      <span className="vh-local-meta">{fmtSize(en.size)}</span>
+                    </button>
+                  )
+                })}
+                {localDir && !localBusy && !localEntries.some((e) => e.is_dir || VIDEO_RE.test(e.name)) && !localErr
+                  && <div className="form-note">该目录没有可播放的视频文件（支持 mp4 / mkv / webm / mov / avi / ts 等）。</div>}
+              </div>
+            </>}
+          <div className="vh-dialog-actions"><button type="button" onClick={() => setLocalOpen(false)}>关闭</button></div>
+        </div>
       </div>}
       {menu && <PopupMenu items={menuItems()} side={menu === 'account' ? 'left' : 'right'} onClose={() => setMenu(null)} />}
       {toast && <div className="toast">{toast}</div>}
@@ -1274,7 +1348,24 @@ function SettingsPage(props: {
   const [serverNote, setServerNote] = useState('')
   const [testing, setTesting] = useState(false)
   const [subPage, setSubPage] = useState<string | null>(null)
+  const [updating, setUpdating] = useState(false)
+  const [updateNote, setUpdateNote] = useState('')
   const say = (s: string) => () => notify(s)
+  const checkUpdate = async () => {
+    setUpdating(true); setUpdateNote('')
+    try {
+      const r = await fetchLatestRelease()
+      if (isNewerVersion(APP_VERSION, r.tag)) {
+        setUpdateNote(`发现新版本 ${r.tag}（当前 ${APP_VERSION}），点「打开发布页」下载安装包。`)
+        notify(`发现新版本 ${r.tag}`)
+      } else {
+        setUpdateNote(`已是最新：${r.tag}（当前 ${APP_VERSION === 'dev' ? '开发版' : APP_VERSION}）`)
+      }
+    } catch (e) {
+      setUpdateNote(String(e).replace(/^Error:/, '').trim())
+    }
+    setUpdating(false)
+  }
   const doTestServer = async () => {
     setTesting(true); setServerNote('')
     const r = await testServer(serverInput)
@@ -1304,14 +1395,25 @@ function SettingsPage(props: {
       </div>
       <div className="vh-group">
         {row('隐私与安全', '◉')}{row('更多 VidNest 产品', '···')}{row('使用教程', '▤', say('教程：添加存储 → 选文件夹 → 自动入库 → 首页海报墙'))}
-        {row('分享给朋友', '↥', say(`分享：${location.origin}`))}{row('检查更新', '↑', say('当前版本由 Release 发布，检查 GitHub Releases 即可'))}
-        {row('未成年人模式', '❀')}{row('关于', 'ⓘ', say('VidNest · 客户端直连的个人影音库'))}
+        {row('分享给朋友', '↥', say(`分享：${location.origin}`))}{row('检查更新', '↑', () => { void checkUpdate() }, updating ? '…' : '›')}
+        {row('未成年人模式', '❀')}{row('关于', 'ⓘ', () => { document.querySelector('.vh-about')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) })}
         <button className="vh-row-item" onClick={user
           ? () => { logout(); notify('已退出登录，配置仅保留在本机') }
           : onLogin}>
           <span className="vh-icon" style={{ background: '#3a3a3c' }}>⏻</span>
           <span>{user ? '退出登录' : '登录 / 注册（可选，用于跨设备同步）'}</span><span className="chev">›</span>
         </button>
+      </div>
+
+      <div className="block vh-about">
+        <h3>关于与更新</h3>
+        <div className="setting-line"><span>当前版本</span><code>{APP_VERSION === 'dev' ? '开发版' : APP_VERSION}</code></div>
+        <div className="setting-line"><span>更新方式</span><span>从 GitHub Releases 下载新版安装包</span></div>
+        <div className="form-actions">
+          <button onClick={checkUpdate} disabled={updating}>{updating ? '检查中…' : '检查更新'}</button>
+          <button onClick={() => void openExternal(RELEASES_URL)}>打开发布页</button>
+        </div>
+        {updateNote && <div className="form-note">{updateNote}</div>}
       </div>
 
       <details className="help-panel">
@@ -1412,7 +1514,7 @@ function PlayerView(props: {
   const [controls, setControls] = useState(true)
   const [locked, setLocked] = useState(false)
   const [popup, setPopup] = useState<'subtitle' | 'quality' | 'speed' | 'chapters' | 'more' | null>(null)
-  const [panel, setPanel] = useState<'video' | 'audio' | 'subtitle' | null>(null)
+  const [panel, setPanel] = useState<'video' | 'audio' | 'subtitle' | 'danmaku' | null>(null)
   const [aspect, setAspect] = useState<'默认' | '拉伸' | '填充' | '16:9' | '4:3'>('默认')
   const [autoSkip, setAutoSkip] = useState(!!autoSkipIntro)
   const [introSec, setIntroSec] = useState(0)
@@ -1422,6 +1524,14 @@ function PlayerView(props: {
   const [audioDelay, setAudioDelay] = useState(0)
   const [subStyle, setSubStyle] = useState({ color: '#ffffff', border: '#000000', width: 4, size: 1, position: 1 })
   const [subEnabled, setSubEnabled] = useState(true)
+  const [danmaku, setDanmaku] = useState<DanmakuItem[]>([])
+  const [dmOn, setDmOn] = useState(true)
+  const [dmNow, setDmNow] = useState(0)
+  const [dmOpacity, setDmOpacity] = useState(0.85)
+  const [dmFontSize, setDmFontSize] = useState(24)
+  const [dmSpeed, setDmSpeed] = useState(12)
+  const [dmBlock, setDmBlock] = useState('')
+  const dmInput = useRef<HTMLInputElement>(null)
 
   const note = (s: string) => notify?.(s)
   const touch = () => {
@@ -1491,11 +1601,41 @@ function PlayerView(props: {
 
   const loadSubtitle = async (f: File) => {
     const text = await f.text()
+    let body: string
+    const isAss = looksLikeAss(text)
+    if (isAss) {
+      const vtt = assToVtt(text)
+      if (!vtt) { note('ASS 字幕解析失败：没有可用的 Dialogue 行'); return }
+      body = vtt
+    } else {
+      body = srtToVtt(text)
+    }
     if (subUrl) URL.revokeObjectURL(subUrl)
-    const url = URL.createObjectURL(new Blob([srtToVtt(text)], { type: 'text/vtt' }))
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/vtt' }))
     setSubUrl(url); setSubLabel(f.name); setSubEnabled(true); setPopup(null)
-    note(`已加载字幕：${f.name}`)
+    note(isAss ? `已加载 ASS 字幕（已转为 VTT 基础样式）：${f.name}` : `已加载字幕：${f.name}`)
   }
+
+  const loadDanmaku = async (f: File) => {
+    try {
+      const text = await f.text()
+      const list = parseDanmaku(f.name, text).sort((a, b) => a.time - b.time)
+      if (!list.length) { note('没有解析到弹幕：支持 B 站 XML 与通用 JSON'); return }
+      setDanmaku(list); setDmOn(true); setPopup(null); setPanel('danmaku')
+      note(`已加载 ${list.length} 条弹幕（约 ${danmakuDensity(list)} 条/分钟）`)
+    } catch (e) { note(`弹幕解析失败：${String(e)}`) }
+  }
+  const dmFiltered = useMemo(() => filterDanmaku(danmaku, parseBlockWords(dmBlock)), [danmaku, dmBlock])
+  useEffect(() => {
+    if (!dmOn || !dmFiltered.length) return
+    const t = window.setInterval(() => setDmNow(ref.current?.currentTime || 0), 120)
+    return () => window.clearInterval(t)
+  }, [dmOn, dmFiltered.length])
+  const dmLineH = Math.round(dmFontSize * 1.5)
+  const dmLanes = Math.max(4, Math.min(14, Math.floor((typeof window !== 'undefined' ? window.innerHeight * 0.5 : 400) / dmLineH)))
+  const dmActive = dmOn && dmFiltered.length
+    ? activeDanmaku(dmFiltered, dmNow, { scrollDuration: dmSpeed, fixedDuration: 4.5, laneCount: dmLanes })
+    : []
 
   const shiftCues = (delta: number) => {
     const v = ref.current
@@ -1576,6 +1716,7 @@ function PlayerView(props: {
         case 'next': switchVariant(1); break
         case 'prev': switchVariant(-1); break
         case 'pip': void pip(); break
+        case 'danmaku': setDmOn((v) => { note(v ? '弹幕已关闭' : '弹幕已开启'); return !v }); break
         case 'help': setHelpOpen((h) => !h); break
         case 'close':
           if (helpOpen) setHelpOpen(false)
@@ -1601,6 +1742,17 @@ function PlayerView(props: {
         onClick={(e) => { e.stopPropagation(); setControls(!controls) }}>
         {subUrl && <track kind="subtitles" src={subUrl} label={subLabel} srcLang="zh" default={subEnabled} />}
       </video>
+
+      {dmOn && dmActive.length > 0 && <div className="vh-dm-layer" aria-hidden="true">
+        {dmActive.map((d) => d.item.mode === 'scroll'
+          ? <div key={d.key} className="vh-dm-item vh-dm-scroll"
+              style={{ top: d.lane * dmLineH + 8, fontSize: dmFontSize, color: d.item.color,
+                opacity: dmOpacity, animationDuration: `${dmSpeed}s` }}>{d.item.text}</div>
+          : <div key={d.key} className="vh-dm-item vh-dm-fixed"
+              style={d.item.mode === 'top'
+                ? { top: d.lane * dmLineH + 8, fontSize: dmFontSize, color: d.item.color, opacity: dmOpacity }
+                : { bottom: d.lane * dmLineH + 96, fontSize: dmFontSize, color: d.item.color, opacity: dmOpacity }}>{d.item.text}</div>)}
+      </div>}
 
       {helpOpen && <div className="vh-shortcuts" onClick={(e) => { e.stopPropagation(); setHelpOpen(false) }}>
         <div className="vh-shortcuts-card" onClick={(e) => e.stopPropagation()}>
@@ -1694,18 +1846,21 @@ function PlayerView(props: {
           <button className="vh-popup-item" onClick={() => openPopup('chapters')}>章节 / 跳过片头</button>
           <button className="vh-popup-item" onClick={() => openPanel('audio')}>音频设置</button>
           <button className="vh-popup-item" onClick={() => openPanel('subtitle')}>字幕设置</button>
+          <button className="vh-popup-item" onClick={() => openPanel('danmaku')}>弹幕设置（D）</button>
           <button className="vh-popup-item" onClick={() => { note('下载/离线缓存请用客户端'); setPopup(null) }}>下载</button>
           <button className="vh-popup-item" onClick={() => { setPopup(null); setHelpOpen(true) }}>快捷键提示（?）</button>
         </>}
       </div>}
       <input ref={subInput} type="file" accept=".srt,.vtt,.ass,.ssa" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadSubtitle(f); e.target.value = '' }} />
+      <input ref={dmInput} type="file" accept=".xml,.json" hidden
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadDanmaku(f); e.target.value = '' }} />
 
       {panel && <div className="vh-player-panel" onClick={(e) => e.stopPropagation()}>
         <div className="vh-panel-tabs">
-          {(['video', 'audio', 'subtitle'] as const).map((p) => (
+          {(['video', 'audio', 'subtitle', 'danmaku'] as const).map((p) => (
             <button key={p} className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>
-              {p === 'video' ? '视频' : p === 'audio' ? '音频' : '字幕'}
+              {p === 'video' ? '视频' : p === 'audio' ? '音频' : p === 'subtitle' ? '字幕' : '弹幕'}
             </button>
           ))}
           <button className="vh-panel-close" onClick={() => setPanel(null)}>✕</button>
@@ -1733,6 +1888,24 @@ function PlayerView(props: {
             <button onClick={() => setAudioDelay((d) => Math.round((d - 0.1) * 10) / 10)}>−</button>
             <button onClick={() => setAudioDelay((d) => Math.round((d + 0.1) * 10) / 10)}>＋</button></div>
           <div className="vh-panel-hint">浏览器无法对音轨单独延时，数值仅供记录。</div>
+        </div>}
+        {panel === 'danmaku' && <div className="vh-panel-body">
+          <div className="vh-panel-line"><span>显示弹幕（{dmFiltered.length} 条）</span>
+            <button className={`vh-switch ${dmOn ? 'on' : ''}`} onClick={() => setDmOn(!dmOn)} /></div>
+          <div className="vh-panel-label">本地弹幕文件</div>
+          <button className="vh-panel-green" onClick={() => dmInput.current?.click()}>
+            {danmaku.length ? `已加载 ${danmaku.length} 条 · 更换文件` : '选择 .xml / .json 弹幕文件…'}
+          </button>
+          <div className="vh-panel-hint">支持 B 站弹幕 XML 与通用 JSON（[{'{'} time, text, mode, color {'}'}]）；在线弹幕源（弹弹play 等）需原生客户端。</div>
+          <div className="vh-panel-line"><span>字号 {dmFontSize}px</span>
+            <input type="range" min={14} max={40} step={1} value={dmFontSize} onChange={(e) => setDmFontSize(Number(e.target.value))} /></div>
+          <div className="vh-panel-line"><span>透明度 {Math.round(dmOpacity * 100)}%</span>
+            <input type="range" min={0.2} max={1} step={0.05} value={dmOpacity} onChange={(e) => setDmOpacity(Number(e.target.value))} /></div>
+          <div className="vh-panel-line"><span>滚动时长 {dmSpeed}s</span>
+            <input type="range" min={6} max={20} step={1} value={dmSpeed} onChange={(e) => setDmSpeed(Number(e.target.value))} /></div>
+          <div className="vh-panel-label">屏蔽词（逗号或空格分隔）</div>
+          <input className="vh-dm-block" value={dmBlock} onChange={(e) => setDmBlock(e.target.value)} placeholder="例如：剧透 广告 233" />
+          {danmaku.length > 0 && <div className="form-actions"><button onClick={() => { setDanmaku([]); setDmBlock('') }}>清除弹幕</button></div>}
         </div>}
         {panel === 'subtitle' && <div className="vh-panel-body">
           <div className="vh-panel-label">主字幕</div>

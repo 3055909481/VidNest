@@ -2,9 +2,31 @@
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![list_native_dir, connect_smb])
+        .invoke_handler(tauri::generate_handler![list_native_dir, connect_smb, open_url])
         .run(tauri::generate_context!())
         .expect("error while running VidNest desktop");
+}
+
+/// 用系统默认浏览器打开 http/https 链接（设置页「检查更新 / 打开发布页」用）。
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let u = url.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return Err("只允许打开 http/https 链接".into());
+    }
+    #[cfg(windows)]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", u])
+        .status();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(u).status();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open").arg(u).status();
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(_) => Err("系统浏览器启动失败".into()),
+        Err(e) => Err(format!("无法打开链接：{}", e)),
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -32,7 +54,8 @@ fn list_native_dir(path: String) -> Result<Vec<NativeEntry>, String> {
             Err(_) => continue,
         };
         out.push(NativeEntry {
-            path: item.file_name().to_string_lossy().into_owned(),
+            // 完整路径：前端据此进入子目录或用 asset 协议播放本地视频
+            path: item.path().to_string_lossy().into_owned(),
             name: item.file_name().to_string_lossy().into_owned(),
             is_dir: meta.is_dir(),
             size: meta.len(),
