@@ -516,6 +516,10 @@ func (s *Server) issueMediaToken(c *gin.Context) {
 		ttl = 30 * time.Minute
 	case auth.ScopeHLS:
 		ttl = 2 * time.Hour
+	case auth.ScopeTrickplay:
+		ttl = 2 * time.Hour
+	case auth.ScopeDownload:
+		ttl = 2 * time.Hour
 	default:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported media scope"})
 		return

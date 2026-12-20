@@ -25,7 +25,13 @@ services:
       - VIDNEST_AUTH_REQUIRED=true
       - VIDNEST_AUTH_ALLOW_REGISTER=${ALLOW_REGISTER:-true}
       - VIDNEST_TMDB_API_KEY=${TMDB_API_KEY:-}
+      - VIDNEST_OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY:-}
+      - VIDNEST_OPENSUBTITLES_USERNAME=${OPENSUBTITLES_USERNAME:-}
+      - VIDNEST_OPENSUBTITLES_PASSWORD=${OPENSUBTITLES_PASSWORD:-}
       - VIDNEST_STORAGE_TRANSCODE_DIR=/app/data/transcode
+      - VIDNEST_STORAGE_IMAGE_DIR=/app/data/images
+      - VIDNEST_STORAGE_TRICKPLAY_DIR=/app/data/trickplay
+      - VIDNEST_STORAGE_DOWNLOAD_DIR=/app/data/downloads
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
       interval: 15s

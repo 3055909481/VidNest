@@ -17,6 +17,7 @@
 - [x] P5 打磨：RBAC 权限 + 硬件编码器探测与回退 + Flutter TV 端 + 部署编排（nginx/compose）
 - [x] 代码审核两轮：修复认证/同步/扫描/索引/转码/媒体源等缺陷并补回归测试（193 项 Go 测试）
 - [x] P6 打磨：短时媒体令牌 + HLS 鉴权 + 转码清理；logout/refresh 轮换/设备吊销；远程源回环源桥 + 探测/截图缓存 + Alist 302 + 远程字幕；定时任务 + fsnotify 实时监控；Redis 可选缓存；Web 多源表单/剧集详情/继续观看；CI 工作流
+- [x] P6-5 可选增强：OpenSubtitles 在线字幕（搜索/下载/GBK→VTT）、TMDB 海报/背景图本地缓存、Trickplay 拖动预览雪碧图、服务端离线下载（Range 下载/取消/清理）
 
 ## 技术栈
 
@@ -63,6 +64,10 @@ cd deploy && docker compose up -d --build
 **后台任务**：`GET /api/tasks`、`POST /api/tasks/:name/run`（admin）。内置 `scan-all`（间隔 `scan.interval_minutes`）、`clean-transcode`（转码目录 24h/缩略图 7 天）、`purge-tokens`、`watch-reconcile`；`scan.watch=true` 时本地源使用 fsnotify 实时增量扫描（远程源不监控，避免风控）。
 **远程源**：探测/章节/截图/转码经仅监听 `127.0.0.1` 的回环源桥按 Range 读取，不再整文件下载；探测结果缓存到 `item.metadata.media_probe`（按 size+mtime 失效），截图缓存 7 天；远程源支持同目录外挂字幕与 GBK→UTF-8 转码纠错；AList 源可配 `config.mode=auto|redirect`，预检后仅公网可达且无凭据的直链才 302，否则回退代理。
 **缓存**：`redis.addr` 为空使用进程内内存；配置 Redis 后用于 access 黑名单/登录限流（Redis 故障自动降级为内存，重启从 DB 重载黑名单）。
+**在线字幕**：配置 `opensubtitles.api_key` 后可用；`POST /api/stream/:id/subtitles/search` 按标题/IMDb（`imdb_id`）、语言（默认 `zh-cn,zh-tw,en`）检索 OpenSubtitles；选中后经 `/api/stream/:id/subtitles/online/:fileid?mt=` 下载（scope=subtitle 媒体令牌）、自动识别 UTF-8/GBK 并转 VTT，结果磁盘缓存 30 天。
+**图片缓存**：刮削命中后把 TMDB 海报/背景图下载到 `storage.image_dir`（仅允许 `image.tmdb.org`，≤10MB，SHA-1 命名），metadata 写入 `poster_local`/`backdrop_local`，经公开端点 `GET /api/images/:name` 提供（`Cache-Control: 86400`）；Web 海报墙优先用本地缓存并在失败时回退外链。
+**Trickplay**：`POST /api/stream/:id/trickplay`（可带 `interval/width/cols/rows/force`）异步用 ffmpeg 生成 `tile_NNN.jpg` 雪碧图与 `trickplay.json`（间隔默认 10s、单帧 160 宽、5×5 网格）；`GET /api/stream/:id/trickplay` 查状态/元数据；雪碧图经 `/api/stream/:id/trickplay/:file?mt=`（scope=trickplay）访问；30 天未访问自动清理。
+**离线下载**：`POST /api/downloads {item_id}` 流式复制源文件到 `storage.download_dir/{item_id}/{name}`（进度、取消/删除、重启恢复标记中断）；`GET /api/downloads` 列表；`DELETE /api/downloads/:id` 取消并清理；文件经 `/api/stream/:id/download?mt=`（scope=download）带 `Content-Disposition` 与 Range 下载；Web 播放器提供“离线下载”按钮。
 
 ## 多端构建
 
@@ -97,8 +102,11 @@ flutter analyze && flutter test && flutter build web
 - HLS 媒体令牌 2 小时（直连 15 分钟）过期后播放器未自动续期：长时间暂停后需重新播放（重新换取令牌）
 - 多实例部署需共享 Redis；内存缓存模式下 access 黑名单与登录限流仅对单实例有效（refresh 吊销/重放检测走数据库，多实例一致）
 - 远程源回环源桥依赖 ffmpeg/ffprobe 与 server 同机/同容器可访问 `127.0.0.1`；源桥不可用时回退为整文件下载到转码目录（无大小上限）
-- 海报/背景图仍直接引用 TMDB 外链，未做持久化图片缓存（MinIO 已从编排中移除）；Trickplay 拖动缩略图、离线下载、OpenSubtitles 在线字幕、多音轨选择持久化尚未实现
-
+- 图片缓存仅接受 `image.tmdb.org` 且不做过期淘汰（仅随数据卷增长）；未接入 MinIO/对象存储（已从编排移除）
+- Trickplay 仅服务端生成 + API 访问，Web/TV 播放器进度条拖动预览尚未渲染雪碧图（客户端可按 `meta` 自行定位：`index=floor(t/interval)`、`tile=index/(cols*rows)`）；`/api/stream/:id/trickplay` 状态需手动触发或自行调度
+- 离线下载为服务端本地存储复制（不做转码/分片），占用服务端磁盘；大文件下载令牌 2 小时过期（客户端可重新换取 mt）
+- OpenSubtitles 需自备 API Key 且受其配额限制；字幕匹配按标题/IMDb 自动选择首条文件，未做多版本人工确认；磁盘缓存按 30 天清理
+- 多音轨选择仍不做持久化；`POST /api/stream/:id/trickplay` 与下载任务为单实例内存状态（重启后已完成的雪碧图/文件可从磁盘恢复，运行中的任务标记失败/中断）
 ## License
 
 TBD

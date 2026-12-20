@@ -11,6 +11,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// ImageCache 图片缓存能力（由 images.Cache 实现，server 注入；可为 nil）
+type ImageCache interface {
+	Fetch(ctx context.Context, rawURL string) (name string, err error)
+}
+
 // Scraper 刮削服务
 type Scraper struct {
 	db     *gorm.DB
@@ -19,6 +24,7 @@ type Scraper struct {
 	sem    chan struct{} // 并发限流
 	cache  map[string]cacheEntry
 	mu     sync.Mutex
+	images ImageCache
 }
 
 type cacheEntry struct {
@@ -35,6 +41,26 @@ func NewScraper(db *gorm.DB, client *TMDbClient, workers int, log *slog.Logger) 
 		sem:   make(chan struct{}, workers),
 		cache: make(map[string]cacheEntry),
 	}
+}
+
+// SetImageCache 注入图片缓存：刮削命中后下载海报/背景图到本地并写入 *_local 字段
+func (s *Scraper) SetImageCache(c ImageCache) { s.images = c }
+
+// cacheImage 下载图片到缓存并记录本地路径（失败仅告警，不影响刮削结果）
+func (s *Scraper) cacheImage(ctx context.Context, meta model.JSONMap, key, imgURL string) {
+	if s.images == nil || imgURL == "" {
+		return
+	}
+	ictx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	name, err := s.images.Fetch(ictx, imgURL)
+	if err != nil {
+		if s.log != nil {
+			s.log.Warn("cache image failed", "key", key, "url", imgURL, "err", err)
+		}
+		return
+	}
+	meta[key+"_local"] = "/api/images/" + name
 }
 
 // searchCached 带 24h TTL 缓存的搜索
@@ -119,6 +145,8 @@ func (s *Scraper) ScrapeItem(ctx context.Context, item model.Item) ScrapeResult 
 	meta["poster_url"] = PosterURL(best.PosterPath, "w500")
 	meta["backdrop_url"] = PosterURL(best.BackdropPath, "w780")
 	meta["matched_score"] = res.Score
+	s.cacheImage(ctx, meta, "poster", meta["poster_url"].(string))
+	s.cacheImage(ctx, meta, "backdrop", meta["backdrop_url"].(string))
 
 	updates := map[string]any{
 		"title":    best.Title,

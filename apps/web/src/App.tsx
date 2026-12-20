@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, API_ORIGIN, deviceId, getTokens, hasToken, saveTokens, type ContinueItem } from './api'
+import { api, API_ORIGIN, absUrl, deviceId, getTokens, hasToken, saveTokens, type ContinueItem } from './api'
 import type { MediaItem, ShowGroup } from './types'
 import Player from './Player'
 import Login from './Login'
@@ -14,12 +14,25 @@ interface AuthUser {
 }
 
 function Poster({ item, onClick }: { item: MediaItem; onClick: () => void }) {
+  const rawLocal = item.metadata?.poster_local
   const rawPoster = item.metadata?.poster_url
-  const poster = typeof rawPoster === 'string' ? rawPoster : ''
+  const local = typeof rawLocal === 'string' ? absUrl(rawLocal) : ''
+  const remote = typeof rawPoster === 'string' ? rawPoster : ''
+  // 优先本地缓存图片（/api/images/…），失败回退 TMDB 外链
+  const [poster, setPoster] = useState(local || remote)
+  useEffect(() => { setPoster(local || remote) }, [local, remote])
   return (
     <div className="card" title={item.path} onClick={onClick} style={{ cursor: 'pointer' }}>
       <div className="poster">
-        {poster && <img className="poster-img" src={poster} alt="" loading="lazy" />}
+        {poster && (
+          <img
+            className="poster-img"
+            src={poster}
+            alt=""
+            loading="lazy"
+            onError={() => { if (remote && poster !== remote) setPoster(remote) }}
+          />
+        )}
         <span className="badge">{item.kind === 'movie' ? '电影' : `S${item.season ?? 0}E${item.episode ?? 0}`}</span>
         <span className="poster-title">{item.title}</span>
       </div>

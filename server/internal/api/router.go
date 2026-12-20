@@ -19,12 +19,14 @@ import (
 	"github.com/3055909481/VidNest/server/internal/auth"
 	"github.com/3055909481/VidNest/server/internal/cache"
 	"github.com/3055909481/VidNest/server/internal/config"
+	"github.com/3055909481/VidNest/server/internal/images"
 	"github.com/3055909481/VidNest/server/internal/media"
 	"github.com/3055909481/VidNest/server/internal/metadata"
 	"github.com/3055909481/VidNest/server/internal/model"
 	"github.com/3055909481/VidNest/server/internal/scanner"
 	"github.com/3055909481/VidNest/server/internal/search"
 	"github.com/3055909481/VidNest/server/internal/source"
+	"github.com/3055909481/VidNest/server/internal/subtitles"
 	"github.com/3055909481/VidNest/server/internal/tasks"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -45,7 +47,15 @@ type Server struct {
 	bridge     *media.Bridge
 	scheduler  *tasks.Scheduler
 	watchers   *watchManager
-	log        *slog.Logger
+	images     *images.Cache
+	trickplay  *media.TrickplayManager
+	downloads  *media.DownloadManager
+	onlineSubs *subtitles.Client
+	// 各功能数据目录（New 中确定，保证与配置/转码目录同级）
+	imageDir     string
+	trickplayDir string
+	downloadDir  string
+	log          *slog.Logger
 }
 
 func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
@@ -54,6 +64,22 @@ func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
 	if outputRoot == "" {
 		outputRoot = "./data/transcode"
 	}
+	baseDir := filepath.Dir(outputRoot)
+	imageDir := cfg.Storage.ImageDir
+	if imageDir == "" {
+		imageDir = filepath.Join(baseDir, "images")
+	}
+	trickplayDir := cfg.Storage.TrickplayDir
+	if trickplayDir == "" {
+		trickplayDir = filepath.Join(baseDir, "trickplay")
+	}
+	downloadDir := cfg.Storage.DownloadDir
+	if downloadDir == "" {
+		downloadDir = filepath.Join(baseDir, "downloads")
+	}
+	imgCache := images.New(imageDir)
+	scraper := metadata.NewScraper(db, client, cfg.TMDb.Workers, log)
+	scraper.SetImageCache(imgCache)
 	meiliEnabled := cfg.Meilisearch.URL != ""
 	searchClient := search.New(cfg.Meilisearch.URL, cfg.Meilisearch.APIKey, "vidnest_items")
 	indexer := search.NewIndexer(db, searchClient, log, meiliEnabled)
@@ -72,14 +98,21 @@ func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
 	log.Info("cache store ready", "backend", store.Name())
 	srv := &Server{
 		db: db, cfg: cfg, cache: store, scanner: scanner.New(db, cfg),
-		scraper:    metadata.NewScraper(db, client, cfg.TMDb.Workers, log),
-		transcoder: media.NewTranscoder(outputRoot, 2),
-		indexer:    indexer,
-		auth:       auth.NewManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMin, cfg.JWT.RefreshTTLDays),
-		wsHub:      newWSHub(),
-		bridge:     media.NewBridge(log),
-		scheduler:  tasks.NewScheduler(log),
-		log:        log,
+		scraper:      scraper,
+		transcoder:   media.NewTranscoder(outputRoot, 2),
+		indexer:      indexer,
+		auth:         auth.NewManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMin, cfg.JWT.RefreshTTLDays),
+		wsHub:        newWSHub(),
+		bridge:       media.NewBridge(log),
+		scheduler:    tasks.NewScheduler(log),
+		images:       imgCache,
+		trickplay:    media.NewTrickplayManager(trickplayDir),
+		downloads:    media.NewDownloadManager(downloadDir),
+		onlineSubs:   subtitles.NewClient(cfg.OpenSubtitles.APIKey, cfg.OpenSubtitles.Username, cfg.OpenSubtitles.Password, cfg.OpenSubtitles.BaseURL),
+		imageDir:     imageDir,
+		trickplayDir: trickplayDir,
+		downloadDir:  downloadDir,
+		log:          log,
 	}
 	// 重启后恢复未过期的 access 黑名单到缓存
 	srv.loadRevocations()
@@ -107,7 +140,8 @@ func (s *Server) Router() *http.Server {
 	r.POST("/api/auth/register", s.register)
 	r.POST("/api/auth/login", s.login)
 	r.POST("/api/auth/refresh", s.refresh)
-	r.GET("/ws/sync", s.wsSync) // token 通过 ?token= 传递（浏览器 WS 不能自定义头）
+	r.GET("/ws/sync", s.wsSync)                    // token 通过 ?token= 传递（浏览器 WS 不能自定义头）
+	r.GET("/api/images/:name", s.serveCachedImage) // 本地缓存的海报/背景图（随机 SHA-1 文件名）
 
 	// 媒体端点：独立鉴权（?mt=短时媒体令牌，或 Authorization 头）；HLS 分片不再静态公开
 	mediaG := r.Group("/api/stream")
@@ -117,6 +151,9 @@ func (s *Server) Router() *http.Server {
 		mediaG.GET("/:id/screenshot", s.mediaAuth(auth.ScopeScreenshot), s.getScreenshot)
 		mediaG.GET("/:id/hls/index.m3u8", s.mediaAuth(auth.ScopeHLS), s.serveHLSPlaylist)
 		mediaG.GET("/:id/hls/:seg", s.mediaAuth(auth.ScopeHLS), s.serveHLSSegment)
+		mediaG.GET("/:id/subtitles/online/:fileid", s.mediaAuth(auth.ScopeSubtitle), s.getOnlineSubtitle)
+		mediaG.GET("/:id/trickplay/:file", s.mediaAuth(auth.ScopeTrickplay), s.serveTrickplayFile)
+		mediaG.GET("/:id/download", s.mediaAuth(auth.ScopeDownload), s.serveDownload)
 	}
 
 	// ---------- 认证保护 ----------
@@ -159,7 +196,18 @@ func (s *Server) Router() *http.Server {
 	api.POST("/stream/:id/transcode/stop", s.stopTranscode)
 	api.GET("/stream/:id/transcode", s.getTranscode)
 	api.GET("/stream/:id/subtitles", s.listSubtitles)
+	api.POST("/stream/:id/subtitles/search", s.searchOnlineSubtitles)
 	api.GET("/stream/:id/chapters", s.getChapters)
+	api.POST("/stream/:id/trickplay", s.startTrickplay)
+	api.GET("/stream/:id/trickplay", s.getTrickplay)
+
+	downloads := api.Group("/downloads")
+	{
+		downloads.POST("", s.createDownload)
+		downloads.GET("", s.listDownloads)
+		downloads.GET("/:id", s.getDownload)
+		downloads.DELETE("/:id", s.deleteDownload)
+	}
 
 	playback := api.Group("/playback")
 	{

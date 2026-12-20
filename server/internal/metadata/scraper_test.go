@@ -155,3 +155,62 @@ func TestScraper_UnsupportedKind(t *testing.T) {
 		t.Error("unsupported kind should produce error")
 	}
 }
+
+type fakeImageCache struct {
+	calls []string
+	fail  bool
+}
+
+func (f *fakeImageCache) Fetch(ctx context.Context, rawURL string) (string, error) {
+	f.calls = append(f.calls, rawURL)
+	if f.fail {
+		return "", context.DeadlineExceeded
+	}
+	return "0123456789abcdef0123456789abcdef01234567.jpg", nil
+}
+
+func TestScrapeItem_CachesImages(t *testing.T) {
+	db := setupScraperDB(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"results":[{"id":1,"title":"Dune","release_date":"2021-10-22","poster_path":"/p.jpg","backdrop_path":"/b.jpg"}]}`))
+	}))
+	defer srv.Close()
+	client := &TMDbClient{BaseURL: srv.URL, APIKey: "k", HTTP: srv.Client()}
+	s := NewScraper(db, client, 1, silentLogger())
+	ic := &fakeImageCache{}
+	s.SetImageCache(ic)
+
+	src := model.MediaSource{ID: uuid.New(), Kind: "local", Name: "s", Config: model.JSONMap{}, Enabled: true}
+	db.Create(&src)
+	item := model.Item{ID: uuid.New(), SourceID: src.ID, Kind: "movie", Path: "Dune.2021.mkv", Title: "Dune", Available: true, Metadata: model.JSONMap{}}
+	db.Create(&item)
+
+	res := s.ScrapeItem(context.Background(), item)
+	if !res.Matched {
+		t.Fatalf("not matched: %+v", res)
+	}
+	if len(ic.calls) != 2 {
+		t.Errorf("image cache calls = %d, want 2 (%v)", len(ic.calls), ic.calls)
+	}
+	var got model.Item
+	db.First(&got, "id = ?", item.ID)
+	want := "/api/images/0123456789abcdef0123456789abcdef01234567.jpg"
+	if got.Metadata["poster_local"] != want || got.Metadata["backdrop_local"] != want {
+		t.Errorf("local images metadata = poster:%v backdrop:%v", got.Metadata["poster_local"], got.Metadata["backdrop_local"])
+	}
+
+	// 图片下载失败不影响刮削结果，也不写 *_local
+	s2 := NewScraper(db, client, 1, silentLogger())
+	s2.SetImageCache(&fakeImageCache{fail: true})
+	item2 := model.Item{ID: uuid.New(), SourceID: src.ID, Kind: "movie", Path: "Dune.2.mkv", Title: "Dune", Available: true, Metadata: model.JSONMap{}}
+	db.Create(&item2)
+	res2 := s2.ScrapeItem(context.Background(), item2)
+	if !res2.Matched || res2.Error != "" {
+		t.Errorf("scrape with failing image cache = %+v", res2)
+	}
+	var got2 model.Item
+	db.First(&got2, "id = ?", item2.ID)
+	if _, ok := got2.Metadata["poster_local"]; ok {
+		t.Error("poster_local should not be set when image fetch fails")
+	}
+}

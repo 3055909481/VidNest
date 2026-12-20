@@ -21,6 +21,12 @@ tmdb:
   api_key: ""              # 填入 TMDB API Key；为空时刮削返回未匹配
   workers: 4
 
+opensubtitles:
+  api_key: ""              # OpenSubtitles API Key；为空时在线字幕禁用
+  username: ""
+  password: ""
+  base_url: ""             # 留空使用官方 https://api.opensubtitles.com/api/v1
+
 storage:
   endpoint: "localhost:9000"
   access_key: "vidnest"
@@ -28,6 +34,9 @@ storage:
   bucket: "vidnest"
   use_ssl: false
   transcode_dir: "./data/transcode"
+  image_dir: "./data/images"          # TMDB 海报/背景图本地缓存（原 MinIO 角色）
+  trickplay_dir: "./data/trickplay"   # 拖动预览雪碧图
+  download_dir: "./data/downloads"    # 离线下载文件
 
 jwt:
   secret: "change-me-in-production"

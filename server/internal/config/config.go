@@ -31,6 +31,13 @@ type Config struct {
 		APIKey  string `mapstructure:"api_key"`
 		Workers int    `mapstructure:"workers"`
 	} `mapstructure:"tmdb"`
+	// OpenSubtitles 在线字幕（api_key 为空时在线字幕禁用）
+	OpenSubtitles struct {
+		APIKey   string `mapstructure:"api_key"`
+		Username string `mapstructure:"username"`
+		Password string `mapstructure:"password"`
+		BaseURL  string `mapstructure:"base_url"`
+	} `mapstructure:"opensubtitles"`
 	Storage struct {
 		Endpoint     string `mapstructure:"endpoint"`
 		AccessKey    string `mapstructure:"access_key"`
@@ -38,6 +45,9 @@ type Config struct {
 		Bucket       string `mapstructure:"bucket"`
 		UseSSL       bool   `mapstructure:"use_ssl"`
 		TranscodeDir string `mapstructure:"transcode_dir"`
+		ImageDir     string `mapstructure:"image_dir"`     // 海报/背景图本地缓存
+		TrickplayDir string `mapstructure:"trickplay_dir"` // 拖动预览缩略图雪碧图
+		DownloadDir  string `mapstructure:"download_dir"`  // 离线下载文件
 	} `mapstructure:"storage"`
 	JWT struct {
 		Secret         string `mapstructure:"secret"`
@@ -80,7 +90,8 @@ func Load(path string) (*Config, error) {
 		"redis.addr", "redis.password", "redis.db",
 		"meilisearch.url", "meilisearch.api_key",
 		"tmdb.api_key", "tmdb.workers",
-		"storage.transcode_dir",
+		"opensubtitles.api_key", "opensubtitles.username", "opensubtitles.password", "opensubtitles.base_url",
+		"storage.transcode_dir", "storage.image_dir", "storage.trickplay_dir", "storage.download_dir",
 		"jwt.secret", "jwt.access_ttl_min", "jwt.refresh_ttl_days",
 		"auth.required", "auth.allow_register",
 		"scan.workers", "scan.interval_minutes", "scan.watch",
@@ -94,6 +105,9 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("database.driver", "postgres")
 	v.SetDefault("database.sqlite_path", "./data/vidnest.db")
 	v.SetDefault("tmdb.workers", 4)
+	v.SetDefault("storage.image_dir", "./data/images")
+	v.SetDefault("storage.trickplay_dir", "./data/trickplay")
+	v.SetDefault("storage.download_dir", "./data/downloads")
 	v.SetDefault("auth.required", true)
 	v.SetDefault("auth.allow_register", true)
 	v.SetDefault("jwt.secret", "change-me-in-production")

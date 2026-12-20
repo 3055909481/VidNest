@@ -60,7 +60,7 @@ export function withMt(url: string, mt?: string): string {
   return u + (u.includes('?') ? '&' : '?') + 'mt=' + encodeURIComponent(mt)
 }
 
-export type MediaScope = 'direct' | 'hls' | 'subtitle' | 'screenshot'
+export type MediaScope = 'direct' | 'hls' | 'subtitle' | 'screenshot' | 'trickplay' | 'download'
 
 // 换取短时媒体令牌（scope + item 绑定）
 export async function fetchMediaToken(itemId: string, scope: MediaScope): Promise<string> {
@@ -206,10 +206,71 @@ export const api = {
   transcodeStatus: (id: string) => get<TranscodeTask>(`/stream/${id}/transcode`),
   screenshotUrl: (id: string, tSec: number) => absUrl(`/api/stream/${id}/screenshot?t=${tSec}`),
   stopTranscode: (id: string) => post<{ stopped: boolean }>(`/stream/${id}/transcode/stop`),
+  // ---- 在线字幕（OpenSubtitles）----
+  searchSubtitles: (id: string, query = '', languages?: string[]) =>
+    post<{ items: OnlineSubtitleResult[]; total: number }>(`/stream/${id}/subtitles/search`, { query, languages }),
+  // ---- Trickplay 拖动预览雪碧图 ----
+  startTrickplay: (id: string, opts?: TrickplayOptions & { force?: boolean }) =>
+    post<TrickplayTask>(`/stream/${id}/trickplay`, opts ?? {}),
+  trickplayStatus: (id: string) => get<TrickplayTask>(`/stream/${id}/trickplay`),
+  // ---- 离线下载 ----
+  createDownload: (itemId: string) => post<DownloadTask>('/downloads', { item_id: itemId }),
+  downloads: () => get<ListResponse<DownloadTask>>('/downloads'),
+  downloadStatus: (id: string) => get<DownloadTask>(`/downloads/${encodeURIComponent(id)}`),
+  deleteDownload: (id: string) => del<{ deleted: boolean }>(`/downloads/${encodeURIComponent(id)}`),
+}
+
+export interface OnlineSubtitleResult {
+  file_id: number
+  language: string
+  release?: string
+  file_name?: string
+  download_count: number
+  hearing_impaired: boolean
+  title?: string
+  url: string
+}
+
+export interface TrickplayOptions {
+  interval?: number
+  width?: number
+  cols?: number
+  rows?: number
+}
+
+export interface TrickplayMeta {
+  interval: number
+  width: number
+  height: number
+  cols: number
+  rows: number
+  tile_count: number
+  files: string[]
+  generated_at: string
+}
+
+export interface TrickplayTask {
+  item_id: string
+  status: 'running' | 'done' | 'failed'
+  error?: string
+  meta?: TrickplayMeta
+  base_url?: string
+}
+
+export interface DownloadTask {
+  id: string
+  item_id: string
+  file_name: string
+  status: 'running' | 'done' | 'failed' | 'canceled'
+  bytes_total: number
+  bytes_done: number
+  error?: string
+  started_at: string
+  finished_at?: string
 }
 
 export interface SubtitleEntry {
-  source: 'sidecar' | 'embedded'
+  source: 'sidecar' | 'embedded' | 'online'
   name?: string
   index?: number
   format: string

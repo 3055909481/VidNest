@@ -152,3 +152,5 @@ input:focus { border-color: #2d6cdf; }
 .progress { height: 4px; background: #2c323d; border-radius: 2px; overflow: hidden; width: 100%; }
 .progress span { display: block; height: 100%; background: #2d6cdf; }
 .poster-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+
+.player-msg { color: #8b93a1; font-size: 12px; }

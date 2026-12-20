@@ -35,6 +35,10 @@ export default function Player({ item, onNext, onClose }: Props) {
   const [audioIndex, setAudioIndex] = useState(-1)
   const [audioTracks, setAudioTracks] = useState<number[]>([])
   const [trackSrc, setTrackSrc] = useState<string | undefined>(undefined)
+  const [onlineMsg, setOnlineMsg] = useState('')
+  const [onlineLoading, setOnlineLoading] = useState(false)
+  const [dlMsg, setDlMsg] = useState('')
+  const [dlBusy, setDlBusy] = useState(false)
 
   const saveTimer = useRef<number | null>(null)
   const versionRef = useRef<number>(0)
@@ -269,10 +273,82 @@ export default function Player({ item, onNext, onClose }: Props) {
     }
   }, [trackSrc])
 
+  // 搜索 OpenSubtitles 在线字幕并追加到字幕列表（选中后复用同一字幕轨加载逻辑）
+  const searchOnlineSubtitles = async () => {
+    setOnlineLoading(true)
+    setOnlineMsg('')
+    try {
+      const res = await api.searchSubtitles(item.id)
+      if (!res.items.length) {
+        setOnlineMsg('未找到在线字幕')
+        return
+      }
+      const added: SubtitleEntry[] = []
+      const baseIndex = subtitles.length
+      res.items.forEach((r) => {
+        if (subtitles.some((s) => s.url === r.url) || added.some((s) => s.url === r.url)) return
+        added.push({
+          source: 'online',
+          name: `${r.language}${r.release ? ' · ' + r.release : ''}`,
+          format: 'vtt',
+          language: r.language,
+          url: r.url,
+        })
+      })
+      if (!added.length) {
+        setOnlineMsg('在线字幕已在列表中')
+        return
+      }
+      setSubtitles((prev) => [...prev, ...added])
+      setSubIndex(baseIndex)
+      setOnlineMsg(`已加载 ${added.length} 条在线字幕`)
+    } catch (e) {
+      const msg = String(e)
+      setOnlineMsg(msg.includes('not configured') ? '未配置 OpenSubtitles API Key' : `在线字幕搜索失败：${msg}`)
+    } finally {
+      setOnlineLoading(false)
+    }
+  }
+
+  // 离线下载到服务端本地，完成后用短时 download 令牌打开下载链接
+  const startDownload = async () => {
+    if (dlBusy) return
+    setDlBusy(true)
+    setDlMsg('创建离线下载…')
+    try {
+      let task = await api.createDownload(item.id)
+      for (let i = 0; i < 1800; i++) {
+        if (task.status === 'done') break
+        if (task.status === 'failed' || task.status === 'canceled') {
+          setDlMsg(`下载失败：${task.error ?? task.status}`)
+          return
+        }
+        const doneMb = (task.bytes_done / 1048576).toFixed(1)
+        const totalMb = task.bytes_total > 0 ? (task.bytes_total / 1048576).toFixed(1) : '?'
+        setDlMsg(`离线下载中 ${doneMb}/${totalMb} MB`)
+        await new Promise((r) => setTimeout(r, 1000))
+        task = await api.downloadStatus(item.id)
+      }
+      if (task.status !== 'done') {
+        setDlMsg('下载仍在后台进行，可稍后查看')
+        return
+      }
+      const mt = await fetchMediaToken(item.id, 'download')
+      setDlMsg(`下载完成：${task.file_name}`)
+      window.open(withMt(`/api/stream/${item.id}/download`, mt), '_blank')
+    } catch (e) {
+      setDlMsg(`离线下载失败：${String(e)}`)
+    } finally {
+      setDlBusy(false)
+    }
+  }
+
   const subLabel = (s: SubtitleEntry) =>
     s.source === 'sidecar'
       ? s.name ?? '外挂字幕'
-      : `${s.language || '内封'}${s.title ? ' · ' + s.title : ''} #${s.index}`
+      : s.source === 'online'
+        ? `在线 · ${s.name ?? s.language ?? '字幕'}`
+        : `${s.language || '内封'}${s.title ? ' · ' + s.title : ''} #${s.index}`
 
   return (
     <div className="player-overlay">
@@ -314,7 +390,7 @@ export default function Player({ item, onNext, onClose }: Props) {
           <select value={subIndex} onChange={(e) => setSubIndex(Number(e.target.value))}>
             <option value={-1}>关闭</option>
             {subtitles.map((s, i) => (
-              <option key={`${s.source}-${s.name ?? s.index}`} value={i}>{subLabel(s)}</option>
+              <option key={`${s.source}-${i}-${s.name ?? s.index ?? 'sub'}`} value={i}>{subLabel(s)}</option>
             ))}
           </select>
         </label>
@@ -342,6 +418,14 @@ export default function Player({ item, onNext, onClose }: Props) {
             setError(`截图失败：${String(e)}`)
           }
         }}>截图</button>
+        <button onClick={searchOnlineSubtitles} disabled={onlineLoading}>
+          {onlineLoading ? '搜索字幕中…' : '在线字幕'}
+        </button>
+        <button onClick={startDownload} disabled={dlBusy}>
+          {dlBusy ? '下载中…' : '离线下载'}
+        </button>
+        {onlineMsg && <span className="player-msg">{onlineMsg}</span>}
+        {dlMsg && <span className="player-msg">{dlMsg}</span>}
         {countdown !== null && nextItem && (
           <button onClick={() => { onNext?.(nextItem); setCountdown(null) }}>
             {countdown}s 后播放下一集：{nextItem.title}

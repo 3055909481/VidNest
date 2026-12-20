@@ -27,6 +27,8 @@ const (
 	ScopeHLS        = "hls"
 	ScopeSubtitle   = "subtitle"
 	ScopeScreenshot = "screenshot"
+	ScopeTrickplay  = "trickplay"
+	ScopeDownload   = "download"
 )
 
 // Claims 自定义 JWT 载荷

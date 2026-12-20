@@ -56,7 +56,9 @@ func (s *Server) jobScanAll(ctx context.Context) (string, error) {
 func (s *Server) jobCleanTranscode(ctx context.Context) (string, error) {
 	dirs := s.transcoder.CleanupStaleDirs(24 * time.Hour)
 	thumbs := s.cleanupThumbnails(7 * 24 * time.Hour)
-	return fmt.Sprintf("transcode_dirs=%d thumbnails=%d", dirs, thumbs), nil
+	trick := cleanupStaleTree(s.trickplayDir, 30*24*time.Hour)
+	subs := cleanupStaleTree(s.subtitleCacheDir(), 30*24*time.Hour)
+	return fmt.Sprintf("transcode_dirs=%d thumbnails=%d trickplay=%d subtitles=%d", dirs, thumbs, trick, subs), nil
 }
 
 func (s *Server) jobPurgeTokens(ctx context.Context) (string, error) {

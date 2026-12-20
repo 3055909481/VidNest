@@ -98,3 +98,32 @@ func TestWeakJWTSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestStorageAndOpenSubtitlesConfig(t *testing.T) {
+	t.Setenv("VIDNEST_STORAGE_IMAGE_DIR", "/tmp/img")
+	t.Setenv("VIDNEST_STORAGE_TRICKPLAY_DIR", "/tmp/tp")
+	t.Setenv("VIDNEST_STORAGE_DOWNLOAD_DIR", "/tmp/dl")
+	t.Setenv("VIDNEST_OPENSUBTITLES_API_KEY", "os-key")
+	t.Setenv("VIDNEST_OPENSUBTITLES_BASE_URL", "https://os.example/v1")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Storage.ImageDir != "/tmp/img" || cfg.Storage.TrickplayDir != "/tmp/tp" || cfg.Storage.DownloadDir != "/tmp/dl" {
+		t.Errorf("storage dirs = %+v", cfg.Storage)
+	}
+	if cfg.OpenSubtitles.APIKey != "os-key" || cfg.OpenSubtitles.BaseURL != "https://os.example/v1" {
+		t.Errorf("opensubtitles = %+v", cfg.OpenSubtitles)
+	}
+	// 未设置环境变量时使用默认目录
+	for _, k := range []string{"VIDNEST_STORAGE_IMAGE_DIR", "VIDNEST_STORAGE_TRICKPLAY_DIR", "VIDNEST_STORAGE_DOWNLOAD_DIR"} {
+		t.Setenv(k, "")
+	}
+	cfg2, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg2.Storage.ImageDir != "./data/images" || cfg2.Storage.TrickplayDir != "./data/trickplay" || cfg2.Storage.DownloadDir != "./data/downloads" {
+		t.Errorf("default dirs = %+v", cfg2.Storage)
+	}
+}

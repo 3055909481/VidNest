@@ -145,6 +145,11 @@ func (s *Server) thumbDir() string {
 	return filepath.Join(filepath.Dir(s.transcodeDir()), "thumbnails")
 }
 
+// subtitleCacheDir 在线字幕磁盘缓存根目录
+func (s *Server) subtitleCacheDir() string {
+	return filepath.Join(filepath.Dir(s.transcodeDir()), "subtitles")
+}
+
 // screenshotCached 截取指定秒数的画面并缓存为 JPEG；同一秒第二次直接命中缓存
 func (s *Server) screenshotCached(ctx context.Context, item model.Item, tSec float64) ([]byte, error) {
 	sec := int64(math.Floor(tSec))
