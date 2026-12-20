@@ -73,6 +73,12 @@ export interface Preferences {
   autoSkipIntro: boolean
   rate: number
   backgroundStyle: 'landscape' | 'portrait'
+  /** 通用 / 播放设置（可选字段，旧配置自动回落默认值） */
+  showHero?: boolean
+  hideSpoiler?: boolean
+  showRatingBadge?: boolean
+  showMoreRatings?: boolean
+  seekSeconds?: number
 }
 
 export const DEFAULT_SECTIONS: SectionPref[] = [

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
 } from './api'
@@ -14,6 +14,7 @@ import { importServerLibrary, isServerItem, serverIdOf, serverSourceId } from '.
 import { SERVER_SPECS, parseServerAddress, serverSpecOf } from './storageCatalog'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
+import SettingsSubPage from './SettingsSubPage'
 
 type Tab = 'home' | 'sources' | 'servers' | 'settings'
 type AuthUser = { id: string; username: string; role: string }
@@ -194,6 +195,21 @@ export default function App() {
       if (!src) { notify('找不到该影片对应的文件源'); return }
       setPlayer({ url: await playUrl(src, it.path), title: it.title, itemId: it.id })
     } catch (e) { notify(`无法播放：${String(e)}`) }
+  }
+
+  // 资源页「重新扫描文件」：对齐 VidHub 的 Rescan Files
+  const rescanAll = async () => {
+    notify('正在重新扫描全部文件源…')
+    let total = 0
+    for (const s of cfg.file_sources) {
+      try {
+        const videos = await listVideos(s, s.folders)
+        const fresh = await scrapeFiles(cfg, s, videos)
+        update((d) => { d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...fresh] }, ['library_index'])
+        total += fresh.length
+      } catch { /* 单个源失败不影响其它源 */ }
+    }
+    notify(`扫描完成，媒体库共 ${total} 部影片`)
   }
 
   // 服务器媒体库导入主页海报墙：添加/编辑/刷新服务器后都会自动执行
@@ -414,6 +430,12 @@ export default function App() {
           <SettingsPage cfg={cfg} user={user} update={update} notify={notify} logout={logout}
             onLogin={() => setLoginOpen(true)} excluded={excludedServers}
             onToggleServer={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
+            onPull={() => { void pullConfig().then(setCfg); notify('已从云端拉取最新配置') }}
+            onPushAll={() => {
+              for (const k of ['file_sources', 'media_servers', 'library_index', 'preferences', 'playback']) void pushConfig(k)
+              notify('已将本机配置推送到云端')
+            }}
+            onRescanAll={() => void rescanAll()}
             onReset={() => update((d) => { Object.assign(d, emptyConfig()) }, ['file_sources', 'media_servers', 'library_index', 'preferences'])} />
         )}
       </main>
@@ -432,6 +454,11 @@ export default function App() {
       {detail && (
         <DetailView item={detail} items={items} playback={playback} onClose={() => setDetail(null)}
           onPlay={() => void startPlay(detail)} onOpen={setDetail}
+          notify={notify}
+          onMark={(played) => update((d) => {
+            const cur = d.playback[detail.id] || { positionMs: 0, durationMs: 0, played: false, favorite: false }
+            d.playback[detail.id] = { ...cur, played }
+          }, ['playback'])}
           onFavorite={() => update((d) => {
             const cur = d.playback[detail.id] || { positionMs: 0, durationMs: 0, played: false, favorite: false }
             d.playback[detail.id] = { ...cur, favorite: !cur.favorite }
@@ -439,6 +466,8 @@ export default function App() {
       )}
       {player && (
         <PlayerView state={player} rate={cfg.preferences.rate} onClose={() => setPlayer(null)}
+          items={items} notify={notify} autoSkipIntro={cfg.preferences.autoSkipIntro}
+          onSwitch={(it) => { void startPlay(it); setDetail(null) }}
           onProgress={(pos, dur) => update((d) => {
             const cur = d.playback[player.itemId] || { positionMs: 0, durationMs: 0, played: false, favorite: false }
             d.playback[player.itemId] = { ...cur, positionMs: pos, durationMs: dur, played: dur > 0 && pos / dur > 0.95 ? true : cur.played }
@@ -665,41 +694,83 @@ function SearchPage(props: {
 function DetailView(props: {
   item: LibraryItem; items: LibraryItem[]; playback: ClientConfig['playback']
   onClose: () => void; onPlay: () => void; onOpen: (i: LibraryItem) => void; onFavorite: () => void
+  onMark?: (played: boolean) => void; notify?: (s: string) => void
 }) {
-  const { item, items, playback, onClose, onPlay, onOpen, onFavorite } = props
+  const { item, items, playback, onClose, onPlay, onOpen, onFavorite, onMark, notify } = props
   const [fullOverview, setFullOverview] = useState(false)
+  const [more, setMore] = useState(false)
   const episodes = item.showId ? items.filter((i) => i.showId === item.showId).sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0)) : []
   const seasons = [...new Set(episodes.map((e) => e.season ?? 1))]
   const [season, setSeason] = useState(item.season ?? seasons[0] ?? 1)
   const fav = playback[item.id]?.favorite
+  const played = playback[item.id]?.played
+  const variants = items.filter((i) => i.title === item.title)
+  const related = items.filter((i) => i.id !== item.id && i.kind === item.kind).slice(0, 12)
+  const note = (s: string) => notify?.(s)
   return (
-    <div className="overlay detail-overlay">
-      <div className="detail-bg" style={{ backgroundImage: `url(${posterOf(item)})` }} />
-      <button className="close-x" onClick={onClose}>✕</button>
-      <div className="detail-body">
-        <div className="detail-poster">
-          {posterOf(item) ? <img src={posterOf(item)} alt={item.title} /> : <div className="poster-fallback large">{item.title.slice(0, 2)}</div>}
-        </div>
-        <div className="detail-info">
-          <div className="hero-kicker">{item.kind === 'episode' ? '电视剧' : '电影'}</div>
-          <h1>{item.title}{item.year ? ` (${item.year})` : ''}</h1>
-          <div className="hero-meta">
-            {item.rating ? <span>★ {item.rating.toFixed(1)}</span> : null}
+    <div className="overlay detail-overlay vh-detail">
+      <div className="vh-detail-bg" style={{ backgroundImage: `url(${posterOf(item)})` }} />
+      <div className="vh-detail-scroll">
+        <div className="vh-detail-hero">
+          <div className="vh-detail-top">
+            <button onClick={onClose}>‹</button>
+            <span className="vh-spacer" />
+            <button onClick={() => setMore(true)}>···</button>
+          </div>
+          <h1>{item.title}</h1>
+          <div className="vh-detail-meta">
+            {item.rating ? <span>★ {Number(item.rating).toFixed(1)}</span> : null}
             {item.year ? <span>{item.year}</span> : null}
-            {item.genres?.map((g) => <span className="pill" key={g}>{g}</span>)}
+            {(item.genres || []).slice(0, 4).map((g) => <span key={g}>{g}</span>)}
           </div>
-          <div className="detail-actions">
-            <button className="primary" onClick={onPlay}>▶ 播放</button>
-            <button className="ghost" onClick={onFavorite}>{fav ? '★ 已收藏' : '☆ 收藏'}</button>
+          <div className="vh-detail-sub">{fmtSize(item.size)} · {item.name}</div>
+          <button className="vh-play-big" onClick={onPlay}>▶ 播放</button>
+          <div className="vh-detail-icons">
+            <button onClick={onFavorite} title="收藏">{fav ? '♥' : '♡'}</button>
+            <button onClick={() => onMark?.(!played)} title="标记观看状态">{played ? '⚑' : '⚐'}</button>
           </div>
-          {item.overview && <div className="overview" onClick={() => setFullOverview(true)}>
-            <h3>剧情简介</h3><p>{item.overview.slice(0, 220)}{item.overview.length > 220 ? '… 点击查看完整内容' : ''}</p>
+        </div>
+        <div className="vh-detail-body">
+          {item.overview && <div className="vh-overview" onClick={() => setFullOverview(true)}>
+            {item.overview.slice(0, 220)}{item.overview.length > 220 ? '… 点击查看完整内容' : ''}
           </div>}
-          {item.cast && item.cast.length > 0 && <div className="cast"><h3>演职人员</h3><p>{item.cast.join(' · ')}</p></div>}
-          <div className="file-info"><h3>文件信息</h3>
-            <div>名称：{item.name}</div><div>路径：{item.path}</div><div>大小：{fmtSize(item.size)}</div>
+          <div className="vh-scores">
+            {item.rating ? <span className="vh-score">TMDB <b>{Number(item.rating).toFixed(1)}</b></span> : null}
+            {item.year ? <span className="vh-score">年份 <b>{item.year}</b></span> : null}
+            <span className="vh-score">类型 <b>{item.kind === 'episode' ? '电视剧' : '电影'}</b></span>
+            <span className="vh-score">大小 <b>{fmtSize(item.size)}</b></span>
           </div>
-          {episodes.length > 1 && <div className="episodes">
+          <h3>资源</h3>
+          <div className="chips">
+            <button className="chip active" onClick={onPlay}>{item.name}</button>
+            {variants.filter((v) => v.id !== item.id).map((v) => (
+              <button className="chip" key={v.id} onClick={() => onOpen(v)}>{v.name}</button>
+            ))}
+          </div>
+          {item.cast && item.cast.length > 0 && <>
+            <h3>演职人员</h3>
+            <div className="row-scroll" style={{ padding: 0 }}>
+              {item.cast.map((c) => <div className="vh-cast" key={c}>
+                <div className="vh-cast-avatar">{c.slice(0, 1)}</div><span>{c}</span>
+              </div>)}
+            </div>
+          </>}
+          {related.length > 0 && <>
+            <h3>相关影片</h3>
+            <div className="row-scroll" style={{ padding: 0 }}>
+              {related.map((it) => (
+                <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
+                  <div className="poster-box">
+                    {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+                  </div>
+                  <div className="poster-title">{it.title}</div>
+                </button>
+              ))}
+            </div>
+          </>}
+          <h3>文件信息</h3>
+          <div className="vh-file-info"><div>名称：{item.name}</div><div>路径：{item.path}</div><div>大小：{fmtSize(item.size)}</div></div>
+          {episodes.length > 1 && <>
             <h3>剧集快速选择</h3>
             <div className="chips">{seasons.map((s) => <button key={s} className={s === season ? 'chip active' : 'chip'} onClick={() => setSeason(s)}>第 {s} 季</button>)}</div>
             <div className="ep-grid">{episodes.filter((e) => (e.season ?? 1) === season).map((e) => (
@@ -707,10 +778,15 @@ function DetailView(props: {
                 E{String(e.episode ?? 1).padStart(2, '0')}<span>{e.title}</span>
               </button>
             ))}</div>
-          </div>}
+          </>}
         </div>
       </div>
       {fullOverview && <div className="modal" onClick={() => setFullOverview(false)}><div className="modal-card"><h3>剧情简介</h3><p>{item.overview}</p></div></div>}
+      {more && <PopupMenu onClose={() => setMore(false)} items={[
+        { label: '下载', icon: '↓', onClick: () => note('离线下载请使用 Windows / Android 客户端') },
+        { label: '标记为已观看', icon: '⚑', onClick: () => onMark?.(true) },
+        { label: '标记为未观看', icon: '⚐', onClick: () => onMark?.(false) },
+      ]} />}
     </div>
   )
 }
@@ -948,12 +1024,14 @@ function SettingsPage(props: {
   update: (mutate: (d: ClientConfig) => void, keys: string[]) => void
   notify: (s: string) => void; logout: () => void; onLogin: () => void; excluded: string[]
   onToggleServer: (id: string) => void; onReset: () => void
+  onPull: () => void; onPushAll: () => void; onRescanAll: () => void
 }) {
-  const { cfg, user, update, notify, logout, onLogin, excluded, onToggleServer, onReset } = props
+  const { cfg, user, update, notify, logout, onLogin, excluded, onToggleServer, onReset, onPull, onPushAll, onRescanAll } = props
   const p = cfg.preferences
   const [serverInput, setServerInput] = useState(() => currentServerDisplay())
   const [serverNote, setServerNote] = useState('')
   const [testing, setTesting] = useState(false)
+  const [subPage, setSubPage] = useState<string | null>(null)
   const say = (s: string) => () => notify(s)
   const doTestServer = async () => {
     setTesting(true); setServerNote('')
@@ -963,7 +1041,7 @@ function SettingsPage(props: {
     setTesting(false)
   }
   const row = (label: string, icon: string, onClick?: () => void, tail = '›') => (
-    <button className="vh-row-item" key={label} onClick={onClick || say(`${label}：设置暂未开放`)}>
+    <button className="vh-row-item" key={label} onClick={onClick || (() => setSubPage(label))}>
       <span className="vh-icon" style={{ background: '#3a3a3c' }}>{icon}</span><span>{label}</span><span className="chev">{tail}</span>
     </button>
   )
@@ -1060,38 +1138,294 @@ function SettingsPage(props: {
           <div className="form-actions"><button className="danger" onClick={() => { if (confirm('清空本机配置？')) onReset() }}>清空本机配置</button></div>
         </div>
       </details>
+      {subPage && <SettingsSubPage name={subPage} onClose={() => setSubPage(null)} cfg={cfg}
+        update={update} notify={notify} onPull={onPull} onPushAll={onPushAll} onRescanAll={onRescanAll} />}
     </div>
   )
 }
 
 // ---------- 沉浸式播放器 ----------
 
+function fmtClock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+}
+
 function PlayerView(props: {
   state: PlayerState; rate: number; onClose: () => void
   onProgress: (pos: number, dur: number) => void
+  items?: LibraryItem[]; onSwitch?: (it: LibraryItem) => void
+  notify?: (s: string) => void; autoSkipIntro?: boolean
 }) {
-  const { state, rate, onClose, onProgress } = props
+  const { state, rate, onClose, onProgress, items = [], onSwitch, notify, autoSkipIntro } = props
   const ref = useRef<HTMLVideoElement>(null)
+  const subInput = useRef<HTMLInputElement>(null)
+  const hideTimer = useRef<number | null>(null)
+  const lastReport = useRef(0)
+  const [playing, setPlaying] = useState(true)
+  const [pos, setPos] = useState(0)
+  const [dur, setDur] = useState(0)
+  const [speed, setSpeed] = useState(rate || 1)
+  const [controls, setControls] = useState(true)
+  const [locked, setLocked] = useState(false)
+  const [popup, setPopup] = useState<'subtitle' | 'quality' | 'speed' | 'chapters' | 'more' | null>(null)
+  const [panel, setPanel] = useState<'video' | 'audio' | 'subtitle' | null>(null)
+  const [aspect, setAspect] = useState<'默认' | '拉伸' | '填充' | '16:9' | '4:3'>('默认')
+  const [autoSkip, setAutoSkip] = useState(!!autoSkipIntro)
+  const [introSec, setIntroSec] = useState(0)
+  const [subLabel, setSubLabel] = useState('')
+  const [subUrl, setSubUrl] = useState('')
+  const [subDelay, setSubDelay] = useState(0)
+  const [audioDelay, setAudioDelay] = useState(0)
+  const [subStyle, setSubStyle] = useState({ color: '#ffffff', border: '#000000', width: 4, size: 1, position: 1 })
+  const [subEnabled, setSubEnabled] = useState(true)
+
+  const note = (s: string) => notify?.(s)
+  const touch = () => {
+    setControls(true)
+    if (hideTimer.current !== null) clearTimeout(hideTimer.current)
+    if (!popup && !panel) hideTimer.current = window.setTimeout(() => setControls(false), 4200)
+  }
+  useEffect(() => { touch(); return () => { if (hideTimer.current !== null) clearTimeout(hideTimer.current) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const v = ref.current
+    if (v) v.playbackRate = speed
+  }, [speed])
+
+  const onTime = () => {
+    const v = ref.current
     if (!v) return
-    v.playbackRate = rate
-    let last = 0
-    const tick = () => {
-      const now = Date.now()
-      if (now - last > 5000 && v.duration) {
-        last = now
-        onProgress(Math.floor(v.currentTime * 1000), Math.floor(v.duration * 1000))
-      }
+    const ms = v.currentTime * 1000
+    setPos(ms)
+    if (autoSkip && introSec > 0 && v.currentTime < introSec - 0.3) { v.currentTime = introSec; return }
+    const now = Date.now()
+    if (now - lastReport.current > 5000 && v.duration) {
+      lastReport.current = now
+      onProgress(ms, v.duration * 1000)
     }
-    v.addEventListener('timeupdate', tick)
-    return () => v.removeEventListener('timeupdate', tick)
-  }, [rate, onProgress])
+  }
+
+  const seek = (ms: number) => {
+    const v = ref.current
+    if (v && v.duration) { v.currentTime = ms / 1000; setPos(ms) }
+  }
+  const skip = (sec: number) => { const v = ref.current; if (v) v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + sec)) }
+  const toggle = () => {
+    const v = ref.current
+    if (!v) return
+    if (v.paused) { void v.play(); setPlaying(true) } else { v.pause(); setPlaying(false) }
+  }
+
+  const screenshot = () => {
+    const v = ref.current
+    if (!v) return
+    try {
+      const c = document.createElement('canvas')
+      c.width = v.videoWidth; c.height = v.videoHeight
+      c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height)
+      const a = document.createElement('a')
+      a.href = c.toDataURL('image/png')
+      a.download = `${state.title || 'screenshot'}-${fmtClock(pos).replace(/:/g, '-')}.png`
+      a.click()
+      note('截图已保存')
+    } catch { note('截图失败：该视频源不允许跨域读取画面，请用客户端截图功能') }
+  }
+
+  const pip = async () => {
+    const v = ref.current
+    if (!v) return
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture()
+      else await v.requestPictureInPicture()
+    } catch { note('当前浏览器不支持画中画') }
+  }
+
+  const srtToVtt = (text: string): string => {
+    const body = text.replace(/\r/g, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
+    return body.startsWith('WEBVTT') ? body : 'WEBVTT\n\n' + body
+  }
+
+  const loadSubtitle = async (f: File) => {
+    const text = await f.text()
+    if (subUrl) URL.revokeObjectURL(subUrl)
+    const url = URL.createObjectURL(new Blob([srtToVtt(text)], { type: 'text/vtt' }))
+    setSubUrl(url); setSubLabel(f.name); setSubEnabled(true); setPopup(null)
+    note(`已加载字幕：${f.name}`)
+  }
+
+  const shiftCues = (delta: number) => {
+    const v = ref.current
+    const track = v?.textTracks?.[0]
+    if (!track?.cues) { note('没有可调整的字幕'); return }
+    for (const cue of Array.from(track.cues) as VTTCue[]) { cue.startTime += delta; cue.endTime += delta }
+    setSubDelay((d) => Math.round((d + delta) * 10) / 10)
+  }
+
+  const variants = items.filter((i) => i.title === state.title || i.id === state.itemId)
+  const aspectStyle: CSSProperties = aspect === '填充' ? { objectFit: 'cover' }
+    : aspect === '拉伸' ? { objectFit: 'fill' }
+      : aspect === '16:9' ? { objectFit: 'contain', aspectRatio: '16/9' }
+        : aspect === '4:3' ? { objectFit: 'contain', aspectRatio: '4/3' }
+          : { objectFit: 'contain' }
+
+  useEffect(() => {
+    const style = document.createElement('style')
+    style.textContent = `.vh-player video::cue { color: ${subStyle.color}; font-size: ${subStyle.size}em; text-shadow: 0 0 ${subStyle.width}px ${subStyle.border}, 0 0 ${subStyle.width}px ${subStyle.border}; }`
+    document.head.appendChild(style)
+    return () => { document.head.removeChild(style) }
+  }, [subStyle])
+
+  const openPopup = (p: typeof popup) => { setPopup(popup === p ? null : p); setPanel(null); touch() }
+  const openPanel = (p: typeof panel) => { setPanel(panel === p ? null : p); setPopup(null); touch() }
+
   return (
-    <div className="overlay player-overlay">
-      <div className="player-top"><span>{state.title}</span><button className="close-x" onClick={onClose}>✕</button></div>
-      <video ref={ref} className="player-video" src={state.url} controls autoPlay playsInline />
-      <div className="player-bottom">直接连接来源播放 · 进度自动跨设备同步</div>
+    <div className="overlay player-overlay vh-player" onMouseMove={touch} onClick={touch}>
+      <video ref={ref} className="vh-video" src={state.url} style={aspectStyle} autoPlay playsInline
+        onLoadedMetadata={(e) => setDur(e.currentTarget.duration * 1000)}
+        onTimeUpdate={onTime} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onClick={(e) => { e.stopPropagation(); setControls(!controls) }}>
+        {subUrl && <track kind="subtitles" src={subUrl} label={subLabel} srcLang="zh" default={subEnabled} />}
+      </video>
+
+      {controls && !locked && <div className="vh-player-ui" onClick={(e) => e.stopPropagation()}>
+        <div className="vh-player-top">
+          <button onClick={onClose}>←</button>
+          <strong>{state.title}</strong>
+          <span className="vh-player-net">直连播放</span>
+          <button onClick={() => note('投屏需 Windows / Android / Android TV 客户端')}>▣</button>
+          <button onClick={() => openPopup('more')}>···</button>
+        </div>
+        <div className="vh-player-side left">
+          <button title="锁定控件" onClick={() => setLocked(true)}>🔒</button>
+          <button title="字幕设置" className="on" onClick={() => openPanel('subtitle')}>字</button>
+        </div>
+        <div className="vh-player-side right">
+          <button title="截图" onClick={screenshot}>▧</button>
+          <button title="画中画" onClick={() => void pip()}>▢</button>
+        </div>
+        <div className="vh-player-bottom">
+          <div className="vh-progress-row">
+            <span>{fmtClock(pos)}</span>
+            <input type="range" min={0} max={Math.max(1, dur)} value={pos} onChange={(e) => seek(Number(e.target.value))} />
+            <span>{fmtClock(dur)}</span>
+          </div>
+          <div className="vh-controls-row">
+            <button onClick={() => openPopup('subtitle')} title="字幕">▤</button>
+            <button onClick={() => openPopup('quality')} title="资源/画质">{variants.length > 1 ? `${variants.length} 个资源` : '原画'}</button>
+            <div className="vh-center-controls">
+              <button onClick={() => skip(-10)}>⏮</button>
+              <button className="play" onClick={toggle}>{playing ? '⏸' : '▶'}</button>
+              <button onClick={() => skip(10)}>⏭</button>
+            </div>
+            <button onClick={() => openPopup('speed')}>{speed.toFixed(1)}x</button>
+            <button className={subEnabled ? 'on' : ''} onClick={() => {
+              const v = ref.current
+              if (v?.textTracks?.[0]) { v.textTracks[0].mode = subEnabled ? 'hidden' : 'showing'; setSubEnabled(!subEnabled) }
+              else openPanel('subtitle')
+            }}>▭</button>
+            <button onClick={() => openPanel('video')}>▣</button>
+          </div>
+        </div>
+      </div>}
+      {locked && <button className="vh-unlock" onClick={(e) => { e.stopPropagation(); setLocked(false) }}>🔒 点击解锁</button>}
+
+      {popup && <div className="vh-player-popup" onClick={(e) => e.stopPropagation()}>
+        {popup === 'subtitle' && <>
+          <div className="vh-popup-head">字幕 / 音轨</div>
+          {subLabel ? <button className="vh-popup-item checked" onClick={() => setPopup(null)}>✓ {subLabel}</button>
+            : <div className="vh-popup-empty">当前没有外挂字幕</div>}
+          <div className="sep" />
+          <button className="vh-popup-item" onClick={() => note('在线字幕搜索需配置 OpenSubtitles，并在客户端中使用')}>搜索在线字幕…</button>
+          <button className="vh-popup-item" onClick={() => subInput.current?.click()}>加载本地字幕…</button>
+        </>}
+        {popup === 'quality' && <>
+          <div className="vh-popup-head">资源</div>
+          {variants.length ? variants.map((v) => (
+            <button className="vh-popup-item" key={v.id} onClick={() => { onSwitch?.(v); setPopup(null) }}>
+              {v.id === state.itemId ? '✓ ' : ''}{v.name}
+            </button>
+          )) : <div className="vh-popup-empty">未找到其它版本</div>}
+        </>}
+        {popup === 'speed' && <>
+          <div className="vh-popup-head">倍速</div>
+          {[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((r) => (
+            <button className={`vh-popup-item ${r === speed ? 'checked' : ''}`} key={r}
+              onClick={() => { setSpeed(r); setPopup(null) }}>{r === speed ? '✓ ' : ''}{r.toFixed(1)}x</button>
+          ))}
+        </>}
+        {popup === 'chapters' && <>
+          <div className="vh-popup-head">章节</div>
+          <div className="vh-popup-empty">当前视频没有章节数据（需影视服务器章节信息）</div>
+        </>}
+        {popup === 'more' && <>
+          <button className="vh-popup-item" onClick={() => openPopup('chapters')}>章节 / 跳过片头</button>
+          <button className="vh-popup-item" onClick={() => openPanel('audio')}>音频设置</button>
+          <button className="vh-popup-item" onClick={() => openPanel('subtitle')}>字幕设置</button>
+          <button className="vh-popup-item" onClick={() => { note('下载/离线缓存请用客户端'); setPopup(null) }}>下载</button>
+        </>}
+      </div>}
+      <input ref={subInput} type="file" accept=".srt,.vtt,.ass,.ssa" hidden
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadSubtitle(f); e.target.value = '' }} />
+
+      {panel && <div className="vh-player-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="vh-panel-tabs">
+          {(['video', 'audio', 'subtitle'] as const).map((p) => (
+            <button key={p} className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>
+              {p === 'video' ? '视频' : p === 'audio' ? '音频' : '字幕'}
+            </button>
+          ))}
+          <button className="vh-panel-close" onClick={() => setPanel(null)}>✕</button>
+        </div>
+        {panel === 'video' && <div className="vh-panel-body">
+          <div className="vh-panel-label">屏幕宽高比</div>
+          <div className="vh-panel-chips">
+            {(['默认', '拉伸', '填充', '16:9', '4:3'] as const).map((a) => (
+              <button className={aspect === a ? 'on' : ''} key={a} onClick={() => setAspect(a)}>{a}</button>
+            ))}
+          </div>
+          <div className="vh-panel-line"><span>自动跳过片头片尾</span>
+            <button className={`vh-switch ${autoSkip ? 'on' : ''}`} onClick={() => setAutoSkip(!autoSkip)} /></div>
+          <div className="vh-panel-label">自定义片头秒数</div>
+          <div className="vh-stepper"><span>{introSec}</span><button onClick={() => setIntroSec(Math.max(0, introSec - 5))}>−</button>
+            <button onClick={() => setIntroSec(introSec + 5)}>＋</button>
+            <button className="wide" onClick={() => setIntroSec(Math.floor((ref.current?.currentTime || 0)))}>使用当前时间</button></div>
+          <div className="vh-panel-hint">片头秒数仅对本次播放生效；开启后进入片头区间会自动跳到该时间点。</div>
+        </div>}
+        {panel === 'audio' && <div className="vh-panel-body">
+          <div className="vh-panel-label">音轨</div>
+          <div className="vh-panel-value">由浏览器解码，内封音轨切换需原生客户端</div>
+          <div className="vh-panel-label">音频延迟</div>
+          <div className="vh-stepper"><span>{audioDelay.toFixed(1)}</span>
+            <button onClick={() => setAudioDelay((d) => Math.round((d - 0.1) * 10) / 10)}>−</button>
+            <button onClick={() => setAudioDelay((d) => Math.round((d + 0.1) * 10) / 10)}>＋</button></div>
+          <div className="vh-panel-hint">浏览器无法对音轨单独延时，数值仅供记录。</div>
+        </div>}
+        {panel === 'subtitle' && <div className="vh-panel-body">
+          <div className="vh-panel-label">主字幕</div>
+          <button className="vh-panel-green" onClick={() => subInput.current?.click()}>{subLabel || '加载本地字幕…'}</button>
+          <div className="vh-panel-label">字幕延时</div>
+          <div className="vh-stepper"><span>{subDelay.toFixed(1)}</span>
+            <button onClick={() => shiftCues(-0.1)}>−</button><button onClick={() => shiftCues(0.1)}>＋</button></div>
+          <div className="vh-panel-label">字幕样式</div>
+          <div className="vh-panel-line"><span>字体颜色</span><input type="color" value={subStyle.color}
+            onChange={(e) => setSubStyle({ ...subStyle, color: e.target.value })} /></div>
+          <div className="vh-panel-line"><span>边框颜色</span><input type="color" value={subStyle.border}
+            onChange={(e) => setSubStyle({ ...subStyle, border: e.target.value })} /></div>
+          <div className="vh-panel-line"><span>边框宽度 {subStyle.width.toFixed(1)}</span>
+            <input type="range" min={0} max={10} step={0.5} value={subStyle.width}
+              onChange={(e) => setSubStyle({ ...subStyle, width: Number(e.target.value) })} />
+            <button onClick={() => setSubStyle({ ...subStyle, width: 4 })}>重置</button></div>
+          <div className="vh-panel-line"><span>字幕尺寸 {subStyle.size.toFixed(1)}</span>
+            <input type="range" min={0.5} max={2} step={0.1} value={subStyle.size}
+              onChange={(e) => setSubStyle({ ...subStyle, size: Number(e.target.value) })} />
+            <button onClick={() => setSubStyle({ ...subStyle, size: 1 })}>重置</button></div>
+          <div className="vh-panel-line"><span>字幕位置 {subStyle.position.toFixed(1)}</span>
+            <input type="range" min={0} max={2} step={0.1} value={subStyle.position}
+              onChange={(e) => setSubStyle({ ...subStyle, position: Number(e.target.value) })} /></div>
+        </div>}
+      </div>}
     </div>
   )
 }
