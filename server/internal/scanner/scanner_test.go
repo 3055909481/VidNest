@@ -154,3 +154,42 @@ func TestScanSource_EmptyRoot(t *testing.T) {
 		t.Errorf("result = %+v, want zero", res)
 	}
 }
+
+func TestScanSource_OfflineRemoteMarksUnavailable(t *testing.T) {
+	db := setupScannerDB(t)
+	src := model.MediaSource{
+		ID: uuid.New(), Kind: "alist", Name: "offline", Enabled: true,
+		Config: model.JSONMap{"url": "http://127.0.0.1:1"},
+	}
+	db.Create(&src)
+	// 预先有 2 个可用条目
+	db.Create(&model.Item{ID: uuid.New(), SourceID: src.ID, Kind: "movie", Path: "a.mkv", Available: true, Metadata: model.JSONMap{}})
+	db.Create(&model.Item{ID: uuid.New(), SourceID: src.ID, Kind: "movie", Path: "b.mkv", Available: true, Metadata: model.JSONMap{}})
+
+	res, err := New(db, testConfig()).ScanSource(context.Background(), src)
+	if err != nil {
+		t.Fatalf("offline scan should not return error: %v", err)
+	}
+	if res.MarkedOff != 2 {
+		t.Errorf("MarkedOff = %d, want 2", res.MarkedOff)
+	}
+	var available int64
+	db.Model(&model.Item{}).Where("source_id = ? AND available = ?", src.ID, true).Count(&available)
+	if available != 0 {
+		t.Errorf("available items = %d, want 0 after offline", available)
+	}
+	// 记录未删除
+	var total int64
+	db.Model(&model.Item{}).Where("source_id = ?", src.ID).Count(&total)
+	if total != 2 {
+		t.Errorf("items = %d, want 2 (should keep records)", total)
+	}
+}
+
+func TestScanSource_UnsupportedKind(t *testing.T) {
+	db := setupScannerDB(t)
+	src := model.MediaSource{ID: uuid.New(), Kind: "ftp", Config: model.JSONMap{}}
+	if _, err := New(db, testConfig()).ScanSource(context.Background(), src); err == nil {
+		t.Error("unsupported kind should error")
+	}
+}

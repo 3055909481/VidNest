@@ -25,25 +25,46 @@ func New(db *gorm.DB, cfg *config.Config) *Scanner {
 
 // ScanResult 扫描结果
 type ScanResult struct {
-	Added   int `json:"added"`
-	Updated int `json:"updated"`
-	Skipped int `json:"skipped"`
-	Total   int `json:"total"`
+	Added     int `json:"added"`
+	Updated   int `json:"updated"`
+	Skipped   int `json:"skipped"`
+	Total     int `json:"total"`
+	MarkedOff int `json:"marked_offline"` // 源离线时标记为不可用的条目数
 }
 
 // ScanSource 增量扫描：新增或 mtime/size 变化才更新
 func (s *Scanner) ScanSource(ctx context.Context, src model.MediaSource) (ScanResult, error) {
 	var res ScanResult
-	root, _ := src.Config["root"].(string)
-	if root == "" {
-		return res, context.Canceled
-	}
-	srcImpl := source.NewLocal(root, s.cfg.Scan.VideoExts)
-	entries, err := srcImpl.List(ctx, root)
+	srcImpl, err := source.New(src.Kind, src.Config, s.cfg.Scan.VideoExts)
 	if err != nil {
 		return res, err
 	}
+	// 扫描起点：local 用 root，远程源用根目录 "/"
+	scanRoot := source.ConfigString(src.Config, "root")
+	if scanRoot == "" {
+		scanRoot = source.ConfigString(src.Config, "path")
+	}
+	if scanRoot == "" {
+		scanRoot = "/"
+	}
+	entries, err := srcImpl.List(ctx, scanRoot)
+	if err != nil {
+		// 远程源离线：标记该源所有条目为不可用，不删除记录
+		if src.Kind != "local" {
+			r := s.db.Model(&model.Item{}).Where("source_id = ? AND available = ?", src.ID, true).
+				Update("available", false)
+			if r.Error == nil {
+				res.MarkedOff = int(r.RowsAffected)
+			}
+			return res, nil
+		}
+		return res, err
+	}
 	res.Total = len(entries)
+	// 源恢复：先把所有旧条目标记可用，后面按实际条目增量更新
+	if src.Kind != "local" {
+		s.db.Model(&model.Item{}).Where("source_id = ?", src.ID).Update("available", true)
+	}
 
 	var existing []model.Item
 	if err := s.db.Where("source_id = ?", src.ID).Find(&existing).Error; err != nil {

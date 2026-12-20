@@ -156,7 +156,10 @@ func TestCreateSourceValidation(t *testing.T) {
 		body string
 		code int
 	}{
-		{"non-local source", `{"kind":"webdav","name":"x","config":{"root":"/tmp"}}`, 400},
+		{"webdav missing url", `{"kind":"webdav","name":"x","config":{"root":"/tmp"}}`, 400},
+		{"alist missing url", `{"kind":"alist","name":"x","config":{}}`, 400},
+		{"smb missing host", `{"kind":"smb","name":"x","config":{}}`, 400},
+		{"unsupported kind", `{"kind":"ftp","name":"x","config":{}}`, 400},
 		{"missing root", `{"kind":"local","name":"x","config":{}}`, 400},
 		{"missing name", `{"kind":"local","config":{"root":"/tmp"}}`, 400},
 	}
@@ -165,6 +168,27 @@ func TestCreateSourceValidation(t *testing.T) {
 			code, _ := doJSON(t, *h, "POST", "/api/sources", tt.body)
 			if code != tt.code {
 				t.Errorf("status = %d, want %d", code, tt.code)
+			}
+		})
+	}
+}
+
+func TestCreateMultiSources(t *testing.T) {
+	h, _ := setupTestServer(t)
+	cases := []struct {
+		kind string
+		cfg  string
+	}{
+		{"webdav", `{"url":"http://example.com/dav","username":"u","password":"p"}`},
+		{"alist", `{"url":"http://example.com","token":"t"}`},
+		{"smb", `{"host":"nas.local","share":"media","username":"u","password":"p"}`},
+	}
+	for _, tt := range cases {
+		t.Run(tt.kind, func(t *testing.T) {
+			body := `{"kind":"` + tt.kind + `","name":"test","config":` + tt.cfg + `}`
+			code, res := doJSON(t, *h, "POST", "/api/sources", body)
+			if code != 201 {
+				t.Errorf("status = %d body = %v", code, res)
 			}
 		})
 	}

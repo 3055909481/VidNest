@@ -3,8 +3,12 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +21,7 @@ import (
 	"github.com/3055909481/VidNest/server/internal/metadata"
 	"github.com/3055909481/VidNest/server/internal/model"
 	"github.com/3055909481/VidNest/server/internal/scanner"
+	"github.com/3055909481/VidNest/server/internal/search"
 	"github.com/3055909481/VidNest/server/internal/source"
 	"gorm.io/gorm"
 )
@@ -24,9 +29,10 @@ import (
 type Server struct {
 	db      *gorm.DB
 	cfg     *config.Config
-	scanner *scanner.Scanner
+	scanner    *scanner.Scanner
 	scraper    *metadata.Scraper
 	transcoder *media.Transcoder
+	indexer    *search.Indexer
 	log        *slog.Logger
 }
 
@@ -36,10 +42,25 @@ func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
 	if outputRoot == "" {
 		outputRoot = "./data/transcode"
 	}
+	meiliEnabled := cfg.Meilisearch.URL != ""
+	searchClient := search.New(cfg.Meilisearch.URL, cfg.Meilisearch.APIKey, "vidnest_items")
+	indexer := search.NewIndexer(db, searchClient, log, meiliEnabled)
+	if meiliEnabled {
+		if err := indexer.EnsureIndex(context.Background()); err != nil {
+			log.Warn("meilisearch init failed, search will use DB fallback", "err", err)
+		} else {
+			go func() {
+				if _, err := indexer.Rebuild(context.Background()); err != nil {
+					log.Warn("search index rebuild failed", "err", err)
+				}
+			}()
+		}
+	}
 	return &Server{
 		db: db, cfg: cfg, scanner: scanner.New(db, cfg),
 		scraper: metadata.NewScraper(db, client, cfg.TMDb.Workers, log),
 		transcoder: media.NewTranscoder(outputRoot, 2),
+		indexer: indexer,
 		log: log,
 	}
 }
@@ -76,10 +97,14 @@ func (s *Server) Router() *http.Server {
 	{
 		lib.GET("/movies", s.listMovies)
 		lib.GET("/shows", s.listShows)
+		lib.GET("/shows/:id/seasons", s.listSeasons)
+		lib.GET("/shows/:id/seasons/:season/episodes", s.listEpisodes)
+		lib.GET("/shows/:id/missing", s.missingEpisodes)
 		lib.GET("/items/:id", s.getItem)
 	}
 
 	r.GET("/api/search", s.search)
+	r.POST("/api/search/reindex", s.reindex)
 	r.GET("/api/stream/:id", s.stream)
 	r.GET("/api/stream/:id/direct", s.streamDirect)
 	r.GET("/api/stream/:id/probe", s.streamProbe)
@@ -130,13 +155,9 @@ func (s *Server) createSource(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	if req.Kind != "local" {
-		c.JSON(400, gin.H{"error": "only 'local' source is supported in P0"})
-		return
-	}
-	root, ok := req.Config["root"].(string)
-	if !ok || root == "" {
-		c.JSON(400, gin.H{"error": "config.root is required"})
+	// 工厂会校验各源的必需配置（local.root / webdav.url / alist.url / smb.host+share）
+	if _, err := source.New(req.Kind, req.Config, s.cfg.Scan.VideoExts); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 	src := model.MediaSource{Kind: req.Kind, Name: req.Name, Config: model.JSONMap(req.Config), Enabled: true}
@@ -216,6 +237,7 @@ func (s *Server) deleteSource(c *gin.Context) {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	s.indexer.RemoveBySource(context.Background(), id.String())
 	c.JSON(200, gin.H{"deleted": true})
 }
 
@@ -236,6 +258,10 @@ func (s *Server) scanSource(c *gin.Context) {
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
+	}
+	// 扫描后异步重建索引（失败不影响扫描结果）
+	if s.indexer.Enabled() {
+		go s.indexer.Rebuild(context.Background())
 	}
 	c.JSON(200, res)
 }
@@ -262,6 +288,98 @@ func (s *Server) listShows(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"items": rows, "total": len(rows)})
+}
+
+// listSeasons 列出某剧集的所有季
+func (s *Server) listSeasons(c *gin.Context) {
+	showID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "invalid id"})
+		return
+	}
+	rows := make([]struct {
+		Season int   `json:"season"`
+		Count  int64 `json:"episode_count"`
+	}, 0)
+	if err := s.db.Model(&model.Item{}).
+		Select("season, count(*) as count").
+		Where("show_id = ? AND kind = ? AND available = ?", showID, "episode", true).
+		Group("season").Order("season asc").Scan(&rows).Error; err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"items": rows, "total": len(rows)})
+}
+
+// listEpisodes 列出某季的所有集
+func (s *Server) listEpisodes(c *gin.Context) {
+	showID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "invalid id"})
+		return
+	}
+	season, err := strconv.Atoi(c.Param("season"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "invalid season"})
+		return
+	}
+	items := make([]model.Item, 0)
+	if err := s.db.Where("show_id = ? AND season = ? AND kind = ? AND available = ?", showID, season, "episode", true).
+		Order("episode asc").Find(&items).Error; err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"items": items, "total": len(items)})
+}
+
+// missingEpisodes 检测缺失集数（基于同季已有集的最大集号）
+func (s *Server) missingEpisodes(c *gin.Context) {
+	showID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "invalid id"})
+		return
+	}
+	var items []model.Item
+	if err := s.db.Where("show_id = ? AND kind = ? AND available = ?", showID, "episode", true).
+		Find(&items).Error; err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	// 按季分组，找每季缺失的集号
+	seasonMax := map[int]int{}
+	present := map[int]map[int]bool{}
+	for _, it := range items {
+		if it.Season == nil || it.Episode == nil {
+			continue
+		}
+		s, e := *it.Season, *it.Episode
+		if e > seasonMax[s] {
+			seasonMax[s] = e
+		}
+		if present[s] == nil {
+			present[s] = map[int]bool{}
+		}
+		present[s][e] = true
+	}
+	type missing struct {
+		Season  int   `json:"season"`
+		Episode int   `json:"episode"`
+	}
+	out := make([]missing, 0)
+	for s, max := range seasonMax {
+		for e := 1; e <= max; e++ {
+			if !present[s][e] {
+				out = append(out, missing{Season: s, Episode: e})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Season != out[j].Season {
+			return out[i].Season < out[j].Season
+		}
+		return out[i].Episode < out[j].Episode
+	})
+	c.JSON(200, gin.H{"items": out, "total": len(out)})
 }
 
 func (s *Server) listItems(c *gin.Context, kind string) {
@@ -305,17 +423,62 @@ func (s *Server) getItem(c *gin.Context) {
 func (s *Server) search(c *gin.Context) {
 	kw := strings.TrimSpace(c.Query("q"))
 	if kw == "" {
-		c.JSON(200, gin.H{"items": []any{}, "total": 0})
+		c.JSON(200, gin.H{"items": []any{}, "total": 0, "engine": "none"})
 		return
 	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	if limit < 1 || limit > 200 {
+		limit = 50
+	}
+
+	// 优先 Meilisearch：拿有序 ID + 分数
+	if s.indexer.Enabled() {
+		hits, err := s.indexer.Search(c.Request.Context(), kw, limit)
+		if err == nil && len(hits) > 0 {
+			ids := make([]string, 0, len(hits))
+			scores := make(map[string]float64, len(hits))
+			for _, h := range hits {
+				ids = append(ids, h.ID)
+				scores[h.ID] = h.Score
+			}
+			items := make([]model.Item, 0, len(ids))
+			if err := s.db.Where("id IN ?", ids).Find(&items).Error; err == nil {
+				// 按 Meili 分数排序
+				sort.Slice(items, func(i, j int) bool {
+					return scores[items[i].ID.String()] > scores[items[j].ID.String()]
+				})
+				c.JSON(200, gin.H{"items": items, "total": len(items), "engine": "meilisearch"})
+				return
+			}
+		}
+		// Meili 失败或无结果时回退 DB，不中断请求
+	}
+
+	// PG/LIKE 兜底
 	like := "%" + kw + "%"
 	items := make([]model.Item, 0)
 	if err := s.db.Where("LOWER(title) LIKE LOWER(?) OR LOWER(original_title) LIKE LOWER(?) OR LOWER(path) LIKE LOWER(?)", like, like, like).
-		Limit(100).Find(&items).Error; err != nil {
+		Limit(limit).Find(&items).Error; err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"items": items, "total": len(items)})
+	c.JSON(200, gin.H{"items": items, "total": len(items), "engine": "database"})
+}
+
+// reindex 触发全量索引重建
+func (s *Server) reindex(c *gin.Context) {
+	if !s.indexer.Enabled() {
+		c.JSON(400, gin.H{"error": "meilisearch not configured"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Minute)
+	defer cancel()
+	n, err := s.indexer.Rebuild(ctx)
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"indexed": n})
 }
 
 // stream P0 占位：返回文件元信息，P1 实现 Range 直连与 HLS 转码
@@ -349,18 +512,59 @@ func (s *Server) stream(c *gin.Context) {
 	})
 }
 
-// resolveFilePath 解析 item 的真实磁盘路径（仅 local 源）
-func (s *Server) resolveFilePath(item model.Item) (string, error) {
+// resolveSource 解析 item 所属的数据源
+func (s *Server) resolveSource(item model.Item) (source.Source, error) {
 	var src model.MediaSource
 	if err := s.db.First(&src, "id = ?", item.SourceID).Error; err != nil {
-		return "", fmt.Errorf("source not found: %w", err)
+		return nil, fmt.Errorf("source not found: %w", err)
 	}
-	if src.Kind != "local" {
-		return "", fmt.Errorf("source kind %q not supported for streaming yet", src.Kind)
+	return source.New(src.Kind, src.Config, s.cfg.Scan.VideoExts)
+}
+
+// resolveFilePath 解析 item 的真实磁盘路径（仅 local 源）
+func (s *Server) resolveFilePath(item model.Item) (string, error) {
+	impl, err := s.resolveSource(item)
+	if err != nil {
+		return "", err
 	}
-	root, _ := src.Config["root"].(string)
-	impl := source.NewLocal(root, s.cfg.Scan.VideoExts)
 	return impl.Path(item.Path)
+}
+
+// streamRemote 远程源 Range 流式代理
+func (s *Server) streamRemote(c *gin.Context, impl source.Source, itemPath string) {
+	media.NoCache(c.Writer)
+	// 解析 Range 头
+	start, end := int64(0), int64(-1)
+	if rg := c.GetHeader("Range"); strings.HasPrefix(rg, "bytes=") {
+		parts := strings.SplitN(strings.TrimPrefix(rg, "bytes="), "-", 2)
+		if len(parts) == 2 {
+			if parts[0] != "" {
+				start, _ = strconv.ParseInt(parts[0], 10, 64)
+			}
+			if parts[1] != "" {
+				end, _ = strconv.ParseInt(parts[1], 10, 64)
+			}
+		}
+	}
+	length := int64(0)
+	if end >= start {
+		length = end - start + 1
+	}
+	r, err := impl.Open(c.Request.Context(), itemPath, start, length)
+	if err != nil {
+		c.JSON(502, gin.H{"error": "remote source open failed: " + err.Error()})
+		return
+	}
+	defer r.Close()
+	c.Header("Accept-Ranges", "bytes")
+	c.Header("Content-Type", media.GuessContentType(itemPath))
+	if end >= start {
+		c.Status(http.StatusPartialContent)
+		c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/*", start, end))
+	}
+	if _, err := io.Copy(c.Writer, r); err != nil {
+		s.log.Warn("remote stream copy failed", "path", itemPath, "err", err)
+	}
 }
 
 // streamDirect HTTP Range 直连播放
@@ -375,15 +579,53 @@ func (s *Server) streamDirect(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "not found"})
 		return
 	}
-	path, err := s.resolveFilePath(item)
+	impl, err := s.resolveSource(item)
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
-	media.NoCache(c.Writer)
-	if err := media.ServeFileRange(c.Writer, c.Request, path, media.GuessContentType(path)); err != nil {
-		s.log.Warn("stream failed", "item", id, "err", err)
+	if impl.Kind() == "local" {
+		path, err := impl.Path(item.Path)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error()})
+			return
+		}
+		media.NoCache(c.Writer)
+		if err := media.ServeFileRange(c.Writer, c.Request, path, media.GuessContentType(path)); err != nil {
+			s.log.Warn("stream failed", "item", id, "err", err)
+		}
+		return
 	}
+	// WebDAV/SMB/Alist：Range 流式代理
+	s.streamRemote(c, impl, item.Path)
+}
+
+// materialize 将远程源文件下载到本地临时文件，供 ffprobe/ffmpeg 使用
+func (s *Server) materialize(ctx context.Context, impl source.Source, itemPath string) (string, error) {
+	if impl.Kind() == "local" {
+		return impl.Path(itemPath)
+	}
+	r, err := impl.Open(ctx, itemPath, 0, 0)
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+	tmpDir := s.cfg.Storage.TranscodeDir
+	if tmpDir == "" {
+		tmpDir = "./data/transcode"
+	}
+	os.MkdirAll(tmpDir, 0o755)
+	tmp, err := os.CreateTemp(tmpDir, "mat-*"+filepath.Ext(itemPath))
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(tmp, r); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return "", err
+	}
+	tmp.Close()
+	return tmp.Name(), nil
 }
 
 // streamProbe ffprobe 探测流信息
@@ -398,7 +640,12 @@ func (s *Server) streamProbe(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "not found"})
 		return
 	}
-	path, err := s.resolveFilePath(item)
+	impl, err := s.resolveSource(item)
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	path, err := s.materialize(c.Request.Context(), impl, item.Path)
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -423,7 +670,12 @@ func (s *Server) startTranscode(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "not found"})
 		return
 	}
-	path, err := s.resolveFilePath(item)
+	impl, err := s.resolveSource(item)
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	path, err := s.materialize(context.Background(), impl, item.Path)
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return

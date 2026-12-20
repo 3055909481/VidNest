@@ -25,6 +25,8 @@ type Source interface {
 	List(ctx context.Context, dir string) ([]Entry, error)
 	Stat(ctx context.Context, path string) (Entry, error)
 	Open(ctx context.Context, path string, offset, length int64) (io.ReadCloser, error)
+	// Path 返回用于服务端直连的本地绝对路径；远程源不支持直连时返回 error
+	Path(itemPath string) (string, error)
 }
 
 // LocalSource 本地文件系统源
