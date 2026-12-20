@@ -3,14 +3,15 @@ import {
   api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
 } from './api'
 import {
-  loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig,
+  loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig, clearLocalCache, storageStats,
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
-  listVideos, playUrl, serverBase, serverLogin, serverPlayUrl, serverTest, CORS_NOTE,
+  listVideos, playUrl, serverBase, serverLogin, serverPlayUrl, serverTest, setDiagSink, CORS_NOTE,
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf, serverSourceId } from './serverLibrary'
+import { appendDiag, clearDiag, formatDiag, readDiag, type DiagEntry } from './serverProbe'
 import { SERVER_SPECS, parseServerAddress, serverDisplayName, serverSpecOf } from './storageCatalog'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
@@ -19,6 +20,8 @@ import SettingsSubPage from './SettingsSubPage'
 type Tab = 'home' | 'sources' | 'servers' | 'settings'
 type AuthUser = { id: string; username: string; role: string }
 type PlayerState = { url: string; title: string; itemId: string }
+type ImportPhase = 'idle' | 'loading' | 'ok' | 'error'
+interface ImportState { phase: ImportPhase; step: string; text: string; startedAt?: number }
 
 const PALETTE = ['#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#f59e0b', '#6366f1']
 const SEARCH_HISTORY_KEY = 'vidnest-search-history'
@@ -77,7 +80,11 @@ export default function App() {
   const [addKind, setAddKind] = useState<MediaServer['kind']>('emby')
   const toastTimer = useRef<number | null>(null)
   const autoImported = useRef<Set<string>>(new Set())
+  const importing = useRef(false)
+  const cfgRef = useRef(cfg)
   const [serverError, setServerError] = useState('')
+  const [importState, setImportState] = useState<ImportState>({ phase: 'idle', step: '', text: '' })
+  const [diag, setDiag] = useState<DiagEntry[]>(() => readDiag())
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -86,13 +93,41 @@ export default function App() {
   }, [])
 
   const update = useCallback((mutate: (draft: ClientConfig) => void, keys: string[]) => {
-    // 先落盘再推送：pushConfig 从 localStorage 读取，避免 React 状态异步导致同步旧配置
-    const next: ClientConfig = JSON.parse(JSON.stringify(loadConfig())) as ClientConfig
+    // 内存态是唯一事实来源：localStorage 配额满/写失败时界面依然完整可用
+    const next: ClientConfig = JSON.parse(JSON.stringify(cfgRef.current)) as ClientConfig
     mutate(next)
-    saveConfig(next)
+    cfgRef.current = next
     setCfg(next)
-    for (const k of keys) void pushConfig(k)
+    const saved = saveConfig(next)
+    if (!saved.ok) notify('本地存储空间不足，配置仅保留在本次会话中；可在设置里清理缓存')
+    for (const k of keys) void pushConfig(k, next)
+  }, [notify])
+
+  useEffect(() => { cfgRef.current = cfg }, [cfg])
+
+  /** 云端/落盘降级后的配置不能覆盖内存里已导入的完整媒体库 */
+  const applyRemote = useCallback((remote: ClientConfig) => {
+    const byId = new Map<string, LibraryItem>()
+    for (const x of cfgRef.current.library_index) byId.set(x.id, x)
+    for (const x of remote.library_index) byId.set(x.id, x)
+    const merged: ClientConfig = { ...remote, library_index: [...byId.values()] }
+    cfgRef.current = merged
+    setCfg(merged)
   }, [])
+
+  useEffect(() => {
+    setDiagSink((e) => setDiag(appendDiag([{ ...e, at: Date.now() }])))
+    return () => setDiagSink(null)
+  }, [])
+
+  useEffect(() => {
+    const onTrim = (e: Event) => {
+      const d = (e as CustomEvent<{ reason?: string }>).detail
+      notify(d?.reason || '本地存储空间不足，已自动精简媒体库缓存')
+    }
+    window.addEventListener('vidnest:storage-trim', onTrim)
+    return () => window.removeEventListener('vidnest:storage-trim', onTrim)
+  }, [notify])
 
   useEffect(() => {
     let alive = true
@@ -102,7 +137,7 @@ export default function App() {
           const me = await api.me()
           if (alive) setUser(me)
           const remote = await pullConfig()
-          if (alive) setCfg(remote)
+          if (alive) applyRemote(remote)
         } catch { saveTokens(null) }
       }
     })()
@@ -129,7 +164,7 @@ export default function App() {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data)
-          if (msg.type === 'change' && msg.entity === 'config') void pullConfig().then(setCfg)
+          if (msg.type === 'change' && msg.entity === 'config') void pullConfig().then(applyRemote)
         } catch { /* ignore */ }
       }
       ws.onclose = () => { if (!closed) window.setTimeout(connect, 3000) }
@@ -215,25 +250,48 @@ export default function App() {
   }
 
   // 服务器媒体库导入主页海报墙：添加/编辑/刷新服务器后都会自动执行
-  const refreshServer = async (ms: MediaServer) => {
-    notify(`正在读取「${serverDisplayName(ms)}」的媒体库…`)
+  const refreshServer = async (ms: MediaServer, force = false) => {
+    if (importing.current && !force) { notify('正在读取中，请稍候…'); return }
+    importing.current = true
+    setImportState({ phase: 'loading', step: '准备连接', text: '', startedAt: Date.now() })
+    setServerError('')
+    setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '开始读取', detail: `${serverDisplayName(ms)}（${ms.scheme}://${ms.host}:${ms.port}${ms.path || ''}）` }]))
     try {
-      const r = await importServerLibrary(ms)
+      const r = await importServerLibrary(ms, (step) => {
+        setImportState((p) => ({ ...p, phase: 'loading', step }))
+        setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '导入进度', detail: step }]))
+      })
       update((d) => {
         const x = d.media_servers.find((m) => m.id === ms.id)
-        if (x) { x.token = r.token; if (x.enabled === undefined) x.enabled = true }
+        if (x) {
+          x.token = r.token
+          if (x.enabled === undefined) x.enabled = true
+          if (r.fixed) Object.assign(x, r.fixed)
+        }
         d.library_index = [...d.library_index.filter((i) => i.sourceId !== serverSourceId(ms)), ...r.items]
       }, ['media_servers', 'library_index'])
-      setServerError(r.items.length ? '' : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目；请检查账号权限、地址/协议/端口，或在「影视服务器」页编辑配置`)
-      notify(r.items.length
-        ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片，返回首页即可观看`
-        : `未读取到影片（${r.folders} 个媒体库），请检查账号权限与服务器配置`)
+      const text = r.items.length
+        ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片${r.fixed ? `；地址已自动修正为 ${r.base}` : ''}`
+        : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目；请检查账号权限，或到「影视服务器」页编辑配置`
+      setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
+      setServerError(r.items.length ? '' : text)
+      setDiag(appendDiag([{ at: Date.now(), level: r.items.length ? 'ok' : 'error', step: '导入结果', detail: text }]))
+      notify(r.items.length ? `已导入 ${r.items.length} 部影片，返回首页即可观看` : '未读取到影片，首页已显示诊断信息')
       switchTab('home')
-    } catch (e) { setServerError(String(e)); notify(`读取失败：${String(e)}`) }
+    } catch (e) {
+      const text = String(e)
+      setServerError(text)
+      setImportState({ phase: 'error', step: '失败', text })
+      setDiag(appendDiag([{ at: Date.now(), level: 'error', step: '导入失败', detail: text }]))
+      notify(`读取失败：${text.slice(0, 120)}`)
+    } finally {
+      importing.current = false
+    }
   }
 
   // 旧配置/新版本首次启动：已有启用的影视服务器但媒体库无条目时自动导入一次
   useEffect(() => {
+    if (importState.phase === 'loading') return
     const missing = cfg.media_servers.find((ms) => ms.enabled !== false &&
       !autoImported.current.has(ms.id) &&
       !cfg.library_index.some((i) => i.sourceId === `server:${ms.id}`))
@@ -254,7 +312,7 @@ export default function App() {
     if (q.trim() && !history.includes(q.trim())) {
       const next = [q.trim(), ...history].slice(0, 10)
       setHistory(next)
-      localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next))
+      try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next)) } catch { /* 配额满时忽略历史 */ }
     }
   }
 
@@ -262,7 +320,7 @@ export default function App() {
   // 复刻 VidHub 的「···」/长按菜单，菜单项映射到真实动作
   const menuItems = (): MenuItem[] => {
     const say = (s: string) => () => notify(s)
-    const pulled = () => { void pullConfig().then(setCfg); notify('已获取云端数据') }
+    const pulled = () => { void pullConfig().then(applyRemote); notify('已获取云端数据') }
     switch (menu) {
       case 'account':
         return [
@@ -420,7 +478,20 @@ export default function App() {
             sections={sections} sectionItems={sectionItems} onSection={setSection}
             onOpen={openDetail} onPlay={startPlay} onAdd={() => setWizard(true)}
             playback={playback} backgroundStyle={cfg.preferences.backgroundStyle}
-            servers={cfg.media_servers} serverError={serverError} onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms))} />
+            servers={cfg.media_servers} serverError={serverError} importState={importState} diag={diag}
+            onCopyDiag={() => {
+              const text = formatDiag(diag)
+              if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).then(() => notify('诊断信息已复制')).catch(() => notify(text.slice(-800)))
+              else notify(text.slice(-800))
+            }}
+            onClearCache={() => {
+              update((d) => { d.library_index = [] }, ['library_index'])
+              clearLocalCache(); clearDiag(); setDiag([])
+              setServerError(''); setImportState({ phase: 'idle', step: '', text: '' })
+              autoImported.current.clear()
+              notify('本地缓存已清理，点「刷新服务器媒体库」重新读取')
+            }}
+            onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, true))} />
         ) : tab === 'sources' ? (
           <SourcesPage sources={cfg.file_sources} items={items} onAdd={() => setWizard(true)}
             onRescan={async (s) => {
@@ -476,7 +547,7 @@ export default function App() {
           <SettingsPage cfg={cfg} user={user} update={update} notify={notify} logout={logout}
             onLogin={() => setLoginOpen(true)} excluded={excludedServers}
             onToggleServer={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
-            onPull={() => { void pullConfig().then(setCfg); notify('已从云端拉取最新配置') }}
+            onPull={() => { void pullConfig().then(applyRemote); notify('已从云端拉取最新配置') }}
             onPushAll={() => {
               for (const k of ['file_sources', 'media_servers', 'library_index', 'preferences', 'playback']) void pushConfig(k)
               notify('已将本机配置推送到云端')
@@ -525,7 +596,7 @@ export default function App() {
       {loginOpen && <Login onClose={() => setLoginOpen(false)}
         onAuthed={(u) => {
           setUser(u); setLoginOpen(false)
-          void pullConfig().then(setCfg)
+          void pullConfig().then(applyRemote)
           notify(`已登录 ${u.username}，跨设备同步已开启`)
         }} />}
       {menu && <PopupMenu items={menuItems()} side={menu === 'account' ? 'left' : 'right'} onClose={() => setMenu(null)} />}
@@ -554,8 +625,10 @@ function HomePage(props: {
   onSection: (id: string) => void; onOpen: (i: LibraryItem) => void; onPlay: (i: LibraryItem) => void
   onAdd: () => void; playback: ClientConfig['playback']; backgroundStyle: 'landscape' | 'portrait'
   servers?: MediaServer[]; onRefreshServers?: () => void; serverError?: string
+  importState?: ImportState; diag?: DiagEntry[]; onCopyDiag?: () => void; onClearCache?: () => void
 }) {
-  const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex, playback, backgroundStyle, servers = [], onRefreshServers, serverError } = props
+  const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex,
+    playback, backgroundStyle, servers = [], onRefreshServers, serverError, importState, diag = [], onCopyDiag, onClearCache } = props
   const all = sectionItems('recent')
   const continuing = [...all].filter((i) => playback[i.id]?.positionMs).sort((a, b) =>
     (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
@@ -580,11 +653,19 @@ function HomePage(props: {
         <h1>打造你的私人影视库</h1>
         <p>连接 NAS、网盘或影视服务器，自动识别影片并生成海报墙</p>
         <button className="primary" onClick={onAdd}>添加存储</button>
-        {servers.length > 0 && <div className="empty-hint">
-          <div>已配置 {servers.length} 个影视服务器，正在读取其媒体库。</div>
+        {servers.length > 0 && <div className="empty-hint vh-import-status">
+          {importState?.phase === 'loading'
+            ? <div className="vh-import-running"><span className="vh-spinner" /> 正在读取：{importState.step}（每步最多 9 秒，请稍候）</div>
+            : <div>已配置 {servers.length} 个影视服务器。{importState?.phase === 'ok' ? importState.text : '尚未导入影片。'}</div>}
           {serverError && <div className="form-error" style={{ margin: '8px 0' }}>最近一次读取失败：{serverError}</div>}
-          <div>请检查服务器地址/协议/端口与账号权限，或到「影视服务器」页编辑配置。</div>
-          <button className="link" onClick={onRefreshServers}>刷新服务器媒体库</button>
+          <div className="vh-import-actions">
+            <button className="link" onClick={onRefreshServers}>刷新服务器媒体库</button>
+            {diag.length > 0 && <button className="link" onClick={onCopyDiag}>复制诊断信息</button>}
+            <button className="link" onClick={onClearCache}>清理本地缓存</button>
+          </div>
+          <div className="vh-import-usage">本地存储占用约 {Math.round(storageStats().total / 1024)} KB（配额满会导致读取结果无法保存）</div>
+          {diag.length > 0 && <details className="vh-diag"><summary>查看连接诊断（{diag.length} 条）</summary>
+            <pre>{formatDiag(diag.slice(-30))}</pre></details>}
         </div>}
         <div className="empty-hint">{CORS_NOTE}</div>
       </div>

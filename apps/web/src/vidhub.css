@@ -378,3 +378,14 @@ body { background: var(--vh-bg); }
 :root[data-platform="desktop"] .toast { bottom: 30px; }
 
 .vh-side-icon { border-radius: 50%; }
+
+/* 首页空状态：导入进度与诊断 */
+.vh-import-status { max-width: 640px; margin: 18px auto 0; text-align: left; line-height: 1.7; }
+.vh-import-running { color: #10b9b0; display: flex; align-items: center; gap: 8px; }
+.vh-spinner { width: 13px; height: 13px; border: 2px solid rgba(16,185,176,.25); border-top-color: #10b9b0; border-radius: 50%; animation: vh-spin .8s linear infinite; }
+@keyframes vh-spin { to { transform: rotate(360deg); } }
+.vh-import-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+.vh-import-usage { color: var(--vh-muted); font-size: 11px; margin-top: 6px; }
+.vh-diag { margin-top: 10px; color: var(--vh-muted); font-size: 11px; }
+.vh-diag summary { cursor: pointer; color: #10b9b0; }
+.vh-diag pre { white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; background: #1c1c1e; border-radius: 8px; padding: 10px; font-size: 11px; line-height: 1.6; color: #c7c7cc; }

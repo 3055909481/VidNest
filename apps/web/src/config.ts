@@ -138,8 +138,77 @@ export function loadConfig(): ClientConfig {
   }
 }
 
-export function saveConfig(cfg: ClientConfig) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg))
+export interface SaveResult { ok: boolean; truncated: boolean; bytes: number; reason?: string }
+
+/** 大型媒体库（含海报/简介）很容易撑爆 WebView 的 localStorage 配额 */
+const MAX_INDEX_ITEMS = 4000
+const MAX_OVERVIEW = 320
+
+export function compactIndex(items: LibraryItem[]): LibraryItem[] {
+  return items.slice(0, MAX_INDEX_ITEMS).map((x) => ({
+    ...x,
+    overview: (x.overview || '').slice(0, MAX_OVERVIEW) || undefined,
+    cast: undefined,
+    genres: undefined,
+  }))
+}
+
+/** 存储用量（用于设置页诊断；按 UTF-16 估算） */
+export function storageStats(): { total: number; items: { key: string; bytes: number }[] } {
+  const items: { key: string; bytes: number }[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key) continue
+      items.push({ key, bytes: (localStorage.getItem(key) || '').length * 2 + key.length * 2 })
+    }
+  } catch { /* 隐私模式 */ }
+  items.sort((a, b) => b.bytes - a.bytes)
+  return { total: items.reduce((n, x) => n + x.bytes, 0), items }
+}
+
+/**
+ * 分级降级写入：原始 → 裁剪索引 → 更激进裁剪 → 只留源/偏好。
+ * 绝不抛错：写不进去也要让内存态的媒体库正常可用（配额满不是功能失败）。
+ */
+export function saveConfig(cfg: ClientConfig): SaveResult {
+  const light = compactIndex(cfg.library_index)
+  const variants: ClientConfig[] = [
+    cfg,
+    { ...cfg, library_index: light },
+    { ...cfg, library_index: light.slice(0, 800) },
+    { ...cfg, library_index: [] },
+  ]
+  let reason = ''
+  for (let i = 0; i < variants.length; i++) {
+    try {
+      const raw = JSON.stringify(variants[i])
+      localStorage.setItem(STORAGE_KEY, raw)
+      if (i > 0) {
+        try {
+          window.dispatchEvent(new CustomEvent('vidnest:storage-trim', {
+            detail: { reason: reason || '本地存储空间不足，已自动精简媒体库缓存', level: i },
+          }))
+        } catch { /* 忽略 */ }
+      }
+      return { ok: true, truncated: i > 0, bytes: raw.length * 2 }
+    } catch (e) { reason = String(e) }
+  }
+  return { ok: false, truncated: true, bytes: 0, reason }
+}
+
+/** 清理可重建的缓存（媒体库索引、诊断日志、搜索历史），保留源/服务器/偏好/播放进度 */
+export function clearLocalCache(): void {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      const cfg = JSON.parse(raw) as ClientConfig
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...cfg, library_index: [] }))
+    }
+  } catch { /* 忽略 */ }
+  for (const k of ['vidnest-server-diag', 'vidnest-search-history']) {
+    try { localStorage.removeItem(k) } catch { /* 忽略 */ }
+  }
 }
 
 // 同步开关：不同步的源/服务器只留在本机，不进入云端配置
@@ -151,7 +220,7 @@ export function syncPayload(cfg: ClientConfig, key: string): Record<string, unkn
       // 自托管服务端按用户隔离；同步开关开启时凭据一并同步，其他设备才能直连同一服务器
       return { items: cfg.media_servers.filter((s) => s.sync_enabled) }
     case 'library_index':
-      return { items: cfg.library_index }
+      return { items: compactIndex(cfg.library_index) }
     case 'preferences':
       return { ...cfg.preferences }
     case 'playback':
@@ -203,9 +272,10 @@ export async function pullConfig(): Promise<ClientConfig> {
 }
 
 // 本地变更后推送到云端（乐观锁；冲突时拉取最新并重试一次）
-export async function pushConfig(key: string): Promise<void> {
+export async function pushConfig(key: string, source?: ClientConfig): Promise<void> {
   if (!hasToken()) return
-  const cfg = loadConfig()
+  // 落盘被降级/失败时仍以内存中的完整配置为准，避免把裁剪后的旧数据推到云端
+  const cfg = source ?? loadConfig()
   const version = cfg.versions[key] ?? 0
   try {
     const row = await api.putConfig(key, {

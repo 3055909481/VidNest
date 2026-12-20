@@ -177,6 +177,12 @@ Web 客户端直连第三方存储会被 CORS 与「`<video>` 不能携带 Autho
 - 安全：桥端点不要求 JWT（未登录可用），也不读写任何用户数据；仅 http/https；请求头白名单；禁止回环 / 链路本地 / 云元数据地址（防 SSRF，含 DNS rebinding 与重定向校验）；`VIDNEST_BRIDGE_ALLOW_LOOPBACK=true` 才允许同机源
 - 播放优先走上游直链（AList `raw_url`、Emby `api_key`、Plex `X-Plex-Token`），只有需要 Basic 认证的 WebDAV 才经过桥
 
+### 媒体库导入诊断与本地缓存
+
+- 导入前先探测免鉴权端点（`/System/Info/Public`，Plex `/identity`），自动尝试 `https:443` / `http:8096` / `https:8920` / `http:80` / `http:32400` 及反代根路径等候选地址；命中后自动回写 `scheme/port/path`，修复「https 域名被旧版本存成 http:8096」这类历史配置。
+- 每个请求都有硬超时（直连/桥 9 秒、探测 5 秒），不会无限挂起；首页空状态持续显示导入进度、失败原因、连接诊断（可复制）、本地存储占用，以及「刷新服务器媒体库 / 清理本地缓存」。
+- 配置写入分级降级（原始 → 精简索引 → 更小索引 → 仅源与偏好），`localStorage` 配额满时不再中断导入；内存态始终是完整配置的唯一事实来源，云端拉取不会覆盖本机刚导入的索引。
+
 ```bash
 git tag -a v1.2.2 -m "VidNest v1.2.2" && git push origin v1.2.2
 ```

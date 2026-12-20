@@ -6,6 +6,9 @@ import { api, absUrl } from './api'
 import { identityHeaders, embyAuthorization } from './identity'
 import { normalizeUrl, joinHostPort } from './storageCatalog'
 import { isNative, nativeInvoke, convertFileSrc, type NativeEntry } from './native'
+import {
+  serverBaseCandidates, serviceReachable, type ServerCandidate, type DiagEntry,
+} from './serverProbe'
 import type { FileSource, MediaServer } from './config'
 
 export interface DirEntry { path: string; name: string; isDir: boolean; size?: number }
@@ -50,26 +53,64 @@ function reply(status: number, headers: Record<string, string>, body: string): R
 
 function isNetworkFailure(e: unknown): boolean {
   // CORS / 预检失败在浏览器里表现为 TypeError: Failed to fetch
-  return e instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(String(e))
+  return e instanceof TypeError || /Failed to fetch|NetworkError|Load failed|超时/i.test(String(e))
 }
 
-async function direct(c: Call): Promise<Reply> {
+/** 所有对外请求都带硬超时：错误端口/不可达域名会无限挂起，导致「读取没反应」 */
+const DIRECT_TIMEOUT = 9000
+const BRIDGE_TIMEOUT = 9000
+const PROBE_TIMEOUT = 5000
+
+async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      p,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label}超时（${ms / 1000} 秒）`)), ms)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** 诊断日志只记录 origin + 路径，不带 query/令牌/密码 */
+function shortUrl(raw: string): string {
+  try { const u = new URL(raw); return u.origin + u.pathname } catch { return raw.slice(0, 120) }
+}
+
+export type DiagSink = (e: Omit<DiagEntry, 'at'>) => void
+let diagSink: DiagSink | null = null
+export function setDiagSink(fn: DiagSink | null) { diagSink = fn }
+function diag(level: DiagEntry['level'], step: string, detail: string, ms?: number) {
+  diagSink?.({ level, step, detail: String(detail).slice(0, 400), ms })
+}
+
+async function direct(c: Call, timeout = DIRECT_TIMEOUT): Promise<Reply> {
   // Windows 客户端用 Tauri 原生 HTTP 通道直连 NAS/网盘/影视服务器：
   // 绕过 WebView 的 CORS，也不需要本机跑服务端连接桥。
+  const started = Date.now()
   const doFetch: typeof fetch = isNative
     ? ((await import('@tauri-apps/plugin-http')).fetch as typeof fetch)
     : fetch
-  const res = await doFetch(c.url, { method: c.method, headers: c.headers, body: c.body })
-  const headers: Record<string, string> = {}
-  res.headers.forEach((v, k) => { headers[k] = v })
-  return reply(res.status, headers, await res.text())
+  const res = await withTimeout((async () => {
+    const r = await doFetch(c.url, { method: c.method, headers: c.headers, body: c.body })
+    const headers: Record<string, string> = {}
+    r.headers.forEach((v, k) => { headers[k] = v })
+    return reply(r.status, headers, await r.text())
+  })(), timeout, `直连 ${shortUrl(c.url)} `)
+  diag('ok', '直连', `${c.method} ${shortUrl(c.url)} → HTTP ${res.status}`, Date.now() - started)
+  return res
 }
 
-async function viaBridge(c: Call): Promise<Reply> {
-  const r = await api.bridgeHttp({
+async function viaBridge(c: Call, timeout = BRIDGE_TIMEOUT): Promise<Reply> {
+  const started = Date.now()
+  const r = await withTimeout(api.bridgeHttp({
     url: c.url, method: c.method, headers: c.headers,
     body: c.body ? utf8Base64(c.body) : undefined,
-  })
+  }), timeout, '连接桥')
+  diag('ok', '连接桥', `${c.method} ${shortUrl(c.url)} → HTTP ${r.status}`, Date.now() - started)
   return reply(r.status, r.headers, base64Utf8(r.body_base64 || ''))
 }
 
@@ -81,13 +122,79 @@ async function call(c: Call): Promise<Reply> {
   try {
     return await direct(req)
   } catch (e) {
+    diag('error', '直连失败', `${shortUrl(c.url)}：${String(e)}`)
     // 直连失败（CORS / 原生通道权限 / 网络）：尝试同源连接桥，并把两者原因一起抛出便于排查
     if (isNetworkFailure(e) || isNative) {
       try { return await viaBridge(req) }
-      catch (bridgeErr) { throw new Error(`${String(e)}；连接桥也不可用：${String(bridgeErr)}`) }
+      catch (bridgeErr) {
+        diag('error', '连接桥失败', `${shortUrl(c.url)}：${String(bridgeErr)}`)
+        throw new Error(`${String(e)}；连接桥也不可用：${String(bridgeErr)}`)
+      }
     }
     throw e
   }
+}
+
+export interface ProbeResult { candidate: ServerCandidate; status: number; body: string }
+
+/**
+ * 逐个候选地址探测免鉴权端点，找到真正可达的地址并回报修正参数。
+ * 解决历史配置把 https 站点存成 http:8096 / 端口或反代路径不对导致的「读取没反应」。
+ */
+export async function probeServer(ms: MediaServer): Promise<ProbeResult> {
+  const candidates = serverBaseCandidates(ms)
+  if (!candidates.length) throw new Error('服务器地址为空，请到「影视服务器」页编辑配置')
+  const path = ms.kind === 'plex' ? '/identity' : '/System/Info/Public'
+  const headers = { ...identityHeaders(), ...serverHeaders(ms, ms.token || '') }
+  const errors: string[] = []
+  let bridgeTried = false
+  const state: { weak: ProbeResult | null } = { weak: null }
+  const observe = (c: ServerCandidate, r: Reply, via: string, cost: number): ProbeResult | null => {
+    const result: ProbeResult = { candidate: c, status: r.status, body: r.body }
+    // 强匹配：免鉴权端点返回服务器标识，避免把 CDN 的 404 当成正确地址
+    const strong = r.status === 200 && /ServerName|LocalAddress|MediaContainer|Version|Id"/i.test(r.body)
+    if (strong) {
+      diag('ok', '地址探测', `${c.url} 可用${via}（HTTP ${r.status}，已识别服务器）`, cost)
+      return result
+    }
+    if (serviceReachable(r.status)) {
+      if (!state.weak) state.weak = result
+      diag('info', '地址探测', `${c.url} 返回 HTTP ${r.status}${via}，继续尝试其它地址`, cost)
+      return null
+    }
+    errors.push(`${c.url} → HTTP ${r.status}`)
+    diag('error', '地址探测', `${c.url} → HTTP ${r.status}${via}`, cost)
+    return null
+  }
+  for (const c of candidates) {
+    const started = Date.now()
+    const req: Call = { url: c.url + path, method: 'GET', headers }
+    diag('info', '地址探测', `尝试 ${shortUrl(req.url)}`)
+    const via = mode === 'bridge' ? '（连接桥）' : ''
+    try {
+      const r = mode === 'bridge'
+        ? await viaBridge(req, PROBE_TIMEOUT)
+        : await direct(req, PROBE_TIMEOUT)
+      const hit = observe(c, r, via, Date.now() - started)
+      if (hit) return hit
+    } catch (e) {
+      errors.push(`${c.url} → ${String(e)}`)
+      diag('error', '地址探测', `${c.url}：${String(e)}`, Date.now() - started)
+      // 浏览器 CORS 场景：只对第一个候选试一次桥，避免每个候选都多等一个超时
+      if (!bridgeTried && mode === 'auto') {
+        bridgeTried = true
+        try {
+          const hit = observe(c, await viaBridge(req, PROBE_TIMEOUT), '（连接桥）', 0)
+          if (hit) return hit
+        } catch (bridgeErr) { diag('info', '连接桥', `不可用：${String(bridgeErr)}`) }
+      }
+    }
+  }
+  if (state.weak) {
+    diag('ok', '地址探测', `未找到强匹配，采用可响应的 ${state.weak.candidate.url}（HTTP ${state.weak.status}）`)
+    return state.weak
+  }
+  throw new Error(`所有候选地址均不可达：\n${errors.join('\n')}`)
 }
 
 function checked(r: Reply, what: string): Reply {
