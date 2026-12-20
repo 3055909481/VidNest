@@ -1,0 +1,19 @@
+[package]
+name = "vidnest-desktop"
+version = "0.1.0"
+description = "VidNest desktop shell (Tauri 2)"
+authors = ["VidNest"]
+edition = "2021"
+
+[lib]
+name = "vidnest_desktop_lib"
+# 仅桌面端：不需要 cdylib（Windows GNU ld 会因海量导出符号报 export ordinal too large）
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

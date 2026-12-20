@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, getTokens, hasToken, saveTokens } from './api'
+import { api, API_ORIGIN, getTokens, hasToken, saveTokens } from './api'
 import type { MediaItem } from './types'
 import Player from './Player'
 import Login from './Login'
@@ -85,8 +85,9 @@ export default function App() {
     const connect = () => {
       const tokens = getTokens()
       if (!tokens?.access || closed) return
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-      ws = new WebSocket(`${proto}://${location.host}/ws/sync?token=${encodeURIComponent(tokens.access)}`)
+      const origin = API_ORIGIN || location.origin
+      const wsUrl = origin.replace(/^http/, 'ws') + '/ws/sync?token=' + encodeURIComponent(tokens.access)
+      ws = new WebSocket(wsUrl)
       ws.onopen = () => setWsLive(true)
       ws.onmessage = (ev) => {
         try {

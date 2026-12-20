@@ -39,3 +39,14 @@ data/
 # Work dirs
 .work/
 .workbuddy/
+
+# Portable toolchains (workspace-local only)
+.toolchain/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+apps/desktop/node_modules/
+apps/mobile/.dart_tool/
+apps/mobile/build/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+*.iml

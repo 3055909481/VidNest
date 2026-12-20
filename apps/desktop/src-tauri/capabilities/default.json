@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "VidNest desktop default capability",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

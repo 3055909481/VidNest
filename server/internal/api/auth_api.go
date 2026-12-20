@@ -23,6 +23,10 @@ func (s *Server) authRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := bearerToken(c.GetHeader("Authorization"))
 		if token == "" {
+			// 媒体元素（<video>/<track>/<img>）无法自定义请求头，支持 ?token= 传递 access token
+			token = c.Query("token")
+		}
+		if token == "" {
 			if !s.cfg.Auth.Required {
 				c.Set(ctxUserID, demoUserID)
 				c.Set(ctxRole, "member")

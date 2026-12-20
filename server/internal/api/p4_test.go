@@ -79,6 +79,19 @@ func registerUser(t *testing.T, h http.Handler, username, password string) (acce
 	return res["access_token"].(string), res["refresh_token"].(string)
 }
 
+func TestQueryTokenAuthForMedia(t *testing.T) {
+	h, _ := setupAuthServer(t)
+	access, _ := registerUser(t, *h, "mediauser", "pass123")
+	code, _ := doJSONAuth(t, *h, "GET", "/api/library/movies?token="+access, "", "")
+	if code != 200 {
+		t.Errorf("query token status = %d, want 200", code)
+	}
+	code, _ = doJSONAuth(t, *h, "GET", "/api/library/movies?token=bad", "", "")
+	if code != 401 {
+		t.Errorf("bad query token status = %d, want 401", code)
+	}
+}
+
 func TestAuthRequiredReturns401(t *testing.T) {
 	h, _ := setupAuthServer(t)
 	code, res := doJSONAuth(t, *h, "GET", "/api/library/movies", "", "")

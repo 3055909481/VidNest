@@ -1,6 +1,18 @@
 import type { ListResponse, MediaItem, ShowGroup, Source } from './types'
 
-const BASE = '/api'
+// Tauri 桌面壳中页面 origin 为 tauri://localhost，API 需指向本机服务端
+const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+export const API_ORIGIN: string =
+  (import.meta.env.VITE_API_ORIGIN as string | undefined) ||
+  (isTauri ? 'http://127.0.0.1:8080' : '')
+const BASE = `${API_ORIGIN}/api`
+
+// 服务端返回的资源相对路径（字幕/截图/转码分片）在桌面壳中需补全 origin
+export function absUrl(u: string): string {
+  if (!u) return u
+  if (/^https?:\/\//.test(u)) return u
+  return `${API_ORIGIN}${u.startsWith('/') ? '' : '/'}${u}`
+}
 
 const TOKEN_KEY = 'vidnest_tokens'
 
@@ -28,6 +40,18 @@ export function saveTokens(t: StoredTokens | null) {
 
 export function hasToken(): boolean {
   return getTokens() !== null
+}
+
+export function getAccessToken(): string {
+  return getTokens()?.access ?? ''
+}
+
+// 给媒体元素 URL 追加 access token（<video>/<track>/<img> 不能带 Authorization 头）
+export function withMediaToken(url: string): string {
+  const tok = getAccessToken()
+  const u = absUrl(url)
+  if (!tok) return u
+  return u + (u.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(tok)
 }
 
 let refreshPromise: Promise<boolean> | null = null
@@ -142,7 +166,7 @@ export const api = {
   transcode: (id: string, opts?: TranscodeOptions) =>
     post<TranscodeTask>(`/stream/${id}/transcode`, opts ?? {}),
   transcodeStatus: (id: string) => get<TranscodeTask>(`/stream/${id}/transcode`),
-  screenshotUrl: (id: string, tSec: number) => `/api/stream/${id}/screenshot?t=${tSec}`,
+  screenshotUrl: (id: string, tSec: number) => withMediaToken(`/api/stream/${id}/screenshot?t=${tSec}`),
 }
 
 export interface SubtitleEntry {

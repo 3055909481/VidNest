@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, type ChaptersResponse, type PlaybackState, type SkipRange, type SubtitleEntry } from './api'
+import { api, absUrl, withMediaToken, type ChaptersResponse, type PlaybackState, type SkipRange, type SubtitleEntry } from './api'
 import type { MediaItem } from './types'
 
 interface Props {
@@ -87,7 +87,7 @@ export default function Player({ item, onNext, onClose }: Props) {
     setNextItem(null)
     setCountdown(null)
 
-    const directUrl = `/api/stream/${item.id}/direct`
+    const directUrl = withMediaToken(`/api/stream/${item.id}/direct`)
 
     const startHLS = async () => {
       try {
@@ -108,7 +108,7 @@ export default function Player({ item, onNext, onClose }: Props) {
         if (disposed) return
         const { default: Hls } = await import('hls.js')
         if (disposed) return
-        const url = `/data/transcode/${item.id}/index.m3u8`
+        const url = absUrl(`/data/transcode/${item.id}/index.m3u8`)
         if (Hls.isSupported()) {
           setUsingHLS(true)
           hlsRef.current?.destroy()
@@ -233,7 +233,7 @@ export default function Player({ item, onNext, onClose }: Props) {
     }
   }
 
-  const trackSrc = useMemo(() => (selectedSub ? selectedSub.url : undefined), [selectedSub])
+  const trackSrc = useMemo(() => (selectedSub ? withMediaToken(selectedSub.url) : undefined), [selectedSub])
 
   // 切换字幕后确保浏览器显示对应 textTrack
   useEffect(() => {
