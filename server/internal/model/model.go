@@ -9,39 +9,39 @@ import (
 
 // MediaSource 媒体源：本地 / WebDAV / SMB / Alist
 type MediaSource struct {
-	ID         uuid.UUID      `gorm:"type:uuid;primaryKey" json:"id"`
-	Kind       string         `gorm:"type:text;not null" json:"kind"`
-	Name       string         `gorm:"type:text;not null" json:"name"`
-	Config     JSONMap `gorm:"type:jsonb" json:"config"`
-	Enabled    bool           `gorm:"default:true" json:"enabled"`
-	LastScanAt *time.Time     `json:"last_scan_at"`
-	CreatedAt  time.Time      `json:"created_at"`
-	UpdatedAt  time.Time      `json:"updated_at"`
+	ID         uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
+	Kind       string     `gorm:"type:text;not null" json:"kind"`
+	Name       string     `gorm:"type:text;not null" json:"name"`
+	Config     JSONMap    `gorm:"type:jsonb" json:"config"`
+	Enabled    bool       `gorm:"default:true" json:"enabled"`
+	LastScanAt *time.Time `json:"last_scan_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 func (MediaSource) TableName() string { return "media_sources" }
 
 // Item 统一媒体条目（电影 / 剧集）
 type Item struct {
-	ID            uuid.UUID      `gorm:"type:uuid;primaryKey" json:"id"`
-	SourceID      uuid.UUID      `gorm:"type:uuid;not null;index" json:"source_id"`
-	Kind          string         `gorm:"type:text;not null" json:"kind"` // movie | episode
-	Path          string         `gorm:"type:text;not null" json:"path"`
-	Size          int64          `json:"size"`
-	Mtime         int64          `json:"mtime"`
-	Hash          string         `gorm:"type:text" json:"-"`
-	ShowID        *uuid.UUID     `gorm:"type:uuid;index:idx_show_season_ep" json:"show_id"`
-	Season        *int           `gorm:"index:idx_show_season_ep" json:"season"`
-	Episode       *int           `gorm:"index:idx_show_season_ep" json:"episode"`
-	Title         string         `gorm:"type:text" json:"title"`
-	OriginalTitle string         `gorm:"type:text" json:"original_title"`
-	Year          *int           `json:"year"`
-	TMDbID        string         `gorm:"column:tmdb_id;type:text" json:"tmdb_id"`
-	IMDbID        string         `gorm:"column:imdb_id;type:text" json:"imdb_id"`
-	Metadata      JSONMap `gorm:"type:jsonb" json:"metadata"`
-	Available     bool           `gorm:"default:true" json:"available"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	ID            uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
+	SourceID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"source_id"`
+	Kind          string     `gorm:"type:text;not null" json:"kind"` // movie | episode
+	Path          string     `gorm:"type:text;not null" json:"path"`
+	Size          int64      `json:"size"`
+	Mtime         int64      `json:"mtime"`
+	Hash          string     `gorm:"type:text" json:"-"`
+	ShowID        *uuid.UUID `gorm:"type:uuid;index:idx_show_season_ep" json:"show_id"`
+	Season        *int       `gorm:"index:idx_show_season_ep" json:"season"`
+	Episode       *int       `gorm:"index:idx_show_season_ep" json:"episode"`
+	Title         string     `gorm:"type:text" json:"title"`
+	OriginalTitle string     `gorm:"type:text" json:"original_title"`
+	Year          *int       `json:"year"`
+	TMDbID        string     `gorm:"column:tmdb_id;type:text" json:"tmdb_id"`
+	IMDbID        string     `gorm:"column:imdb_id;type:text" json:"imdb_id"`
+	Metadata      JSONMap    `gorm:"type:jsonb" json:"metadata"`
+	Available     bool       `gorm:"default:true" json:"available"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 func (Item) TableName() string { return "items" }
@@ -106,6 +106,29 @@ type Device struct {
 }
 
 func (Device) TableName() string { return "devices" }
+
+// RefreshToken refresh token 会话记录（轮换 + 重放检测 + 吊销）
+type RefreshToken struct {
+	JTI        string     `gorm:"type:text;primaryKey" json:"jti"`
+	FamilyID   string     `gorm:"type:text;index" json:"family_id"`
+	UserID     uuid.UUID  `gorm:"type:uuid;index" json:"user_id"`
+	DeviceID   string     `gorm:"type:text" json:"device_id"`
+	TokenHash  string     `gorm:"type:text;uniqueIndex" json:"-"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	ReplacedBy string     `gorm:"type:text" json:"replaced_by,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+func (RefreshToken) TableName() string { return "refresh_tokens" }
+
+// RevokedAccess 已登出的 access token 黑名单（jti，过期后可清理）
+type RevokedAccess struct {
+	JTI       string    `gorm:"type:text;primaryKey" json:"jti"`
+	ExpiresAt time.Time `gorm:"index" json:"expires_at"`
+}
+
+func (RevokedAccess) TableName() string { return "revoked_access" }
 
 // BeforeCreate 自动填充 UUID
 func (m *MediaSource) BeforeCreate(tx *gorm.DB) error {

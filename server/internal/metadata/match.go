@@ -45,8 +45,12 @@ func levenshtein(a, b string) int {
 
 func min3(a, b, c int) int {
 	m := a
-	if b < m { m = b }
-	if c < m { m = c }
+	if b < m {
+		m = b
+	}
+	if c < m {
+		m = c
+	}
 	return m
 }
 
@@ -75,7 +79,9 @@ func MatchScore(queryTitle string, queryYear int, c Candidate) float64 {
 	yearScore := 0.0
 	if queryYear > 0 && c.Year > 0 {
 		diff := queryYear - c.Year
-		if diff < 0 { diff = -diff }
+		if diff < 0 {
+			diff = -diff
+		}
 		switch {
 		case diff == 0:
 			yearScore = 1.0
@@ -94,7 +100,9 @@ func MatchScore(queryTitle string, queryYear int, c Candidate) float64 {
 	popScore := 0.0
 	if c.Popularity > 0 {
 		popScore = c.Popularity / 1000
-		if popScore > 1 { popScore = 1 }
+		if popScore > 1 {
+			popScore = 1
+		}
 	}
 
 	return 0.6*titleScore + 0.3*yearScore + 0.1*popScore

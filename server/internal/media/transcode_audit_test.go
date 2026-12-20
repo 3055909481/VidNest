@@ -46,7 +46,7 @@ func waitTask(t *testing.T, tr *Transcoder, id string, timeout time.Duration) *T
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if got, ok := tr.GetTask(id); ok && (got.Status == "done" || got.Status == "failed") {
+		if got, ok := tr.GetTask(id); ok && (got.Status == "done" || got.Status == "failed" || got.Status == "stopped") {
 			return got
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -87,5 +87,66 @@ func TestTranscodeHardwareFallbackToSoftware(t *testing.T) {
 	}
 	if task.Encoder != softwareEncoder {
 		t.Errorf("encoder = %q, want %q", task.Encoder, softwareEncoder)
+	}
+}
+
+// 按方案新增：转码目录清理（启动清理 all / 运行中保留 / Stop 删除目录）
+func TestTranscodeCleanupAndStop(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("VIDNEST_TEST_FAKE_FFMPEG", "sleep")
+	tr := NewTranscoder(root, 2)
+	tr.BinPath = os.Args[0]
+
+	// 准备两个遗留目录（无对应任务）
+	oldDir := filepath.Join(root, "stale-dir")
+	newDir := filepath.Join(root, "recent-dir")
+	_ = os.MkdirAll(oldDir, 0o755)
+	_ = os.MkdirAll(newDir, 0o755)
+	oldTime := time.Now().Add(-48 * time.Hour)
+	_ = os.Chtimes(oldDir, oldTime, oldTime)
+
+	// maxAge=24h：旧目录删除，新目录保留
+	if n := tr.CleanupStaleDirs(24 * time.Hour); n != 1 {
+		t.Errorf("CleanupStaleDirs(24h) removed %d, want 1", n)
+	}
+	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
+		t.Error("old dir should be removed")
+	}
+	if _, err := os.Stat(newDir); err != nil {
+		t.Error("recent dir should be kept")
+	}
+	// maxAge=0：全部非运行目录清理
+	if n := tr.CleanupStaleDirs(0); n != 1 {
+		t.Errorf("CleanupStaleDirs(0) removed %d, want 1", n)
+	}
+
+	// 运行中的任务目录不能被清理；Stop 取消任务并清理目录
+	tr.Timeout = 30 * time.Second
+	if _, err := tr.Start(context.Background(), "task-stop", "item-stop", makeInput(t), nil, TranscodeOptions{AudioIndex: -1, VideoEncoder: "libx264"}); err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(root, "task-stop")
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(runDir); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("running task dir not created")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := tr.CleanupStaleDirs(0); n != 0 {
+		t.Errorf("CleanupStaleDirs removed %d while task running, want 0", n)
+	}
+	if stopped := tr.Stop("task-stop"); !stopped {
+		t.Error("Stop() should return true for running task")
+	}
+	got := waitTask(t, tr, "task-stop", 5*time.Second)
+	if got.Status != "stopped" {
+		t.Errorf("stopped task status = %q, want stopped", got.Status)
+	}
+	if _, err := os.Stat(runDir); !os.IsNotExist(err) {
+		t.Error("stopped task dir should be removed")
 	}
 }

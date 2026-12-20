@@ -81,12 +81,13 @@ class AuthUser {
 /// VidNest 移动端 API 客户端（JWT 认证 + 进度同步）
 class ApiClient {
   String baseUrl;
+  final String deviceId;
   String? accessToken;
   String? refreshToken;
   AuthUser? user;
   final http.Client _http = http.Client();
 
-  ApiClient({this.baseUrl = 'http://10.0.2.2:8080'});
+  ApiClient({this.baseUrl = 'http://10.0.2.2:8080', this.deviceId = 'flutter-mobile'});
 
   Uri _uri(String path, [Map<String, String>? query]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: query);
@@ -133,16 +134,24 @@ class ApiClient {
 
   Future<AuthUser> login(String username, String password) async {
     final data = await _request('POST', '/api/auth/login',
-        body: {'username': username, 'password': password});
+        body: {'username': username, 'password': password, 'device_id': deviceId});
     await _applyTokens(data);
     return user!;
   }
 
   Future<AuthUser> register(String username, String password) async {
     final data = await _request('POST', '/api/auth/register',
-        body: {'username': username, 'password': password});
+        body: {'username': username, 'password': password, 'device_id': deviceId});
     await _applyTokens(data);
     return user!;
+  }
+
+  Future<void> logout({bool all = false}) async {
+    try {
+      await _request('POST', '/api/auth/logout${all ? '?all=true' : ''}', body: const {});
+    } catch (_) {}
+    accessToken = null;
+    refreshToken = null;
   }
 
   Future<bool> refresh() async {
@@ -209,10 +218,23 @@ class ApiClient {
         body: {'id': id, 'name': name, 'platform': platform});
   }
 
-  /// 给媒体元素 URL 追加 token（video_player 不能自定义头）
-  String mediaUrl(String path) {
-    final sep = path.contains('?') ? '&' : '?';
-    if (accessToken == null) return '$baseUrl$path';
-    return '$baseUrl$path${sep}token=${Uri.encodeQueryComponent(accessToken!)}';
+  /// 换取短时媒体令牌（绑定 scope + item；媒体端点不再接受长效 access token）
+  Future<String> mediaToken(String itemId, String scope) async {
+    final data = await _request('POST', '/api/media/token',
+        body: {'item_id': itemId, 'scope': scope});
+    return data['token'] as String;
+  }
+
+  /// 直连播放地址（带 ?mt= 短时媒体令牌，供 video_player 使用）
+  Future<String> directStreamUrl(String itemId) async {
+    final mt = await mediaToken(itemId, 'direct');
+    return '$baseUrl/api/stream/$itemId/direct?mt=${Uri.encodeQueryComponent(mt)}';
+  }
+
+  /// 通知服务端停止转码并清理分片（非转码播放为无害空操作）
+  Future<void> stopTranscode(String itemId) async {
+    try {
+      await _request('POST', '/api/stream/$itemId/transcode/stop', body: const {});
+    } catch (_) {}
   }
 }

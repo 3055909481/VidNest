@@ -117,7 +117,7 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      final api = ApiClient(baseUrl: _server.text.trim());
+      final api = ApiClient(baseUrl: _server.text.trim(), deviceId: 'flutter-tv-${_username.text.trim()}');
       if (register) {
         await api.register(_username.text.trim(), _password.text);
       } else {
@@ -212,7 +212,7 @@ class _TvHomePageState extends State<TvHomePage> {
     super.initState();
     _reload();
     widget.api
-        .registerDevice('tv-mobile-${widget.api.user?.id ?? 'anon'}', 'TV', 'androidtv')
+        .registerDevice(widget.api.deviceId, 'TV', 'androidtv')
         .catchError((_) {});
   }
 
@@ -239,7 +239,9 @@ class _TvHomePageState extends State<TvHomePage> {
                       style: const TextStyle(color: Colors.white60, fontSize: 14)),
                   const SizedBox(width: 12),
                   TextButton(
-                    onPressed: () {
+                    onPressed: () async {
+                      await widget.api.logout();
+                      if (!context.mounted) return;
                       Navigator.of(context).pushReplacement(MaterialPageRoute(
                           builder: (_) => const LoginPage()));
                     },
@@ -360,7 +362,7 @@ class _TvPlayerPageState extends State<TvPlayerPage> {
   Future<void> _init() async {
     try {
       _state = await widget.api.state(widget.item.id);
-      final url = widget.api.mediaUrl('/api/stream/${widget.item.id}/direct');
+      final url = await widget.api.directStreamUrl(widget.item.id);
       final c = VideoPlayerController.networkUrl(Uri.parse(url));
       _controller = c;
       await c.initialize();
@@ -420,6 +422,7 @@ class _TvPlayerPageState extends State<TvPlayerPage> {
   void dispose() {
     _saveTimer?.cancel();
     _hideControlsTimer?.cancel();
+    widget.api.stopTranscode(widget.item.id);
     _controller?.removeListener(_onTick);
     _controller?.dispose();
     super.dispose();

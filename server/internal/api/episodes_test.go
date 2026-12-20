@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/3055909481/VidNest/server/internal/model"
+	"github.com/google/uuid"
 )
 
 func setupShow(t *testing.T) (*http.Handler, uuid.UUID) {

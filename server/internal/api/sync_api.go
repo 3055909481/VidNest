@@ -4,11 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/3055909481/VidNest/server/internal/model"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/3055909481/VidNest/server/internal/model"
 	"gorm.io/gorm"
 )
 
@@ -309,7 +310,40 @@ func (s *Server) registerDevice(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	// 重新注册即恢复该设备（清除之前的吊销标记）
+	s.cache.Del(c.Request.Context(), deviceRevokedKeyPrefix+req.ID)
 	c.JSON(http.StatusOK, dev)
+}
+
+// deleteDevice DELETE /api/sync/devices/:id 吊销设备：吊销其 refresh 家族、拉黑设备并断开 WS
+func (s *Server) deleteDevice(c *gin.Context) {
+	uid := s.currentUserID(c)
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "device id required"})
+		return
+	}
+	var dev model.Device
+	if err := s.db.First(&dev, "id = ?", id).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "device not found"})
+		return
+	}
+	if dev.UserID != uid {
+		// 不暴露他人设备是否存在
+		c.JSON(http.StatusNotFound, gin.H{"error": "device not found"})
+		return
+	}
+	if err := s.db.Delete(&model.Device{}, "id = ?", id).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	now := time.Now()
+	_ = s.db.Model(&model.RefreshToken{}).
+		Where("user_id = ? AND device_id = ? AND revoked_at IS NULL", uid, id).
+		Update("revoked_at", now).Error
+	s.cache.Set(c.Request.Context(), deviceRevokedKeyPrefix+id, "1", s.auth.RefreshTTL)
+	s.wsHub.closeUser(uid)
+	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }
 
 // listDevices GET /api/sync/devices

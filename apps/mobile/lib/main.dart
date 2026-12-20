@@ -52,7 +52,7 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      final api = ApiClient(baseUrl: _server.text.trim());
+      final api = ApiClient(baseUrl: _server.text.trim(), deviceId: 'flutter-mobile-${_username.text.trim()}');
       if (register) {
         await api.register(_username.text.trim(), _password.text);
       } else {
@@ -141,7 +141,7 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _reload();
     widget.api
-        .registerDevice('flutter-mobile-${widget.api.user?.id ?? 'anon'}', 'Mobile', 'flutter')
+        .registerDevice(widget.api.deviceId, 'Mobile', 'flutter')
         .catchError((_) {});
   }
 
@@ -272,7 +272,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _init() async {
     try {
       _state = await widget.api.state(widget.item.id);
-      final url = widget.api.mediaUrl('/api/stream/${widget.item.id}/direct');
+      final url = await widget.api.directStreamUrl(widget.item.id);
       final controller = VideoPlayerController.networkUrl(Uri.parse(url));
       _controller = controller;
       await controller.initialize();
@@ -330,6 +330,8 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    // 退出播放页时停止转码并清理分片
+    widget.api.stopTranscode(widget.item.id);
     _controller?.dispose();
     super.dispose();
   }

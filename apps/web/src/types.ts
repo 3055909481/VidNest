@@ -25,7 +25,7 @@ export interface Source {
   id: string
   kind: string
   name: string
-  config: { root?: string }
+  config: Record<string, unknown>
   enabled: boolean
   last_scan_at: string | null
 }
@@ -33,4 +33,24 @@ export interface Source {
 export interface ListResponse<T> {
   items: T[]
   total: number
+}
+
+export interface SeasonGroup {
+  season: number
+  episode_count: number
+}
+
+export interface MissingEpisode {
+  season: number
+  episode: number
+}
+
+export interface TaskStatus {
+  name: string
+  interval_seconds: number
+  running: boolean
+  last_run?: string
+  last_duration_ms: number
+  last_error?: string
+  last_summary?: string
 }

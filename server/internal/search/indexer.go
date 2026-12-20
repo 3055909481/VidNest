@@ -10,9 +10,9 @@ import (
 
 // Indexer 索引同步服务
 type Indexer struct {
-	db     *gorm.DB
-	client *Client
-	log    *slog.Logger
+	db      *gorm.DB
+	client  *Client
+	log     *slog.Logger
 	enabled bool
 }
 
@@ -122,7 +122,9 @@ func toString(v any) string {
 		out := ""
 		for _, e := range x {
 			if s, ok := e.(string); ok {
-				if out != "" { out += " " }
+				if out != "" {
+					out += " "
+				}
 				out += s
 			}
 		}

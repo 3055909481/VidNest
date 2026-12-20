@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, absUrl, withMediaToken, type ChaptersResponse, type PlaybackState, type SkipRange, type SubtitleEntry } from './api'
+import { useEffect, useRef, useState } from 'react'
+import { api, fetchMediaToken, withMt, type ChaptersResponse, type PlaybackState, type SkipRange, type SubtitleEntry } from './api'
 import type { MediaItem } from './types'
 
 interface Props {
@@ -34,6 +34,7 @@ export default function Player({ item, onNext, onClose }: Props) {
   const [hdrToSdr, setHdrToSdr] = useState(false)
   const [audioIndex, setAudioIndex] = useState(-1)
   const [audioTracks, setAudioTracks] = useState<number[]>([])
+  const [trackSrc, setTrackSrc] = useState<string | undefined>(undefined)
 
   const saveTimer = useRef<number | null>(null)
   const versionRef = useRef<number>(0)
@@ -88,8 +89,6 @@ export default function Player({ item, onNext, onClose }: Props) {
     setNextItem(null)
     setCountdown(null)
 
-    const directUrl = withMediaToken(`/api/stream/${item.id}/direct`)
-
     const startHLS = async () => {
       try {
         await api.transcode(item.id, {
@@ -109,7 +108,10 @@ export default function Player({ item, onNext, onClose }: Props) {
         if (disposed) return
         const { default: Hls } = await import('hls.js')
         if (disposed) return
-        const url = absUrl(`/data/transcode/${item.id}/index.m3u8`)
+        // HLS 走受控端点：短时媒体令牌 mt，m3u8 内分片由服务端重写并携带同一 mt
+        const hlsMt = await fetchMediaToken(item.id, 'hls')
+        if (disposed) return
+        const url = withMt(`/api/stream/${item.id}/hls/index.m3u8`, hlsMt)
         if (Hls.isSupported()) {
           setUsingHLS(true)
           hlsRef.current?.destroy()
@@ -137,17 +139,25 @@ export default function Player({ item, onNext, onClose }: Props) {
       if (disposed) return
       startHLS()
     }
-    video.addEventListener('error', onDirectError, { once: true })
-    video.src = directUrl
-    video.load()
-
     const onLoaded = () => {
       if (resumeRef.current > 0 && resumeRef.current < (video.duration || 0) * 1000 * 0.95) {
         video.currentTime = resumeRef.current / 1000
       }
       video.play().catch(() => {})
     }
-    video.addEventListener('loadedmetadata', onLoaded, { once: true })
+    const startDirect = async () => {
+      try {
+        const mt = await fetchMediaToken(item.id, 'direct')
+        if (disposed) return
+        video.addEventListener('loadedmetadata', onLoaded, { once: true })
+        video.src = withMt(`/api/stream/${item.id}/direct`, mt)
+        video.load()
+      } catch (e) {
+        if (!disposed) setError(`获取媒体令牌失败：${String(e)}`)
+      }
+    }
+    video.addEventListener('error', onDirectError, { once: true })
+    void startDirect()
 
     return () => {
       disposed = true
@@ -224,7 +234,9 @@ export default function Player({ item, onNext, onClose }: Props) {
 
   useEffect(() => () => {
     if (saveTimer.current !== null) clearTimeout(saveTimer.current)
-  }, [])
+    // 关闭/切换条目时通知服务端停止转码并清理分片（非转码播放为无害空操作）
+    void api.stopTranscode(item.id).catch(() => {})
+  }, [item.id])
 
   const skipNow = () => {
     const video = videoRef.current
@@ -234,7 +246,18 @@ export default function Player({ item, onNext, onClose }: Props) {
     }
   }
 
-  const trackSrc = useMemo(() => (selectedSub ? withMediaToken(selectedSub.url) : undefined), [selectedSub])
+  // 字幕内容端点同样需要短时媒体令牌
+  useEffect(() => {
+    if (!selectedSub) {
+      setTrackSrc(undefined)
+      return
+    }
+    let cancelled = false
+    fetchMediaToken(item.id, 'subtitle')
+      .then((mt) => { if (!cancelled) setTrackSrc(withMt(selectedSub.url, mt)) })
+      .catch(() => { if (!cancelled) setTrackSrc(undefined) })
+    return () => { cancelled = true }
+  }, [item.id, selectedSub])
 
   // 切换字幕后确保浏览器显示对应 textTrack
   useEffect(() => {
@@ -309,9 +332,15 @@ export default function Player({ item, onNext, onClose }: Props) {
           HDR→SDR
         </label>
         <button onClick={() => saveProgress()}>保存进度</button>
-        <button onClick={() => {
+        <button onClick={async () => {
           const v = videoRef.current
-          if (v) window.open(api.screenshotUrl(item.id, Math.floor(v.currentTime)), '_blank')
+          if (!v) return
+          try {
+            const mt = await fetchMediaToken(item.id, 'screenshot')
+            window.open(withMt(api.screenshotUrl(item.id, Math.floor(v.currentTime)), mt), '_blank')
+          } catch (e) {
+            setError(`截图失败：${String(e)}`)
+          }
         }}>截图</button>
         {countdown !== null && nextItem && (
           <button onClick={() => { onNext?.(nextItem); setCountdown(null) }}>

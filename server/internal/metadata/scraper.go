@@ -32,7 +32,7 @@ func NewScraper(db *gorm.DB, client *TMDbClient, workers int, log *slog.Logger) 
 	}
 	return &Scraper{
 		db: db, client: client, log: log,
-		sem: make(chan struct{}, workers),
+		sem:   make(chan struct{}, workers),
 		cache: make(map[string]cacheEntry),
 	}
 }
@@ -70,12 +70,12 @@ func (s *Scraper) searchCached(ctx context.Context, kind, query string, year int
 
 // ScrapeResult 单条刮削结果
 type ScrapeResult struct {
-	ItemID   string  `json:"item_id"`
-	Title    string  `json:"title"`
-	Matched  bool    `json:"matched"`
-	Score    float64 `json:"score"`
-	TMDbID   string  `json:"tmdb_id,omitempty"`
-	Error    string  `json:"error,omitempty"`
+	ItemID  string  `json:"item_id"`
+	Title   string  `json:"title"`
+	Matched bool    `json:"matched"`
+	Score   float64 `json:"score"`
+	TMDbID  string  `json:"tmdb_id,omitempty"`
+	Error   string  `json:"error,omitempty"`
 }
 
 // ScrapeItem 刮削单条 item 并写库
@@ -121,9 +121,9 @@ func (s *Scraper) ScrapeItem(ctx context.Context, item model.Item) ScrapeResult 
 	meta["matched_score"] = res.Score
 
 	updates := map[string]any{
-		"title":     best.Title,
-		"tmdb_id":   res.TMDbID,
-		"metadata":  meta,
+		"title":    best.Title,
+		"tmdb_id":  res.TMDbID,
+		"metadata": meta,
 	}
 	// 用剧集标题覆盖旧的剧名，使同剧集聚合一致
 	if kind == "episode" && item.ShowID != nil {

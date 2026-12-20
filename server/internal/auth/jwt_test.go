@@ -105,3 +105,36 @@ func TestNewManagerDefaults(t *testing.T) {
 		t.Errorf("RefreshTTL = %v, want 30d", m.RefreshTTL)
 	}
 }
+
+func TestMediaToken(t *testing.T) {
+	m := NewManager("media-secret", 15, 30)
+	tok, err := m.SignMediaToken(ScopeDirect, "item-1", 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ParseMediaToken(tok, ScopeDirect, "item-1"); err != nil {
+		t.Errorf("valid media token rejected: %v", err)
+	}
+	if err := m.ParseMediaToken(tok, ScopeHLS, "item-1"); err != ErrWrongScope {
+		t.Errorf("wrong scope err = %v, want ErrWrongScope", err)
+	}
+	if err := m.ParseMediaToken(tok, ScopeDirect, "item-2"); err != ErrWrongScope {
+		t.Errorf("wrong item err = %v, want ErrWrongScope", err)
+	}
+	if err := m.ParseMediaToken(tok+"x", ScopeDirect, "item-1"); err != ErrInvalidToken {
+		t.Errorf("tampered err = %v, want ErrInvalidToken", err)
+	}
+	// 换密钥签发的令牌不通过
+	other := NewManager("other-secret", 15, 30)
+	if err := other.ParseMediaToken(tok, ScopeDirect, "item-1"); err != ErrInvalidToken {
+		t.Errorf("foreign secret err = %v, want ErrInvalidToken", err)
+	}
+	// 过期
+	now := time.Now()
+	m.Now = func() time.Time { return now }
+	short, _ := m.SignMediaToken(ScopeScreenshot, "i", time.Minute)
+	m.Now = func() time.Time { return now.Add(2 * time.Minute) }
+	if err := m.ParseMediaToken(short, ScopeScreenshot, "i"); err != ErrExpiredToken {
+		t.Errorf("expired err = %v, want ErrExpiredToken", err)
+	}
+}

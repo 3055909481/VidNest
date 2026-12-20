@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, saveTokens } from './api'
+import { api, deviceId, saveTokens } from './api'
 
 interface Props {
   onAuthed: (user: { id: string; username: string; role: string }) => void
@@ -18,8 +18,8 @@ export default function Login({ onAuthed }: Props) {
     setError('')
     try {
       const res = mode === 'login'
-        ? await api.login(username.trim(), password)
-        : await api.register(username.trim(), password)
+        ? await api.login(username.trim(), password, deviceId())
+        : await api.register(username.trim(), password, deviceId())
       saveTokens({ access: res.access_token, refresh: res.refresh_token })
       onAuthed(res.user)
     } catch (err) {

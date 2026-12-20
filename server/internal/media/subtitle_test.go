@@ -1,10 +1,13 @@
 package media
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 func TestSRTToVTT(t *testing.T) {
@@ -100,5 +103,56 @@ func TestFindSidecarBlocksTraversal(t *testing.T) {
 	}
 	if _, ok := FindSidecar(subs, "c.srt"); ok {
 		t.Error("should not find missing file")
+	}
+}
+
+func TestDecodeSubtitleText_GBKAndUTF8(t *testing.T) {
+	zh := "1\n00:00:01,000 --> 00:00:02,000\n中文字幕测试\n"
+	// UTF-8 保持不变
+	if got := DecodeSubtitleText([]byte(zh)); got != zh {
+		t.Errorf("utf8 decode changed text: %q", got)
+	}
+	// GBK 编码回退解码
+	gbk, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(zh))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := DecodeSubtitleText(gbk); got != zh {
+		t.Errorf("GBK decode = %q, want %q", got, zh)
+	}
+	// UTF-8 BOM 去除
+	if got := DecodeSubtitleText(append([]byte{0xEF, 0xBB, 0xBF}, []byte("hi")...)); got != "hi" {
+		t.Errorf("BOM not stripped: %q", got)
+	}
+	// ConvertSubtitleBytesToVTT: GBK SRT -> UTF-8 VTT
+	vtt, err := ConvertSubtitleBytesToVTT(context.Background(), "srt", gbk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(vtt), "WEBVTT") || !strings.Contains(string(vtt), "中文字幕测试") {
+		t.Errorf("vtt = %q", vtt)
+	}
+	if !strings.Contains(string(vtt), "00:00:01.000 --> 00:00:02.000") {
+		t.Errorf("time format not converted: %q", vtt)
+	}
+}
+
+func TestMatchSidecarName(t *testing.T) {
+	cases := []struct {
+		video, cand string
+		want        bool
+	}{
+		{"Movie.mkv", "Movie.srt", true},
+		{"Movie.mkv", "Movie.zh.srt", true},
+		{"Movie.2020.mkv", "Movie.2020.en.ass", true},
+		{"Movie.mkv", "Movie.zh.forced.srt", false},
+		{"Movie.mkv", "Other.srt", false},
+		{"Movie.mkv", "Movie.txt", false},
+		{"Movie.mkv", "Movie2.srt", false},
+	}
+	for _, c := range cases {
+		if got := MatchSidecarName(c.video, c.cand); got != c.want {
+			t.Errorf("MatchSidecarName(%q,%q) = %v, want %v", c.video, c.cand, got, c.want)
+		}
 	}
 }

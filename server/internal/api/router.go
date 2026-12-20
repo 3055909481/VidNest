@@ -9,16 +9,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/gin-contrib/cors"
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/3055909481/VidNest/server/internal/auth"
+	"github.com/3055909481/VidNest/server/internal/cache"
 	"github.com/3055909481/VidNest/server/internal/config"
 	"github.com/3055909481/VidNest/server/internal/media"
 	"github.com/3055909481/VidNest/server/internal/metadata"
@@ -26,18 +25,26 @@ import (
 	"github.com/3055909481/VidNest/server/internal/scanner"
 	"github.com/3055909481/VidNest/server/internal/search"
 	"github.com/3055909481/VidNest/server/internal/source"
+	"github.com/3055909481/VidNest/server/internal/tasks"
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type Server struct {
-	db      *gorm.DB
-	cfg     *config.Config
+	db         *gorm.DB
+	cfg        *config.Config
+	cache      cache.Store
 	scanner    *scanner.Scanner
 	scraper    *metadata.Scraper
 	transcoder *media.Transcoder
 	indexer    *search.Indexer
 	auth       *auth.Manager
 	wsHub      *wsHub
+	bridge     *media.Bridge
+	scheduler  *tasks.Scheduler
+	watchers   *watchManager
 	log        *slog.Logger
 }
 
@@ -61,15 +68,22 @@ func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
 			}()
 		}
 	}
-	return &Server{
-		db: db, cfg: cfg, scanner: scanner.New(db, cfg),
-		scraper: metadata.NewScraper(db, client, cfg.TMDb.Workers, log),
+	store := cache.New(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
+	log.Info("cache store ready", "backend", store.Name())
+	srv := &Server{
+		db: db, cfg: cfg, cache: store, scanner: scanner.New(db, cfg),
+		scraper:    metadata.NewScraper(db, client, cfg.TMDb.Workers, log),
 		transcoder: media.NewTranscoder(outputRoot, 2),
-		indexer: indexer,
-		auth:    auth.NewManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMin, cfg.JWT.RefreshTTLDays),
-		wsHub:   newWSHub(),
-		log: log,
+		indexer:    indexer,
+		auth:       auth.NewManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMin, cfg.JWT.RefreshTTLDays),
+		wsHub:      newWSHub(),
+		bridge:     media.NewBridge(log),
+		scheduler:  tasks.NewScheduler(log),
+		log:        log,
 	}
+	// 重启后恢复未过期的 access 黑名单到缓存
+	srv.loadRevocations()
+	return srv
 }
 
 func (s *Server) Router() *http.Server {
@@ -95,16 +109,21 @@ func (s *Server) Router() *http.Server {
 	r.POST("/api/auth/refresh", s.refresh)
 	r.GET("/ws/sync", s.wsSync) // token 通过 ?token= 传递（浏览器 WS 不能自定义头）
 
-	// 转码输出静态服务（HLS 分片）
-	r.Static("/data/transcode", func() string {
-		out := s.cfg.Storage.TranscodeDir
-		if out == "" { out = "./data/transcode" }
-		return out
-	}())
+	// 媒体端点：独立鉴权（?mt=短时媒体令牌，或 Authorization 头）；HLS 分片不再静态公开
+	mediaG := r.Group("/api/stream")
+	{
+		mediaG.GET("/:id/direct", s.mediaAuth(auth.ScopeDirect), s.streamDirect)
+		mediaG.GET("/:id/subtitles/content", s.mediaAuth(auth.ScopeSubtitle), s.getSubtitleContent)
+		mediaG.GET("/:id/screenshot", s.mediaAuth(auth.ScopeScreenshot), s.getScreenshot)
+		mediaG.GET("/:id/hls/index.m3u8", s.mediaAuth(auth.ScopeHLS), s.serveHLSPlaylist)
+		mediaG.GET("/:id/hls/:seg", s.mediaAuth(auth.ScopeHLS), s.serveHLSSegment)
+	}
 
 	// ---------- 认证保护 ----------
 	api := r.Group("/api", s.authRequired())
 	api.GET("/auth/me", s.me)
+	api.POST("/auth/logout", s.logout)
+	api.POST("/media/token", s.issueMediaToken)
 
 	// 管理类端点：仅 admin（媒体源/扫描/刮削/搜索重建）
 	admin := api.Group("", s.requireAdmin())
@@ -113,6 +132,7 @@ func (s *Server) Router() *http.Server {
 	{
 		sources.GET("", s.listSources)
 		sources.POST("", s.createSource)
+		sources.POST("/test", s.testSource)
 		sources.GET("/:id", s.getSource)
 		sources.PUT("/:id", s.updateSource)
 		sources.DELETE("/:id", s.deleteSource)
@@ -134,14 +154,12 @@ func (s *Server) Router() *http.Server {
 	api.GET("/system/capabilities", s.capabilities)
 	admin.POST("/search/reindex", s.reindex)
 	api.GET("/stream/:id", s.stream)
-	api.GET("/stream/:id/direct", s.streamDirect)
 	api.GET("/stream/:id/probe", s.streamProbe)
 	api.POST("/stream/:id/transcode", s.startTranscode)
+	api.POST("/stream/:id/transcode/stop", s.stopTranscode)
 	api.GET("/stream/:id/transcode", s.getTranscode)
 	api.GET("/stream/:id/subtitles", s.listSubtitles)
-	api.GET("/stream/:id/subtitles/content", s.getSubtitleContent)
 	api.GET("/stream/:id/chapters", s.getChapters)
-	api.GET("/stream/:id/screenshot", s.getScreenshot)
 
 	playback := api.Group("/playback")
 	{
@@ -157,6 +175,7 @@ func (s *Server) Router() *http.Server {
 		sync.POST("/push", s.syncPush)
 		sync.POST("/devices", s.registerDevice)
 		sync.GET("/devices", s.listDevices)
+		sync.DELETE("/devices/:id", s.deleteDevice)
 	}
 
 	meta := admin.Group("/metadata")
@@ -164,6 +183,10 @@ func (s *Server) Router() *http.Server {
 		meta.POST("/scrape", s.scrapeAll)
 		meta.POST("/scrape/:id", s.scrapeOne)
 	}
+
+	// 后台任务状态与手动触发（admin）
+	admin.GET("/tasks", s.listTasks)
+	admin.POST("/tasks/:name/run", s.runTask)
 
 	return &http.Server{Addr: s.cfg.Addr(), Handler: r, ReadHeaderTimeout: 10 * time.Second}
 }
@@ -225,7 +248,38 @@ func (s *Server) createSource(c *gin.Context) {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
+	s.notifySourcesChanged()
 	c.JSON(201, redactSource(src))
+}
+
+// testSource POST /api/sources/test（admin）：校验配置并尝试列一次根目录
+func (s *Server) testSource(c *gin.Context) {
+	var req struct {
+		Kind   string         `json:"kind" binding:"required"`
+		Config map[string]any `json:"config" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(400, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	impl, err := source.New(req.Kind, req.Config, s.cfg.Scan.VideoExts)
+	if err != nil {
+		c.JSON(400, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	defer closeSource(impl)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	root := source.ConfigString(req.Config, "root")
+	if root == "" {
+		root = "/"
+	}
+	entries, err := impl.List(ctx, root)
+	if err != nil {
+		c.JSON(200, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"ok": true, "entries": len(entries)})
 }
 
 func (s *Server) getSource(c *gin.Context) {
@@ -292,6 +346,7 @@ func (s *Server) updateSource(c *gin.Context) {
 		}
 	}
 	s.db.First(&src, "id = ?", id)
+	s.notifySourcesChanged()
 	c.JSON(200, redactSource(src))
 }
 
@@ -316,6 +371,7 @@ func (s *Server) deleteSource(c *gin.Context) {
 		return
 	}
 	s.indexer.RemoveBySource(context.Background(), id.String())
+	s.notifySourcesChanged()
 	c.JSON(200, gin.H{"deleted": true})
 }
 
@@ -440,8 +496,8 @@ func (s *Server) missingEpisodes(c *gin.Context) {
 		present[s][e] = true
 	}
 	type missing struct {
-		Season  int   `json:"season"`
-		Episode int   `json:"episode"`
+		Season  int `json:"season"`
+		Episode int `json:"episode"`
 	}
 	out := make([]missing, 0)
 	for s, max := range seasonMax {
@@ -685,6 +741,17 @@ func (s *Server) streamDirect(c *gin.Context) {
 		}
 		return
 	}
+	// Alist 直链模式：预检最终地址客户端可达则 302 直连（节省服务器带宽），否则回退代理
+	if rs, ok := impl.(source.RedirectSource); ok && rs.RedirectMode() != "proxy" {
+		if raw, rerr := rs.RawURL(c.Request.Context(), item.Path); rerr == nil {
+			final, redirectable, perr := source.ResolveRedirect(c.Request.Context(), nil, raw)
+			if perr == nil && redirectable {
+				c.Redirect(http.StatusFound, final)
+				return
+			}
+			s.log.Debug("alist direct not redirectable, using proxy", "item", id, "err", perr)
+		}
+	}
 	// WebDAV/SMB/Alist：Range 流式代理
 	s.streamRemote(c, impl, item.Path)
 }
@@ -736,23 +803,9 @@ func (s *Server) streamProbe(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "not found"})
 		return
 	}
-	impl, err := s.resolveSource(item)
-	if err == nil {
-		defer closeSource(impl) // 释放 SMB 会话等有状态连接
-	}
+	res, err := s.getItemProbe(c.Request.Context(), item)
 	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-	path, cleanup, err := s.materialize(c.Request.Context(), impl, item.Path)
-	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-	defer cleanup()
-	res, err := media.FFprobe(c.Request.Context(), path)
-	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		writeMediaError(c, err)
 		return
 	}
 	c.JSON(200, res)
@@ -768,14 +821,6 @@ func (s *Server) startTranscode(c *gin.Context) {
 	var item model.Item
 	if err := s.db.First(&item, "id = ?", id).Error; err != nil {
 		c.JSON(404, gin.H{"error": "not found"})
-		return
-	}
-	impl, err := s.resolveSource(item)
-	if err == nil {
-		defer closeSource(impl) // 释放 SMB 会话等有状态连接
-	}
-	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 	// 用 item ID 作为 task ID，使 GET 查询可用（每个 item 同时仅一个转码任务）
@@ -796,18 +841,19 @@ func (s *Server) startTranscode(c *gin.Context) {
 	if err := os.RemoveAll(outDir); err != nil {
 		s.log.Warn("clean old transcode dir failed", "dir", outDir, "err", err)
 	}
-	path, cleanup, err := s.materialize(context.Background(), impl, item.Path)
+	inputPath, cleanup, err := s.prepareMedia(context.Background(), item)
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 	// 转码是异步任务，必须用独立 context；用 request context 会在响应返回后立即取消
-	task, err := s.transcoder.Start(context.Background(), taskID, id.String(), path, cleanup, opts)
+	task, err := s.transcoder.Start(context.Background(), taskID, id.String(), inputPath, cleanup, opts)
 	if err != nil {
+		cleanup()
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
-	task.HLSURL = "/data/transcode/" + taskID + "/index.m3u8"
+	task.HLSURL = "/api/stream/" + taskID + "/hls/index.m3u8"
 	c.JSON(202, task)
 }
 
@@ -858,43 +904,41 @@ func (s *Server) listSubtitles(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
-	if err == nil {
-		defer closeSource(impl) // 释放 SMB 会话等有状态连接
-	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 	out := make([]subtitleEntry, 0)
-	// 外挂字幕：仅 local 源可直接读同目录
+	// 外挂字幕：local 读同目录；远程源列出同目录并按同名规则匹配
 	if impl.Kind() == "local" {
-		if localPath, err := impl.Path(item.Path); err == nil {
-			if subs, err := media.DiscoverSubtitles(localPath); err == nil {
+		if localPath, perr := impl.Path(item.Path); perr == nil {
+			if subs, derr := media.DiscoverSubtitles(localPath); derr == nil {
 				for _, sub := range subs {
 					out = append(out, subtitleEntry{
 						Source: "sidecar", Name: sub.Name, Format: sub.Format,
 						Language: sub.Language,
-						URL: "/api/stream/" + id.String() + "/subtitles/content?file=" + url.QueryEscape(sub.Name),
+						URL:      "/api/stream/" + id.String() + "/subtitles/content?file=" + url.QueryEscape(sub.Name),
 					})
 				}
 			}
 		}
+		closeSource(impl)
+	} else {
+		remote := s.remoteSidecars(c.Request.Context(), impl, item, id.String())
+		closeSource(impl)
+		out = append(out, remote...)
 	}
-	// 内封字幕轨：需要 ffprobe
-	path, cleanup, err := s.materialize(c.Request.Context(), impl, item.Path)
-	if err == nil {
-		defer cleanup()
-		if probe, perr := media.FFprobe(c.Request.Context(), path); perr == nil {
-			for _, st := range probe.Streams {
-				if st.Type != "subtitle" {
-					continue
-				}
-				out = append(out, subtitleEntry{
-					Source: "embedded", Index: st.Index, Format: st.Codec,
-					Language: st.Language, Title: st.Title,
-					URL: "/api/stream/" + id.String() + "/subtitles/content?index=" + strconv.Itoa(st.Index),
-				})
+	// 内封字幕轨：经探测缓存/源桥读取，避免整文件下载
+	if probe, perr := s.getItemProbe(c.Request.Context(), item); perr == nil {
+		for _, st := range probe.Streams {
+			if st.Type != "subtitle" {
+				continue
 			}
+			out = append(out, subtitleEntry{
+				Source: "embedded", Index: st.Index, Format: st.Codec,
+				Language: st.Language, Title: st.Title,
+				URL: "/api/stream/" + id.String() + "/subtitles/content?index=" + strconv.Itoa(st.Index),
+			})
 		}
 	}
 	c.JSON(200, gin.H{"items": out, "total": len(out)})
@@ -913,54 +957,55 @@ func (s *Server) getSubtitleContent(c *gin.Context) {
 		return
 	}
 	impl, err := s.resolveSource(item)
-	if err == nil {
-		defer closeSource(impl) // 释放 SMB 会话等有状态连接
-	}
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	defer closeSource(impl)
 
-	// 外挂字幕
+	// 外挂字幕（local 与远程源都支持）
 	if name := c.Query("file"); name != "" {
-		if impl.Kind() != "local" {
-			c.JSON(400, gin.H{"error": "sidecar subtitles only supported for local source"})
+		if strings.ContainsAny(name, "/\\") || name == ".." || name == "" {
+			c.JSON(400, gin.H{"error": "invalid subtitle file name"})
 			return
 		}
-		localPath, err := impl.Path(item.Path)
-		if err != nil {
-			c.JSON(400, gin.H{"error": err.Error()})
-			return
-		}
-		subs, err := media.DiscoverSubtitles(localPath)
-		if err != nil {
-			c.JSON(500, gin.H{"error": err.Error()})
-			return
-		}
-		sub, ok := media.FindSidecar(subs, name)
-		if !ok {
+		if !media.MatchSidecarName(item.Path, name) {
 			c.JSON(404, gin.H{"error": "subtitle not found"})
 			return
 		}
-		data, err := os.ReadFile(sub.Path)
-		if err != nil {
-			c.JSON(500, gin.H{"error": err.Error()})
-			return
-		}
-		var vtt []byte
-		switch strings.ToLower(sub.Format) {
-		case "srt":
-			vtt = media.SRTToVTT(data)
-		case "vtt":
-			vtt = data
-		case "ass", "ssa":
-			vtt, err = media.ConvertSubtitleFileToVTT(c.Request.Context(), sub.Path)
+		var data []byte
+		if impl.Kind() == "local" {
+			localPath, perr := impl.Path(item.Path)
+			if perr != nil {
+				c.JSON(400, gin.H{"error": perr.Error()})
+				return
+			}
+			subs, derr := media.DiscoverSubtitles(localPath)
+			if derr != nil {
+				c.JSON(500, gin.H{"error": derr.Error()})
+				return
+			}
+			sub, ok := media.FindSidecar(subs, name)
+			if !ok {
+				c.JSON(404, gin.H{"error": "subtitle not found"})
+				return
+			}
+			data, err = os.ReadFile(sub.Path)
 			if err != nil {
 				c.JSON(500, gin.H{"error": err.Error()})
 				return
 			}
-		default:
-			c.JSON(400, gin.H{"error": "unsupported subtitle format"})
+		} else {
+			data, err = s.readRemoteSidecar(c.Request.Context(), impl, item, name)
+			if err != nil {
+				c.JSON(404, gin.H{"error": "subtitle not found"})
+				return
+			}
+		}
+		format := strings.TrimPrefix(strings.ToLower(path.Ext(name)), ".")
+		vtt, cerr := media.ConvertSubtitleBytesToVTT(c.Request.Context(), format, data)
+		if cerr != nil {
+			c.JSON(400, gin.H{"error": cerr.Error()})
 			return
 		}
 		c.Data(200, "text/vtt; charset=utf-8", vtt)
@@ -968,22 +1013,14 @@ func (s *Server) getSubtitleContent(c *gin.Context) {
 	}
 
 	// 内封字幕流
-	indexStr := c.Query("index")
-	streamIndex, err := strconv.Atoi(indexStr)
+	streamIndex, err := strconv.Atoi(c.Query("index"))
 	if err != nil || streamIndex < 0 {
 		c.JSON(400, gin.H{"error": "invalid subtitle index"})
 		return
 	}
-	// 只允许真正的 subtitle 流
-	path, cleanup, err := s.materialize(c.Request.Context(), impl, item.Path)
+	probe, err := s.getItemProbe(c.Request.Context(), item)
 	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-	defer cleanup()
-	probe, err := media.FFprobe(c.Request.Context(), path)
-	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		writeMediaError(c, err)
 		return
 	}
 	valid := false
@@ -997,7 +1034,13 @@ func (s *Server) getSubtitleContent(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "subtitle stream not found"})
 		return
 	}
-	vtt, err := media.ExtractSubtitleVTT(c.Request.Context(), path, streamIndex)
+	input, cleanup, err := s.prepareMedia(c.Request.Context(), item)
+	if err != nil {
+		writeMediaError(c, fmt.Errorf("%w: %v", errMediaSource, err))
+		return
+	}
+	defer cleanup()
+	vtt, err := media.ExtractSubtitleVTT(c.Request.Context(), input, streamIndex)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
@@ -1017,23 +1060,9 @@ func (s *Server) getChapters(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "not found"})
 		return
 	}
-	impl, err := s.resolveSource(item)
-	if err == nil {
-		defer closeSource(impl) // 释放 SMB 会话等有状态连接
-	}
+	probe, err := s.getItemProbe(c.Request.Context(), item)
 	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-	path, cleanup, err := s.materialize(c.Request.Context(), impl, item.Path)
-	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-	defer cleanup()
-	probe, err := media.FFprobe(c.Request.Context(), path)
-	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		writeMediaError(c, err)
 		return
 	}
 	chapters := probe.Chapters
@@ -1059,41 +1088,16 @@ func (s *Server) getScreenshot(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "not found"})
 		return
 	}
-	impl, err := s.resolveSource(item)
-	if err == nil {
-		defer closeSource(impl) // 释放 SMB 会话等有状态连接
-	}
-	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
 	tSec, _ := strconv.ParseFloat(c.DefaultQuery("t", "10"), 64)
 	if tSec < 0 {
 		tSec = 0
 	}
-	path, cleanup, err := s.materialize(c.Request.Context(), impl, item.Path)
+	data, err := s.screenshotCached(c.Request.Context(), item, tSec)
 	if err != nil {
-		c.JSON(400, gin.H{"error": err.Error()})
+		writeMediaError(c, err)
 		return
 	}
-	defer cleanup()
-	tmp, err := os.CreateTemp("", "shot-*.jpg")
-	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-	shotPath := tmp.Name()
-	tmp.Close()
-	defer os.Remove(shotPath)
-	if err := media.Screenshot(c.Request.Context(), path, shotPath, tSec); err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-	data, err := os.ReadFile(shotPath)
-	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
+	c.Header("Cache-Control", "private, max-age=300")
 	c.Data(200, "image/jpeg", data)
 }
 
@@ -1148,7 +1152,9 @@ func (s *Server) scrapeAll(c *gin.Context) {
 	}
 	matched := 0
 	for _, r := range results {
-		if r.Matched { matched++ }
+		if r.Matched {
+			matched++
+		}
 	}
 	// 刮削改变了标题/元数据，需刷新搜索索引，否则仍按旧文件名标题命中
 	if matched > 0 && s.indexer.Enabled() {
@@ -1191,21 +1197,23 @@ func (s *Server) scrapeOne(c *gin.Context) {
 var demoUserID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
 
 type stateResponse struct {
-	ItemID     string `json:"item_id"`
-	PositionMs int64  `json:"position_ms"`
-	DurationMs int64  `json:"duration_ms"`
-	Played     bool   `json:"played"`
-	Favorite   bool   `json:"favorite"`
-	Version    int64  `json:"version"`
+	ItemID     string  `json:"item_id"`
+	PositionMs int64   `json:"position_ms"`
+	DurationMs int64   `json:"duration_ms"`
+	Played     bool    `json:"played"`
+	Favorite   bool    `json:"favorite"`
+	Version    int64   `json:"version"`
 	Progress   float64 `json:"progress"` // 0~1
-	UpdatedAt  string `json:"updated_at"`
+	UpdatedAt  string  `json:"updated_at"`
 }
 
 func toStateResponse(st model.UserMediaState) stateResponse {
 	progress := 0.0
 	if st.DurationMs > 0 {
 		progress = float64(st.PositionMs) / float64(st.DurationMs)
-		if progress > 1 { progress = 1 }
+		if progress > 1 {
+			progress = 1
+		}
 	}
 	return stateResponse{
 		ItemID: st.ItemID.String(), PositionMs: st.PositionMs, DurationMs: st.DurationMs,
@@ -1402,7 +1410,9 @@ func (s *Server) putState(c *gin.Context) {
 // continueWatching 返回未看完的最近 N 条
 func (s *Server) continueWatching(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
-	if limit < 1 || limit > 100 { limit = 20 }
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
 	var states []model.UserMediaState
 	if err := s.db.Where("user_id = ? AND played = ? AND position_ms > 0", s.currentUserID(c), false).
 		Order("updated_at desc").Limit(limit).Find(&states).Error; err != nil {
@@ -1422,7 +1432,7 @@ func (s *Server) continueWatching(c *gin.Context) {
 		if err := s.db.First(&item, "id = ? AND available = ?", st.ItemID, true).Error; err == nil {
 			out = append(out, continueItem{
 				stateResponse: toStateResponse(st),
-				Title: item.Title, Path: item.Path, Kind: item.Kind,
+				Title:         item.Title, Path: item.Path, Kind: item.Kind,
 			})
 		}
 	}

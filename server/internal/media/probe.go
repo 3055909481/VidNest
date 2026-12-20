@@ -12,22 +12,22 @@ import (
 
 // StreamInfo ffprobe 流信息
 type StreamInfo struct {
-	Index      int    `json:"index"`
-	Codec      string `json:"codec_name"`
-	Type       string `json:"codec_type"` // video | audio | subtitle
-	Width      int    `json:"width"`
-	Height     int    `json:"height"`
-	Language   string `json:"language"`
-	Title      string `json:"title,omitempty"`
-	Channels   int    `json:"channels,omitempty"`
-	PixFmt     string `json:"pix_fmt,omitempty"`
-	ColorTr    string `json:"color_transfer,omitempty"`
+	Index       int          `json:"index"`
+	Codec       string       `json:"codec_name"`
+	Type        string       `json:"codec_type"` // video | audio | subtitle
+	Width       int          `json:"width"`
+	Height      int          `json:"height"`
+	Language    string       `json:"language"`
+	Title       string       `json:"title,omitempty"`
+	Channels    int          `json:"channels,omitempty"`
+	PixFmt      string       `json:"pix_fmt,omitempty"`
+	ColorTr     string       `json:"color_transfer,omitempty"`
 	Disposition *Disposition `json:"disposition,omitempty"`
 }
 
 type Disposition struct {
-	Default  int `json:"default"`
-	Forced   int `json:"forced"`
+	Default int `json:"default"`
+	Forced  int `json:"forced"`
 }
 
 // Chapter 章节信息（用于跳过片头/片尾）
@@ -53,14 +53,14 @@ type probeOutput struct {
 }
 
 type rawStream struct {
-	Index       int    `json:"index"`
-	CodecName   string `json:"codec_name"`
-	CodecType   string `json:"codec_type"`
-	Width       int    `json:"width"`
-	Height      int    `json:"height"`
-	Channels    int    `json:"channels"`
-	PixFmt      string `json:"pix_fmt"`
-	ColorTr     string `json:"color_transfer"`
+	Index       int          `json:"index"`
+	CodecName   string       `json:"codec_name"`
+	CodecType   string       `json:"codec_type"`
+	Width       int          `json:"width"`
+	Height      int          `json:"height"`
+	Channels    int          `json:"channels"`
+	PixFmt      string       `json:"pix_fmt"`
+	ColorTr     string       `json:"color_transfer"`
 	Disposition *Disposition `json:"disposition"`
 	Tags        struct {
 		Language string `json:"language"`

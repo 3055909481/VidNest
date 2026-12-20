@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/3055909481/VidNest/server/internal/model"
+	"github.com/google/uuid"
 )
 
 // 新增剧集文件在后续扫描中必须归入已存在剧集的 show_id；

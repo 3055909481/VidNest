@@ -3,8 +3,8 @@ package api
 import (
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/3055909481/VidNest/server/internal/model"
+	"github.com/google/uuid"
 )
 
 func TestRBAC_AdminVsMember(t *testing.T) {

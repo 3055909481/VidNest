@@ -97,6 +97,15 @@ func (s *SMBSource) Path(string) (string, error) {
 }
 
 func (s *SMBSource) List(ctx context.Context, dir string) ([]Entry, error) {
+	return s.list(ctx, dir, true)
+}
+
+// ListAll 列出全部文件（不过滤视频扩展名）
+func (s *SMBSource) ListAll(ctx context.Context, dir string) ([]Entry, error) {
+	return s.list(ctx, dir, false)
+}
+
+func (s *SMBSource) list(ctx context.Context, dir string, videosOnly bool) ([]Entry, error) {
 	if err := s.ensureClient(); err != nil {
 		return nil, err
 	}
@@ -120,7 +129,7 @@ func (s *SMBSource) List(ctx context.Context, dir string) ([]Entry, error) {
 				}
 				continue
 			}
-			if !s.VideoExts[strings.ToLower(path.Ext(e.Name()))] {
+			if videosOnly && !s.VideoExts[strings.ToLower(path.Ext(e.Name()))] {
 				continue
 			}
 			out = append(out, Entry{Path: strings.TrimLeft(child, "/"), Size: e.Size(), Mtime: e.ModTime().UnixMilli()})
@@ -168,4 +177,5 @@ type smbSection struct {
 	io.Reader
 	closer io.Closer
 }
+
 func (s *smbSection) Close() error { return s.closer.Close() }

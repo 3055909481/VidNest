@@ -12,10 +12,10 @@ func setupSourceTree(t *testing.T) (root string) {
 	t.Helper()
 	root = t.TempDir()
 	files := map[string]string{
-		"movie.mkv":          "mkv-content",
-		"show/S01E01.mp4":    "ep1-content",
-		"show/S01E02.mp4":    "ep2-content",
-		"readme.txt":         "ignore-me",
+		"movie.mkv":           "mkv-content",
+		"show/S01E01.mp4":     "ep1-content",
+		"show/S01E02.mp4":     "ep2-content",
+		"readme.txt":          "ignore-me",
 		"nested/deep/film.ts": "ts-content",
 	}
 	for rel, content := range files {

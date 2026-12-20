@@ -129,9 +129,9 @@ func (c *Client) DeleteDocumentsBySource(ctx context.Context, sourceID string) e
 
 type meiliSearchResp struct {
 	Hits []struct {
-		ID        string  `json:"id"`
-		Title     string  `json:"title"`
-		Kind      string  `json:"kind"`
+		ID           string  `json:"id"`
+		Title        string  `json:"title"`
+		Kind         string  `json:"kind"`
 		RankingScore float64 `json:"_rankingScore"`
 	} `json:"hits"`
 }

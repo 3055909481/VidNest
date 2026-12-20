@@ -12,6 +12,10 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/unicode"
 )
 
 var subExts = map[string]bool{".srt": true, ".vtt": true, ".ass": true, ".ssa": true}
@@ -58,11 +62,27 @@ func DetectLang(name string) string {
 	return strings.ToLower(m[1])
 }
 
+// MatchSidecarName 判断 candidateName（不含目录）是否为视频的外挂字幕文件：
+// movie.srt / movie.en.srt / movie.zh.ass 等，前缀之后只允许语言标记。
+func MatchSidecarName(videoPath, candidateName string) bool {
+	ext := strings.ToLower(filepath.Ext(candidateName))
+	if !subExts[ext] {
+		return false
+	}
+	vstem := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
+	nstem := strings.TrimSuffix(candidateName, ext)
+	if nstem != vstem && !strings.HasPrefix(nstem, vstem+".") && !strings.HasPrefix(nstem, vstem+"_") && !strings.HasPrefix(nstem, vstem+"-") {
+		return false
+	}
+	rest := strings.TrimPrefix(nstem, vstem)
+	rest = strings.TrimLeft(rest, "._-")
+	return rest == "" || strings.Count(rest, ".") == 0
+}
+
 // DiscoverSubtitles 发现同目录下与视频同名的外挂字幕（movie.srt / movie.en.srt / movie.zh.ass 等）
 func DiscoverSubtitles(videoPath string) ([]SidecarSubtitle, error) {
 	dir := filepath.Dir(videoPath)
 	base := filepath.Base(videoPath)
-	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -77,14 +97,7 @@ func DiscoverSubtitles(videoPath string) ([]SidecarSubtitle, error) {
 		if !subExts[ext] {
 			continue
 		}
-		nstem := strings.TrimSuffix(name, filepath.Ext(name))
-		if nstem != stem && !strings.HasPrefix(nstem, stem+".") && !strings.HasPrefix(nstem, stem+"_") && !strings.HasPrefix(nstem, stem+"-") {
-			continue
-		}
-		// 避免把 other.movie.srt 之类误判：前缀匹配后剩余部分只能是语言标记（不含点以外的词）
-		rest := strings.TrimPrefix(nstem, stem)
-		rest = strings.TrimLeft(rest, "._-")
-		if rest != "" && strings.Count(rest, ".") > 0 {
+		if !MatchSidecarName(base, name) {
 			continue
 		}
 		out = append(out, SidecarSubtitle{
@@ -159,4 +172,60 @@ func ExtractSubtitleVTT(ctx context.Context, srcPath string, streamIndex int) ([
 		return nil, errors.New("extract subtitle: empty output")
 	}
 	return stdout.Bytes(), nil
+}
+
+// DecodeSubtitleText 将字幕字节解码为 UTF-8：
+// 识别 UTF-16 BOM；合法 UTF-8 直接使用；否则按 GB18030（GBK 超集）回退（修复中文字幕 GBK 乱码）。
+func DecodeSubtitleText(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	if len(raw) >= 2 && ((raw[0] == 0xFF && raw[1] == 0xFE) || (raw[0] == 0xFE && raw[1] == 0xFF)) {
+		order := unicode.LittleEndian
+		if raw[0] == 0xFE {
+			order = unicode.BigEndian
+		}
+		if out, err := unicode.UTF16(order, unicode.ExpectBOM).NewDecoder().Bytes(raw); err == nil {
+			return strings.TrimPrefix(string(out), "\ufeff")
+		}
+	}
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	if utf8.Valid(raw) {
+		return string(raw)
+	}
+	if out, err := simplifiedchinese.GB18030.NewDecoder().Bytes(raw); err == nil {
+		return string(out)
+	}
+	return string(raw)
+}
+
+// ConvertSubtitleBytesToVTT 将任意支持的字幕内容（自动解码编码）转换为 WebVTT。
+// ASS/SSA 通过 ffmpeg 转换（写入临时文件后处理）。
+func ConvertSubtitleBytesToVTT(ctx context.Context, format string, raw []byte) ([]byte, error) {
+	text := DecodeSubtitleText(raw)
+	switch strings.ToLower(format) {
+	case "srt":
+		return SRTToVTT([]byte(text)), nil
+	case "vtt":
+		if !strings.HasPrefix(text, "WEBVTT") {
+			text = "WEBVTT\n\n" + text
+		}
+		return []byte(text), nil
+	case "ass", "ssa":
+		tmp, err := os.CreateTemp("", "vidnest-sub-*."+strings.ToLower(format))
+		if err != nil {
+			return nil, err
+		}
+		name := tmp.Name()
+		if _, err := tmp.WriteString(text); err != nil {
+			tmp.Close()
+			os.Remove(name)
+			return nil, err
+		}
+		tmp.Close()
+		defer os.Remove(name)
+		return ConvertSubtitleFileToVTT(ctx, name)
+	default:
+		return nil, fmt.Errorf("unsupported subtitle format: %s", format)
+	}
 }

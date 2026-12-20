@@ -31,11 +31,11 @@ func NewWebDAVFromConfig(cfg map[string]any, exts []string) (*WebDAVSource, erro
 		return nil, fmt.Errorf("webdav source requires config.url")
 	}
 	return &WebDAVSource{
-		BaseURL: strings.TrimRight(base, "/"),
-		Username: ConfigString(cfg, "username"),
-		Password: ConfigString(cfg, "password"),
+		BaseURL:   strings.TrimRight(base, "/"),
+		Username:  ConfigString(cfg, "username"),
+		Password:  ConfigString(cfg, "password"),
 		VideoExts: extMap(exts),
-		HTTP: &http.Client{Timeout: 30 * time.Second},
+		HTTP:      &http.Client{Timeout: 30 * time.Second},
 	}, nil
 }
 
@@ -110,7 +110,7 @@ func decodeHref(href, baseURL string) string {
 	return strings.TrimSuffix(p, "/")
 }
 
-func (s *WebDAVSource) listDir(ctx context.Context, dir string, recursive bool) ([]Entry, error) {
+func (s *WebDAVSource) listDir(ctx context.Context, dir string, recursive, videosOnly bool) ([]Entry, error) {
 	body := `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>`
 	depth := "1"
@@ -164,7 +164,7 @@ func (s *WebDAVSource) listDir(ctx context.Context, dir string, recursive bool) 
 		if isDir && p == strings.Trim(dir, "/") {
 			continue
 		}
-		if !isDir && !s.VideoExts[strings.ToLower(path.Ext(p))] {
+		if videosOnly && !isDir && !s.VideoExts[strings.ToLower(path.Ext(p))] {
 			continue
 		}
 		entries = append(entries, Entry{Path: p, Size: size, Mtime: mtime, IsDir: isDir})
@@ -174,7 +174,16 @@ func (s *WebDAVSource) listDir(ctx context.Context, dir string, recursive bool) 
 
 // List 递归列出目录下所有视频文件（WebDAV 用 infinity PROPFIND 一次拿全）
 func (s *WebDAVSource) List(ctx context.Context, dir string) ([]Entry, error) {
-	all, err := s.listDir(ctx, dir, true)
+	return s.listFiltered(ctx, dir, true)
+}
+
+// ListAll 列出全部文件（不过滤视频扩展名）
+func (s *WebDAVSource) ListAll(ctx context.Context, dir string) ([]Entry, error) {
+	return s.listFiltered(ctx, dir, false)
+}
+
+func (s *WebDAVSource) listFiltered(ctx context.Context, dir string, videosOnly bool) ([]Entry, error) {
+	all, err := s.listDir(ctx, dir, true, videosOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +197,7 @@ func (s *WebDAVSource) List(ctx context.Context, dir string) ([]Entry, error) {
 }
 
 func (s *WebDAVSource) Stat(ctx context.Context, p string) (Entry, error) {
-	all, err := s.listDir(ctx, p, false)
+	all, err := s.listDir(ctx, p, false, false)
 	if err != nil {
 		return Entry{}, err
 	}

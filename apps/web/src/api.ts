@@ -1,4 +1,4 @@
-import type { ListResponse, MediaItem, ShowGroup, Source } from './types'
+import type { ListResponse, MediaItem, MissingEpisode, SeasonGroup, ShowGroup, Source, TaskStatus } from './types'
 
 // Tauri 桌面壳中页面 origin 为 tauri://localhost，API 需指向本机服务端
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -42,16 +42,33 @@ export function hasToken(): boolean {
   return getTokens() !== null
 }
 
-export function getAccessToken(): string {
-  return getTokens()?.access ?? ''
+// 浏览器设备 ID（登录时作为 device_id 上报，便于按设备吊销会话）
+export function deviceId(): string {
+  const k = 'vidnest-device-id'
+  let id = localStorage.getItem(k)
+  if (!id) {
+    id = 'web-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2)
+    localStorage.setItem(k, id)
+  }
+  return id
 }
 
-// 给媒体元素 URL 追加 access token（<video>/<track>/<img> 不能带 Authorization 头）
-export function withMediaToken(url: string): string {
-  const tok = getAccessToken()
+// 给媒体元素/播放器 URL 追加短时媒体令牌 mt（媒体端点不再接受长效 access token）
+export function withMt(url: string, mt?: string): string {
   const u = absUrl(url)
-  if (!tok) return u
-  return u + (u.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(tok)
+  if (!mt) return u
+  return u + (u.includes('?') ? '&' : '?') + 'mt=' + encodeURIComponent(mt)
+}
+
+export type MediaScope = 'direct' | 'hls' | 'subtitle' | 'screenshot'
+
+// 换取短时媒体令牌（scope + item 绑定）
+export async function fetchMediaToken(itemId: string, scope: MediaScope): Promise<string> {
+  const r = await request<{ token: string; expires_in: number }>('/media/token', {
+    method: 'POST',
+    body: JSON.stringify({ item_id: itemId, scope }),
+  })
+  return r.token
 }
 
 let refreshPromise: Promise<boolean> | null = null
@@ -117,6 +134,10 @@ async function put<T>(path: string, body?: unknown): Promise<T> {
   })
 }
 
+async function del<T>(path: string): Promise<T> {
+  return request<T>(path, { method: 'DELETE' })
+}
+
 export interface TokenResponse {
   access_token: string
   refresh_token: string
@@ -138,11 +159,13 @@ export interface SyncChange {
 export const api = {
   health: () => get<{ status: string; service: string }>('/health'),
   // ---- auth ----
-  register: (username: string, password: string) =>
-    post<TokenResponse>('/auth/register', { username, password }),
-  login: (username: string, password: string) =>
-    post<TokenResponse>('/auth/login', { username, password }),
+  register: (username: string, password: string, devId?: string) =>
+    post<TokenResponse>('/auth/register', { username, password, device_id: devId ?? '' }),
+  login: (username: string, password: string, devId?: string) =>
+    post<TokenResponse>('/auth/login', { username, password, device_id: devId ?? '' }),
+  logout: (all = false) => post<{ ok: boolean }>('/auth/logout' + (all ? '?all=true' : ''), {}),
   me: () => get<{ id: string; username: string; role: string }>('/auth/me'),
+  mediaToken: fetchMediaToken,
   // ---- sync ----
   syncPull: (since: number) => get<{ changes: SyncChange[]; cursor: number; has_more: boolean }>(`/sync/pull?since=${since}`),
   syncPush: (deviceId: string, ops: Array<{
@@ -151,12 +174,24 @@ export const api = {
   registerDevice: (id: string, name: string, platform: string) =>
     post<{ id: string; name: string; platform: string }>('/sync/devices', { id, name, platform }),
   devices: () => get<ListResponse<{ id: string; name: string; platform: string }>>('/sync/devices'),
+  deleteDevice: (id: string) => del<{ deleted: boolean }>('/sync/devices/' + encodeURIComponent(id)),
   sources: () => get<ListResponse<Source>>('/sources'),
-  createSource: (body: { kind: string; name: string; config: { root: string } }) =>
+  createSource: (body: { kind: string; name: string; config: Record<string, unknown> }) =>
     post<Source>('/sources', body),
-  scan: (id: string) => post<{ added: number; updated: number; skipped: number }>(`/sources/${id}/scan`),
+  updateSource: (id: string, body: { name?: string; config?: Record<string, unknown>; enabled?: boolean }) =>
+    put<Source>(`/sources/${id}`, body),
+  deleteSource: (id: string) => del<{ deleted: boolean }>(`/sources/${id}`),
+  testSource: (kind: string, config: Record<string, unknown>) =>
+    post<{ ok: boolean; entries?: number; error?: string }>('/sources/test', { kind, config }),
+  scan: (id: string) => post<{ added: number; updated: number; skipped: number; marked_offline?: number }>(`/sources/${id}/scan`),
   movies: (q = '') => get<ListResponse<MediaItem>>(`/library/movies?q=${encodeURIComponent(q)}`),
   shows: () => get<ListResponse<ShowGroup>>('/library/shows'),
+  seasons: (showId: string) => get<ListResponse<SeasonGroup>>(`/library/shows/${showId}/seasons`),
+  episodes: (showId: string, season: number) =>
+    get<ListResponse<MediaItem>>(`/library/shows/${showId}/seasons/${season}/episodes`),
+  missingEpisodes: (showId: string) => get<ListResponse<MissingEpisode>>(`/library/shows/${showId}/missing`),
+  tasks: () => get<ListResponse<TaskStatus>>('/tasks'),
+  runTask: (name: string) => post<{ accepted: boolean; task: string }>(`/tasks/${encodeURIComponent(name)}/run`),
   search: (q: string) => get<ListResponse<MediaItem>>(`/search?q=${encodeURIComponent(q)}`),
   probe: (id: string) => get<ProbeResult>(`/stream/${id}/probe`),
   state: (id: string) => get<PlaybackState>(`/playback/${id}/state`),
@@ -169,7 +204,8 @@ export const api = {
   transcode: (id: string, opts?: TranscodeOptions) =>
     post<TranscodeTask>(`/stream/${id}/transcode`, opts ?? {}),
   transcodeStatus: (id: string) => get<TranscodeTask>(`/stream/${id}/transcode`),
-  screenshotUrl: (id: string, tSec: number) => withMediaToken(`/api/stream/${id}/screenshot?t=${tSec}`),
+  screenshotUrl: (id: string, tSec: number) => absUrl(`/api/stream/${id}/screenshot?t=${tSec}`),
+  stopTranscode: (id: string) => post<{ stopped: boolean }>(`/stream/${id}/transcode/stop`),
 }
 
 export interface SubtitleEntry {

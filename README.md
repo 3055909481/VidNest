@@ -16,6 +16,7 @@
 - [x] P4 客户端：Tauri 2 桌面壳（复用 Web 构建）+ Flutter 3 移动端（登录/媒体库/video_player 播放/进度同步）
 - [x] P5 打磨：RBAC 权限 + 硬件编码器探测与回退 + Flutter TV 端 + 部署编排（nginx/compose）
 - [x] 代码审核两轮：修复认证/同步/扫描/索引/转码/媒体源等缺陷并补回归测试（193 项 Go 测试）
+- [x] P6 打磨：短时媒体令牌 + HLS 鉴权 + 转码清理；logout/refresh 轮换/设备吊销；远程源回环源桥 + 探测/截图缓存 + Alist 302 + 远程字幕；定时任务 + fsnotify 实时监控；Redis 可选缓存；Web 多源表单/剧集详情/继续观看；CI 工作流
 
 ## 技术栈
 
@@ -55,8 +56,13 @@ cd deploy && docker compose up -d --build
 # 首次打开 Web 注册，第 1 个用户自动成为 admin，后续为 member
 ```
 
-**权限**：admin 可管理媒体源/扫描/刮削/重建索引；member 只能浏览、播放、保存进度与同步。
+**权限**：admin 可管理媒体源/扫描/刮削/重建索引/任务；member 只能浏览、播放、保存进度与同步。
 **硬解**：转码自动探测 `h264_nvenc` → `h264_qsv` → `h264_videotoolbox` → `libx264`，可用 `GET /api/system/capabilities` 查看；也支持 `video_encoder` 显式指定。
+**媒体令牌**：`<video>/<track>/<img>` 与 HLS 不再接受长效 access token；先调 `POST /api/media/token` 换取短时 `mt`（scope+item 绑定）。HLS 由 `/api/stream/:id/hls/index.m3u8` 与 `/api/stream/:id/hls/:seg` 受控输出，m3u8 分片行自动追加 `mt`；原来的 `/data/transcode` 静态目录已移除。
+**会话**：`POST /api/auth/logout` 吊销当前会话族并拉黑 access token；refresh 轮换 + 重放检测（旧 refresh 重放会吊销整族）；`DELETE /api/sync/devices/:id` 吊销设备（该设备重新用密码登录即恢复）。
+**后台任务**：`GET /api/tasks`、`POST /api/tasks/:name/run`（admin）。内置 `scan-all`（间隔 `scan.interval_minutes`）、`clean-transcode`（转码目录 24h/缩略图 7 天）、`purge-tokens`、`watch-reconcile`；`scan.watch=true` 时本地源使用 fsnotify 实时增量扫描（远程源不监控，避免风控）。
+**远程源**：探测/章节/截图/转码经仅监听 `127.0.0.1` 的回环源桥按 Range 读取，不再整文件下载；探测结果缓存到 `item.metadata.media_probe`（按 size+mtime 失效），截图缓存 7 天；远程源支持同目录外挂字幕与 GBK→UTF-8 转码纠错；AList 源可配 `config.mode=auto|redirect`，预检后仅公网可达且无凭据的直链才 302，否则回退代理。
+**缓存**：`redis.addr` 为空使用进程内内存；配置 Redis 后用于 access 黑名单/登录限流（Redis 故障自动降级为内存，重启从 DB 重载黑名单）。
 
 ## 多端构建
 
@@ -86,13 +92,12 @@ flutter analyze && flutter test && flutter build web
 
 ## 已知限制
 
-- 认证：无 `/auth/logout` 与 refresh token 吊销（前端登出仅删除本地 token；JWT 无状态，泄露的 refresh 在有效期内仍可用）
-- 定时扫描：`scan.interval_minutes` 配置项已预留但尚未启动后台定时任务，需手动触发扫描
-- Redis / MinIO：部署编排中预留但服务端尚未接入（当前使用内存索引缓存 + 本机转码目录）
-- `/data/transcode` 静态分片无鉴权（依赖 UUID 目录名不可猜）；HLS 播放器无法携带 Authorization 头
-- 远程源（WebDAV/SMB/Alist）的探测/截图/字幕/转码会下载整文件到临时目录，未做 Range 读取或大小上限
-- Web 管理界面仅支持添加 local 源，且剧集页未展开到单集播放；多源配置与剧集播放请用 API / 移动端 / TV 端
-- Android APK / iOS 需 Android SDK / macOS Xcode，本工作区仅以 `flutter build web` 验证编译
+- Android APK / iOS 真机包需要 Android SDK / macOS Xcode；仓库提供 `.github/workflows/mobile-build.yml`（Android 可直接产出 APK artifact；iOS 仅 `--no-codesign` 编译验证，正式签名需配置证书 Secrets）
+- 桌面端（Tauri 2）仅复用 Web 前端，未实现本地文件直读 / mpv sidecar
+- HLS 媒体令牌 2 小时（直连 15 分钟）过期后播放器未自动续期：长时间暂停后需重新播放（重新换取令牌）
+- 多实例部署需共享 Redis；内存缓存模式下 access 黑名单与登录限流仅对单实例有效（refresh 吊销/重放检测走数据库，多实例一致）
+- 远程源回环源桥依赖 ffmpeg/ffprobe 与 server 同机/同容器可访问 `127.0.0.1`；源桥不可用时回退为整文件下载到转码目录（无大小上限）
+- 海报/背景图仍直接引用 TMDB 外链，未做持久化图片缓存（MinIO 已从编排中移除）；Trickplay 拖动缩略图、离线下载、OpenSubtitles 在线字幕、多音轨选择持久化尚未实现
 
 ## License
 

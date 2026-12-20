@@ -32,9 +32,9 @@ type Config struct {
 		Workers int    `mapstructure:"workers"`
 	} `mapstructure:"tmdb"`
 	Storage struct {
-		Endpoint  string `mapstructure:"endpoint"`
-		AccessKey string `mapstructure:"access_key"`
-		SecretKey string `mapstructure:"secret_key"`
+		Endpoint     string `mapstructure:"endpoint"`
+		AccessKey    string `mapstructure:"access_key"`
+		SecretKey    string `mapstructure:"secret_key"`
 		Bucket       string `mapstructure:"bucket"`
 		UseSSL       bool   `mapstructure:"use_ssl"`
 		TranscodeDir string `mapstructure:"transcode_dir"`
@@ -50,6 +50,7 @@ type Config struct {
 	} `mapstructure:"auth"`
 	Scan struct {
 		IntervalMinutes int      `mapstructure:"interval_minutes"`
+		Watch           bool     `mapstructure:"watch"`
 		Workers         int      `mapstructure:"workers"`
 		VideoExts       []string `mapstructure:"video_exts"`
 	} `mapstructure:"scan"`
@@ -82,7 +83,7 @@ func Load(path string) (*Config, error) {
 		"storage.transcode_dir",
 		"jwt.secret", "jwt.access_ttl_min", "jwt.refresh_ttl_days",
 		"auth.required", "auth.allow_register",
-		"scan.workers", "scan.interval_minutes",
+		"scan.workers", "scan.interval_minutes", "scan.watch",
 		"log.level",
 	} {
 		_ = v.BindEnv(k)
@@ -98,6 +99,7 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("jwt.secret", "change-me-in-production")
 	v.SetDefault("scan.interval_minutes", 60)
 	v.SetDefault("scan.workers", 4)
+	v.SetDefault("scan.watch", true)
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.format", "console")
 	if err := v.ReadInConfig(); err != nil {

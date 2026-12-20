@@ -30,16 +30,16 @@ func NewTMDbClient(apiKey string) *TMDbClient {
 }
 
 type tmdbSearchResult struct {
-	ID          int    `json:"id"`
-	Title       string `json:"title"`  // movie
-	Name        string `json:"name"`   // tv
-	ReleaseDate string `json:"release_date"`
-	FirstAir    string `json:"first_air_date"`
-	Overview    string `json:"overview"`
-	Popularity  float64 `json:"popularity"`
-	VoteAverage float64 `json:"vote_average"`
-	PosterPath  string `json:"poster_path"`
-	BackdropPath string `json:"backdrop_path"`
+	ID           int     `json:"id"`
+	Title        string  `json:"title"` // movie
+	Name         string  `json:"name"`  // tv
+	ReleaseDate  string  `json:"release_date"`
+	FirstAir     string  `json:"first_air_date"`
+	Overview     string  `json:"overview"`
+	Popularity   float64 `json:"popularity"`
+	VoteAverage  float64 `json:"vote_average"`
+	PosterPath   string  `json:"poster_path"`
+	BackdropPath string  `json:"backdrop_path"`
 }
 
 type tmdbSearchResp struct {
@@ -48,13 +48,13 @@ type tmdbSearchResp struct {
 
 // Candidate 标准化候选（供匹配打分）
 type Candidate struct {
-	ID          int
-	Title       string
-	Year        int
-	Overview    string
-	VoteAverage float64
-	Popularity  float64
-	PosterPath  string
+	ID           int
+	Title        string
+	Year         int
+	Overview     string
+	VoteAverage  float64
+	Popularity   float64
+	PosterPath   string
 	BackdropPath string
 }
 

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/3055909481/VidNest/server/internal/model"
+	"github.com/google/uuid"
 )
 
 func setupSubtitleItem(t *testing.T) (*http.Handler, string, string) {

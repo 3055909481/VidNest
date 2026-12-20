@@ -41,9 +41,13 @@ func TestAlistListWithToken(t *testing.T) {
 	defer srv.Close()
 
 	s, err := NewAlistFromConfig(map[string]any{"url": srv.URL, "token": "mytoken"}, []string{".mkv"})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	entries, err := s.List(context.Background(), "/")
-	if err != nil { t.Fatalf("List() error: %v", err) }
+	if err != nil {
+		t.Fatalf("List() error: %v", err)
+	}
 	if len(entries) != 1 || entries[0].Path != "movies/Film.2020.mkv" {
 		t.Errorf("entries = %+v", entries)
 	}
@@ -77,7 +81,9 @@ func TestAlistLoginAndRefresh(t *testing.T) {
 	s, err := NewAlistFromConfig(map[string]any{
 		"url": srv.URL, "username": "admin", "password": "secret",
 	}, []string{".mkv"})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.List(context.Background(), "/"); err != nil {
 		t.Fatalf("List() error: %v", err)
 	}
@@ -107,10 +113,14 @@ func TestAlistOpenRawURL(t *testing.T) {
 
 	s, _ := NewAlistFromConfig(map[string]any{"url": srv.URL, "token": "t"}, []string{".mkv"})
 	r, err := s.Open(context.Background(), "/movies/film.mkv", 100, 100)
-	if err != nil { t.Fatalf("Open() error: %v", err) }
+	if err != nil {
+		t.Fatalf("Open() error: %v", err)
+	}
 	defer r.Close()
 	b, _ := io.ReadAll(r)
-	if string(b) != "0123456789" { t.Errorf("body = %q", b) }
+	if string(b) != "0123456789" {
+		t.Errorf("body = %q", b)
+	}
 }
 
 func TestAlistErrors(t *testing.T) {
@@ -139,9 +149,17 @@ func TestSourceFactory(t *testing.T) {
 	}
 	for _, tt := range cases {
 		s, err := New(tt.kind, tt.cfg, []string{".mkv"})
-		if err != nil { t.Fatalf("New(%s) error: %v", tt.kind, err) }
-		if s.Kind() != tt.want { t.Errorf("New(%s).Kind() = %s", tt.kind, s.Kind()) }
+		if err != nil {
+			t.Fatalf("New(%s) error: %v", tt.kind, err)
+		}
+		if s.Kind() != tt.want {
+			t.Errorf("New(%s).Kind() = %s", tt.kind, s.Kind())
+		}
 	}
-	if _, err := New("unknown", nil, nil); err == nil { t.Error("unknown kind should error") }
-	if _, err := New("local", map[string]any{}, nil); err == nil { t.Error("local without root should error") }
+	if _, err := New("unknown", nil, nil); err == nil {
+		t.Error("unknown kind should error")
+	}
+	if _, err := New("local", map[string]any{}, nil); err == nil {
+		t.Error("local without root should error")
+	}
 }

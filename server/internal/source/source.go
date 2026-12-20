@@ -29,9 +29,14 @@ type Source interface {
 	Path(itemPath string) (string, error)
 }
 
+// FileLister 可选能力：列出目录下全部文件（不过滤视频扩展名，用于发现外挂字幕等）
+type FileLister interface {
+	ListAll(ctx context.Context, dir string) ([]Entry, error)
+}
+
 // LocalSource 本地文件系统源
 type LocalSource struct {
-	Root    string
+	Root      string
 	VideoExts map[string]bool
 }
 
@@ -86,6 +91,15 @@ func within(root, p string) bool {
 }
 
 func (s *LocalSource) List(ctx context.Context, dir string) ([]Entry, error) {
+	return s.list(ctx, dir, true)
+}
+
+// ListAll 列出目录下全部文件（含字幕等非视频文件）
+func (s *LocalSource) ListAll(ctx context.Context, dir string) ([]Entry, error) {
+	return s.list(ctx, dir, false)
+}
+
+func (s *LocalSource) list(ctx context.Context, dir string, videosOnly bool) ([]Entry, error) {
 	full, err := s.safePath(dir)
 	if err != nil {
 		return nil, err
@@ -107,7 +121,7 @@ func (s *LocalSource) List(ctx context.Context, dir string) ([]Entry, error) {
 		if d.IsDir() {
 			return nil
 		}
-		if !s.VideoExts[strings.ToLower(filepath.Ext(path))] {
+		if videosOnly && !s.VideoExts[strings.ToLower(filepath.Ext(path))] {
 			return nil
 		}
 		info, err := d.Info()

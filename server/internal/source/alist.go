@@ -15,11 +15,13 @@ import (
 
 // AlistSource 通过 Alist Open API 聚合网盘（115/阿里/百度/天翼/Google Drive 等）
 type AlistSource struct {
-	BaseURL    string
-	Username   string
-	Password   string
-	VideoExts  map[string]bool
-	HTTP       *http.Client
+	BaseURL   string
+	Username  string
+	Password  string
+	VideoExts map[string]bool
+	HTTP      *http.Client
+	// Mode 播放模式：proxy（默认，服务端代理）| auto/redirect（预检后可直连时 302 到网盘 CDN）
+	Mode string
 
 	mu       sync.Mutex
 	token    string
@@ -35,13 +37,18 @@ func NewAlistFromConfig(cfg map[string]any, exts []string) (*AlistSource, error)
 		return nil, fmt.Errorf("alist source requires config.url")
 	}
 	token := ConfigString(cfg, "token") // 允许直接配置 token 跳过登录
+	mode := strings.ToLower(ConfigString(cfg, "mode"))
+	if mode != "auto" && mode != "redirect" {
+		mode = "proxy"
+	}
 	return &AlistSource{
-		BaseURL: strings.TrimRight(base, "/"),
-		Username: ConfigString(cfg, "username"),
-		Password: ConfigString(cfg, "password"),
+		BaseURL:   strings.TrimRight(base, "/"),
+		Username:  ConfigString(cfg, "username"),
+		Password:  ConfigString(cfg, "password"),
 		VideoExts: extMap(exts),
-		HTTP: &http.Client{Timeout: 60 * time.Second},
-		token: token,
+		HTTP:      &http.Client{Timeout: 60 * time.Second},
+		Mode:      mode,
+		token:     token,
 	}, nil
 }
 
@@ -63,10 +70,10 @@ type alistListResp struct {
 	Msg  string `json:"msg"`
 	Data struct {
 		Files []struct {
-			Name  string `json:"name"`
-			Path  string `json:"path"`
-			IsDir bool   `json:"is_dir"`
-			Size  int64  `json:"size"`
+			Name  string    `json:"name"`
+			Path  string    `json:"path"`
+			IsDir bool      `json:"is_dir"`
+			Size  int64     `json:"size"`
 			Mtime time.Time `json:"modified"`
 		} `json:"files"`
 	} `json:"data"`
@@ -139,7 +146,6 @@ func (s *AlistSource) doJSON(ctx context.Context, method, u string, body io.Read
 	return nil
 }
 
-
 // alistAbs 规范化为 Alist API 要求的绝对路径（/api/fs/list 与 /api/fs/get 需要以 "/" 开头）
 func alistAbs(p string) string {
 	p = strings.TrimSpace(p)
@@ -151,6 +157,15 @@ func alistAbs(p string) string {
 
 // List 递归列出 Alist 路径下所有视频
 func (s *AlistSource) List(ctx context.Context, dir string) ([]Entry, error) {
+	return s.list(ctx, dir, true)
+}
+
+// ListAll 递归列出全部文件（不过滤视频扩展名，用于发现外挂字幕）
+func (s *AlistSource) ListAll(ctx context.Context, dir string) ([]Entry, error) {
+	return s.list(ctx, dir, false)
+}
+
+func (s *AlistSource) list(ctx context.Context, dir string, videosOnly bool) ([]Entry, error) {
 	if err := s.ensureToken(ctx); err != nil {
 		return nil, err
 	}
@@ -177,7 +192,7 @@ func (s *AlistSource) List(ctx context.Context, dir string) ([]Entry, error) {
 				}
 				continue
 			}
-			if !s.VideoExts[strings.ToLower(path.Ext(f.Name))] {
+			if videosOnly && !s.VideoExts[strings.ToLower(path.Ext(f.Name))] {
 				continue
 			}
 			out = append(out, Entry{Path: strings.TrimLeft(child, "/"), Size: f.Size, Mtime: f.Mtime.UnixMilli()})
@@ -245,4 +260,23 @@ func (s *AlistSource) Open(ctx context.Context, p string, offset, length int64) 
 		return nil, fmt.Errorf("alist raw GET status %d", resp.StatusCode)
 	}
 	return resp.Body, nil
+}
+
+// RedirectMode 返回直链播放模式（proxy 默认；auto/redirect 允许预检后 302 直连）
+func (s *AlistSource) RedirectMode() string {
+	if s.Mode == "" {
+		return "proxy"
+	}
+	return s.Mode
+}
+
+// RawURL 获取网盘直链（实现 RedirectSource；proxy 模式下返回错误由调用方回退代理）
+func (s *AlistSource) RawURL(ctx context.Context, p string) (string, error) {
+	if s.RedirectMode() == "proxy" {
+		return "", fmt.Errorf("alist proxy mode")
+	}
+	if err := s.ensureToken(ctx); err != nil {
+		return "", err
+	}
+	return s.getRawURL(ctx, p)
 }

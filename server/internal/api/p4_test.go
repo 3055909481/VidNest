@@ -12,16 +12,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/3055909481/VidNest/server/internal/config"
+	"github.com/3055909481/VidNest/server/internal/model"
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/3055909481/VidNest/server/internal/config"
-	"github.com/3055909481/VidNest/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
 func setupAuthServer(t *testing.T) (*http.Handler, *gorm.DB) {
+	t.Helper()
+	h, db, _ := setupAuthServerWith(t, nil)
+	return &h, db
+}
+
+// setupAuthServerWith 可对配置做额外修改（如指定转码目录）
+func setupAuthServerWith(t *testing.T, mutate func(*config.Config)) (http.Handler, *gorm.DB, *config.Config) {
+	t.Helper()
+	app, db, cfg := newTestApp(t, mutate)
+	return app.Router().Handler, db, cfg
+}
+
+// newTestApp 构造完整 Server（含后台组件），测试结束自动 Close
+func newTestApp(t *testing.T, mutate func(*config.Config)) (*Server, *gorm.DB, *config.Config) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "auth.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
@@ -43,9 +57,14 @@ func setupAuthServer(t *testing.T) (*http.Handler, *gorm.DB) {
 	cfg.JWT.RefreshTTLDays = 30
 	cfg.Auth.Required = true
 	cfg.Auth.AllowRegister = true
+	cfg.Storage.TranscodeDir = filepath.Join(t.TempDir(), "transcode")
+	if mutate != nil {
+		mutate(cfg)
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	h := New(db, cfg, log).Router().Handler
-	return &h, db
+	app := New(db, cfg, log)
+	t.Cleanup(func() { app.Close() })
+	return app, db, cfg
 }
 
 func doJSONAuth(t *testing.T, h http.Handler, method, path, body, token string) (int, map[string]any) {
@@ -79,16 +98,57 @@ func registerUser(t *testing.T, h http.Handler, username, password string) (acce
 	return res["access_token"].(string), res["refresh_token"].(string)
 }
 
-func TestQueryTokenAuthForMedia(t *testing.T) {
-	h, _ := setupAuthServer(t)
+func TestMediaTokenAuth(t *testing.T) {
+	h, db := setupAuthServer(t)
+	item := model.Item{ID: uuid.New(), Kind: "movie", Path: "m.mkv", Title: "M", Available: true, Metadata: model.JSONMap{}}
+	db.Create(&item)
 	access, _ := registerUser(t, *h, "mediauser", "pass123")
+
+	// 长效 access token 放在 query 已不再被接受（仅短时 media token）
 	code, _ := doJSONAuth(t, *h, "GET", "/api/library/movies?token="+access, "", "")
-	if code != 200 {
-		t.Errorf("query token status = %d, want 200", code)
-	}
-	code, _ = doJSONAuth(t, *h, "GET", "/api/library/movies?token=bad", "", "")
 	if code != 401 {
-		t.Errorf("bad query token status = %d, want 401", code)
+		t.Errorf("query access token status = %d, want 401", code)
+	}
+
+	// 换取 direct scope 媒体令牌
+	code, res := doJSONAuth(t, *h, "POST", "/api/media/token",
+		`{"item_id":"`+item.ID.String()+`","scope":"direct"}`, access)
+	if code != 200 || res["token"] == nil {
+		t.Fatalf("media token = %d %v", code, res)
+	}
+	mt := res["token"].(string)
+
+	// 带 mt 访问媒体端点不再要求 Authorization
+	code, _ = doJSONAuth(t, *h, "GET", "/api/stream/"+item.ID.String()+"/direct?mt="+mt, "", "")
+	if code == 401 {
+		t.Error("direct with valid media token returned 401")
+	}
+	// scope 不匹配
+	code, _ = doJSONAuth(t, *h, "GET", "/api/stream/"+item.ID.String()+"/screenshot?mt="+mt, "", "")
+	if code != 401 {
+		t.Errorf("wrong scope status = %d, want 401", code)
+	}
+	// item 不匹配
+	other := model.Item{ID: uuid.New(), Kind: "movie", Path: "o.mkv", Title: "O", Available: true, Metadata: model.JSONMap{}}
+	db.Create(&other)
+	code, _ = doJSONAuth(t, *h, "GET", "/api/stream/"+other.ID.String()+"/direct?mt="+mt, "", "")
+	if code != 401 {
+		t.Errorf("wrong item status = %d, want 401", code)
+	}
+	// 无任何凭证
+	code, _ = doJSONAuth(t, *h, "GET", "/api/stream/"+item.ID.String()+"/direct", "", "")
+	if code != 401 {
+		t.Errorf("no auth status = %d, want 401", code)
+	}
+	// hls 令牌：尚无转码文件时应 404（说明已通过鉴权）而不是 401
+	code, hres := doJSONAuth(t, *h, "POST", "/api/media/token",
+		`{"item_id":"`+item.ID.String()+`","scope":"hls"}`, access)
+	if code != 200 {
+		t.Fatalf("hls token = %d %v", code, hres)
+	}
+	code, _ = doJSONAuth(t, *h, "GET", "/api/stream/"+item.ID.String()+"/hls/index.m3u8?mt="+hres["token"].(string), "", "")
+	if code != 404 {
+		t.Errorf("hls without transcode status = %d, want 404", code)
 	}
 }
 
@@ -151,9 +211,9 @@ func TestRegisterLoginMeRefresh(t *testing.T) {
 
 	// 注册参数校验
 	for _, body := range []string{
-		`{"username":"ab","password":"pass123"}`,      // 用户名太短
-		`{"username":"bob","password":"123"}`,         // 密码太短
-		`{"username":"x y","password":"pass123"}`,     // 含空格
+		`{"username":"ab","password":"pass123"}`,  // 用户名太短
+		`{"username":"bob","password":"123"}`,     // 密码太短
+		`{"username":"x y","password":"pass123"}`, // 含空格
 	} {
 		if code, _ := doJSONAuth(t, *h, "POST", "/api/auth/register", body, ""); code != 400 {
 			t.Errorf("register %s status = %d, want 400", body, code)

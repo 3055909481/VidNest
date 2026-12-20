@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/glebarez/sqlite"
 	"github.com/3055909481/VidNest/server/internal/config"
+	"github.com/glebarez/sqlite"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -52,5 +52,7 @@ func Migrate(db *gorm.DB) error {
 		&SyncChange{},
 		&SyncOp{},
 		&Device{},
+		&RefreshToken{},
+		&RevokedAccess{},
 	)
 }

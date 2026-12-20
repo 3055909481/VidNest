@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/3055909481/VidNest/server/internal/model"
+	"github.com/google/uuid"
 )
 
 func setupStateItem(t *testing.T) (*http.Handler, string) {
@@ -103,7 +103,9 @@ func TestContinueWatching(t *testing.T) {
 	item1 := model.Item{ID: uuid.New(), Kind: "movie", Path: "a.mkv", Title: "A", Available: true, Metadata: model.JSONMap{}}
 	item2 := model.Item{ID: uuid.New(), Kind: "episode", Path: "b.mkv", Title: "B", Available: true, Metadata: model.JSONMap{}}
 	item3 := model.Item{ID: uuid.New(), Kind: "movie", Path: "c.mkv", Title: "C", Available: true, Metadata: model.JSONMap{}}
-	db.Create(&item1); db.Create(&item2); db.Create(&item3)
+	db.Create(&item1)
+	db.Create(&item2)
+	db.Create(&item3)
 
 	// 未看完有进度
 	db.Create(&model.UserMediaState{UserID: demoUserID, ItemID: item1.ID, PositionMs: 30000, DurationMs: 100000, Version: 1})

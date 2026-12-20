@@ -6,10 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/3055909481/VidNest/server/internal/auth"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/3055909481/VidNest/server/internal/auth"
 )
 
 // wsConn 包装连接并串行化写入（gorilla/websocket 不允许并发写）
@@ -90,6 +90,19 @@ func (h *wsHub) broadcast(uid uuid.UUID, event any) {
 	}
 }
 
+// closeUser 关闭某用户的全部连接（设备吊销时调用，客户端会按新 token 重连）
+func (h *wsHub) closeUser(uid uuid.UUID) {
+	h.mu.RLock()
+	targets := make([]*wsConn, 0, len(h.conns[uid]))
+	for wc := range h.conns[uid] {
+		targets = append(targets, wc)
+	}
+	h.mu.RUnlock()
+	for _, wc := range targets {
+		_ = wc.conn.Close()
+	}
+}
+
 // count 当前用户连接数（测试用）
 func (h *wsHub) count(uid uuid.UUID) int {
 	h.mu.RLock()
@@ -127,6 +140,14 @@ func (s *Server) wsSync(c *gin.Context) {
 		parsed, err := uuid.Parse(claims.UserID)
 		if err != nil {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid token subject"})
+			return
+		}
+		if claims.ID != "" && s.cache.Exists(c.Request.Context(), accessRevokedKeyPrefix+claims.ID) {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "token revoked"})
+			return
+		}
+		if claims.DeviceID != "" && s.cache.Exists(c.Request.Context(), deviceRevokedKeyPrefix+claims.DeviceID) {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "device revoked"})
 			return
 		}
 		uid = parsed

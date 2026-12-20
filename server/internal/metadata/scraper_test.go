@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/3055909481/VidNest/server/internal/model"
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
-	"github.com/3055909481/VidNest/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -27,7 +27,9 @@ func setupScraperDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if sqlDB, err := db.DB(); err == nil { sqlDB.Close() }
+		if sqlDB, err := db.DB(); err == nil {
+			sqlDB.Close()
+		}
 	})
 	return db
 }

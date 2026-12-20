@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, API_ORIGIN, getTokens, hasToken, saveTokens } from './api'
-import type { MediaItem } from './types'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, API_ORIGIN, deviceId, getTokens, hasToken, saveTokens, type ContinueItem } from './api'
+import type { MediaItem, ShowGroup } from './types'
 import Player from './Player'
 import Login from './Login'
+import Sources from './Sources'
+import ShowDetail from './ShowDetail'
 
 interface AuthUser {
   id: string
@@ -12,9 +14,12 @@ interface AuthUser {
 }
 
 function Poster({ item, onClick }: { item: MediaItem; onClick: () => void }) {
+  const rawPoster = item.metadata?.poster_url
+  const poster = typeof rawPoster === 'string' ? rawPoster : ''
   return (
     <div className="card" title={item.path} onClick={onClick} style={{ cursor: 'pointer' }}>
       <div className="poster">
+        {poster && <img className="poster-img" src={poster} alt="" loading="lazy" />}
         <span className="badge">{item.kind === 'movie' ? '电影' : `S${item.season ?? 0}E${item.episode ?? 0}`}</span>
         <span className="poster-title">{item.title}</span>
       </div>
@@ -26,14 +31,24 @@ function Poster({ item, onClick }: { item: MediaItem; onClick: () => void }) {
   )
 }
 
-function deviceId(): string {
-  const k = 'vidnest-device-id'
-  let id = localStorage.getItem(k)
-  if (!id) {
-    id = 'web-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2)
-    localStorage.setItem(k, id)
+// ContinueItem 转为 Player 需要的 MediaItem 形状
+function continueToItem(c: ContinueItem): MediaItem {
+  return {
+    id: c.item_id,
+    source_id: '',
+    kind: c.kind === 'episode' ? 'episode' : 'movie',
+    path: c.path,
+    size: 0,
+    title: c.title,
+    original_title: '',
+    year: null,
+    season: null,
+    episode: null,
+    show_id: null,
+    tmdb_id: '',
+    metadata: {},
+    available: true,
   }
-  return id
 }
 
 export default function App() {
@@ -43,6 +58,7 @@ export default function App() {
   const [tab, setTab] = useState<'movies' | 'shows' | 'sources'>('movies')
   const [search, setSearch] = useState('')
   const [playing, setPlaying] = useState<MediaItem | null>(null)
+  const [selectedShow, setSelectedShow] = useState<ShowGroup | null>(null)
   const [wsLive, setWsLive] = useState(false)
 
   // 启动时用已存 token 校验登录态
@@ -62,7 +78,7 @@ export default function App() {
         if (!cancelled) setChecking(false)
       }
     })()
-    const onLogout = () => { setUser(null); setPlaying(null) }
+    const onLogout = () => { setUser(null); setPlaying(null); setSelectedShow(null) }
     window.addEventListener('vidnest:logout', onLogout)
     return () => {
       cancelled = true
@@ -121,27 +137,23 @@ export default function App() {
   }, [user, qc])
 
   const logout = useCallback(() => {
+    // 通知服务端吊销当前会话与 access token，再清本地状态
+    void api.logout().catch(() => {})
     saveTokens(null)
     setUser(null)
     setPlaying(null)
+    setSelectedShow(null)
     qc.clear()
   }, [qc])
 
   const health = useQuery({ queryKey: ['health'], queryFn: api.health })
   const movies = useQuery({ queryKey: ['movies', search], queryFn: () => api.movies(search), enabled: !!user && tab === 'movies' })
   const shows = useQuery({ queryKey: ['shows'], queryFn: api.shows, enabled: !!user && tab === 'shows' })
-  const sources = useQuery({ queryKey: ['sources'], queryFn: api.sources, enabled: !!user && tab === 'sources' })
-
-  const [root, setRoot] = useState('')
-  const createSrc = useMutation({
-    mutationFn: () => api.createSource({ kind: 'local', name: '本地媒体', config: { root } }),
-    onSuccess: () => { setRoot(''); qc.invalidateQueries({ queryKey: ['sources'] }) },
+  const continueQuery = useQuery({
+    queryKey: ['continue'],
+    queryFn: api.continueWatching,
+    enabled: !!user && tab === 'movies' && search.trim().length === 0,
   })
-  const scanSrc = useMutation({
-    mutationFn: (id: string) => api.scan(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['movies'] }); qc.invalidateQueries({ queryKey: ['shows'] }) },
-  })
-
   const searchResults = useQuery({
     queryKey: ['search', search],
     queryFn: () => api.search(search),
@@ -155,6 +167,13 @@ export default function App() {
   }
   if (!user) {
     return <Login onAuthed={(u) => setUser(u)} />
+  }
+
+  const closePlayer = () => {
+    setPlaying(null)
+    qc.invalidateQueries({ queryKey: ['movies'] })
+    qc.invalidateQueries({ queryKey: ['continue'] })
+    qc.invalidateQueries({ queryKey: ['shows'] })
   }
 
   return (
@@ -184,6 +203,24 @@ export default function App() {
             />
             <span className="count">{display?.length ?? 0} 部</span>
           </div>
+
+          {!search && continueQuery.data && continueQuery.data.items.length > 0 && (
+            <section className="continue-section">
+              <h3>继续观看</h3>
+              <div className="continue-row">
+                {continueQuery.data.items.map((c) => (
+                  <button key={c.item_id} className="continue-card" onClick={() => setPlaying(continueToItem(c))} title={c.path}>
+                    <div className="continue-title">{c.title}</div>
+                    <div className="progress"><span style={{ width: `${Math.round(Math.min(1, c.progress) * 100)}%` }} /></div>
+                    <div className="hint">
+                      {Math.round(Math.min(1, c.progress) * 100)}% · {c.kind === 'episode' ? '剧集' : '电影'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           <div className="grid">
             {display?.map((it) => <Poster key={it.id} item={it} onClick={() => setPlaying(it)} />)}
             {display?.length === 0 && <div className="empty">暂无影片，去「媒体源」添加目录并扫描</div>}
@@ -192,42 +229,27 @@ export default function App() {
       )}
 
       {tab === 'shows' && (
-        <div className="grid">
-          {shows.data?.items.map((s) => (
-            <div className="card" key={s.show_id}>
-              <div className="poster"><span className="poster-title">{s.title}</span></div>
-              <div className="card-meta"><span>{s.episode_count} 集</span></div>
-            </div>
-          ))}
-          {shows.data?.items.length === 0 && <div className="empty">暂无剧集</div>}
-        </div>
+        selectedShow ? (
+          <ShowDetail show={selectedShow} onBack={() => setSelectedShow(null)} onPlay={(ep) => setPlaying(ep)} />
+        ) : (
+          <div className="grid">
+            {shows.data?.items.map((s) => (
+              <div className="card" key={s.show_id} onClick={() => setSelectedShow(s)} style={{ cursor: 'pointer' }}>
+                <div className="poster"><span className="poster-title">{s.title}</span></div>
+                <div className="card-meta"><span>{s.episode_count} 集</span></div>
+              </div>
+            ))}
+            {shows.data?.items.length === 0 && <div className="empty">暂无剧集</div>}
+          </div>
+        )
       )}
 
-      {tab === 'sources' && (
-        <div className="sources">
-          <div className="add-source">
-            <input placeholder="本地目录绝对路径" value={root} onChange={(e) => setRoot(e.target.value)} />
-            <button onClick={() => createSrc.mutate()} disabled={!root || createSrc.isPending}>添加</button>
-          </div>
-          {sources.data?.items.map((s) => (
-            <div className="source-row" key={s.id}>
-              <div>
-                <strong>{s.name}</strong> <span className="kind">{s.kind}</span>
-                <div className="path">{s.config.root}</div>
-              </div>
-              <button onClick={() => scanSrc.mutate(s.id)} disabled={scanSrc.isPending}>
-                {scanSrc.isPending ? '扫描中…' : '扫描'}
-              </button>
-            </div>
-          ))}
-          {scanSrc.data && <div className="scan-result">扫描完成：新增 {scanSrc.data.added} / 更新 {scanSrc.data.updated} / 跳过 {scanSrc.data.skipped}</div>}
-        </div>
-      )}
+      {tab === 'sources' && <Sources />}
 
       {playing && <Player
         item={playing}
         onNext={(next) => { setPlaying(next); qc.invalidateQueries({ queryKey: ['continue'] }) }}
-        onClose={() => { setPlaying(null); qc.invalidateQueries({ queryKey: ['movies'] }) }}
+        onClose={closePlayer}
       />}
     </div>
   )

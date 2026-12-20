@@ -47,7 +47,12 @@ func main() {
 	}
 	logger.Info("database ready", "driver", cfg.Database.Driver)
 
-	srv := api.New(db, cfg, logger).Router()
+	app := api.New(db, cfg, logger)
+	defer app.Close()
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+	app.StartBackground(bgCtx)
+	srv := app.Router()
 	go func() {
 		logger.Info("vidnestd listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
