@@ -7,7 +7,7 @@ import { identityHeaders, embyAuthorization } from './identity'
 import { normalizeUrl, joinHostPort } from './storageCatalog'
 import { isNative, nativeInvoke, convertFileSrc, type NativeEntry } from './native'
 import {
-  serverBaseCandidates, serviceReachable, type ServerCandidate, type DiagEntry,
+  serverBaseCandidates, serviceReachable, mapLimit, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
 import type { FileSource, MediaServer } from './config'
 
@@ -141,58 +141,80 @@ export interface ProbeResult { candidate: ServerCandidate; status: number; body:
  * 逐个候选地址探测免鉴权端点，找到真正可达的地址并回报修正参数。
  * 解决历史配置把 https 站点存成 http:8096 / 端口或反代路径不对导致的「读取没反应」。
  */
-export async function probeServer(ms: MediaServer): Promise<ProbeResult> {
+export async function probeServer(ms: MediaServer, verifiedBase?: string): Promise<ProbeResult> {
   const candidates = serverBaseCandidates(ms)
   if (!candidates.length) throw new Error('服务器地址为空，请到「影视服务器」页编辑配置')
   const path = ms.kind === 'plex' ? '/identity' : '/System/Info/Public'
   const headers = { ...identityHeaders(), ...serverHeaders(ms, ms.token || '') }
   const errors: string[] = []
-  let bridgeTried = false
-  const state: { weak: ProbeResult | null } = { weak: null }
-  const observe = (c: ServerCandidate, r: Reply, via: string, cost: number): ProbeResult | null => {
-    const result: ProbeResult = { candidate: c, status: r.status, body: r.body }
-    // 强匹配：免鉴权端点返回服务器标识，避免把 CDN 的 404 当成正确地址
-    const strong = r.status === 200 && /ServerName|LocalAddress|MediaContainer|Version|Id"/i.test(r.body)
-    if (strong) {
-      diag('ok', '地址探测', `${c.url} 可用${via}（HTTP ${r.status}，已识别服务器）`, cost)
-      return result
+  const strong: ProbeResult[] = []
+  const weak: ProbeResult[] = []
+  const viaLabel = mode === 'bridge' ? '（连接桥）' : ''
+
+  // 上次已验证可用的地址优先直连命中，跳过全部候选探测（常规刷新只发 1 个请求）
+  if (verifiedBase) {
+    const known = candidates.find((c) => c.url === verifiedBase)
+    if (known) {
+      const req: Call = { url: known.url + path, method: 'GET', headers }
+      try {
+        const r = mode === 'bridge'
+          ? await viaBridge(req, PROBE_TIMEOUT)
+          : await direct(req, PROBE_TIMEOUT)
+        if (r.status === 200 && /ServerName|LocalAddress|MediaContainer|Version|Id"/i.test(r.body)) {
+          diag('ok', '地址探测', `命中已验证地址 ${known.url}`)
+          return { candidate: known, status: r.status, body: r.body }
+        }
+        diag('info', '地址探测', `已验证地址 ${known.url} 返回 HTTP ${r.status}，改走候选探测`)
+      } catch (e) { diag('info', '地址探测', `已验证地址 ${known.url} 不可用：${String(e)}，改走候选探测`) }
     }
-    if (serviceReachable(r.status)) {
-      if (!state.weak) state.weak = result
-      diag('info', '地址探测', `${c.url} 返回 HTTP ${r.status}${via}，继续尝试其它地址`, cost)
-      return null
-    }
-    errors.push(`${c.url} → HTTP ${r.status}`)
-    diag('error', '地址探测', `${c.url} → HTTP ${r.status}${via}`, cost)
-    return null
   }
-  for (const c of candidates) {
+
+  // 候选地址并发探测（有界并发 4）：不再逐个等超时，整体最多一个超时周期
+  await mapLimit(candidates, 4, async (c) => {
     const started = Date.now()
     const req: Call = { url: c.url + path, method: 'GET', headers }
     diag('info', '地址探测', `尝试 ${shortUrl(req.url)}`)
-    const via = mode === 'bridge' ? '（连接桥）' : ''
     try {
       const r = mode === 'bridge'
         ? await viaBridge(req, PROBE_TIMEOUT)
         : await direct(req, PROBE_TIMEOUT)
-      const hit = observe(c, r, via, Date.now() - started)
-      if (hit) return hit
+      const result: ProbeResult = { candidate: c, status: r.status, body: r.body }
+      const identified = r.status === 200 && /ServerName|LocalAddress|MediaContainer|Version|Id"/i.test(r.body)
+      if (identified) {
+        strong.push(result)
+        diag('ok', '地址探测', `${c.url} 可用${viaLabel}（HTTP ${r.status}，已识别服务器）`, Date.now() - started)
+      } else if (serviceReachable(r.status)) {
+        weak.push(result)
+        diag('info', '地址探测', `${c.url} 返回 HTTP ${r.status}${viaLabel}`, Date.now() - started)
+      } else {
+        errors.push(`${c.url} → HTTP ${r.status}`)
+        diag('error', '地址探测', `${c.url} → HTTP ${r.status}${viaLabel}`, Date.now() - started)
+      }
     } catch (e) {
       errors.push(`${c.url} → ${String(e)}`)
       diag('error', '地址探测', `${c.url}：${String(e)}`, Date.now() - started)
-      // 浏览器 CORS 场景：只对第一个候选试一次桥，避免每个候选都多等一个超时
-      if (!bridgeTried && mode === 'auto') {
-        bridgeTried = true
-        try {
-          const hit = observe(c, await viaBridge(req, PROBE_TIMEOUT), '（连接桥）', 0)
-          if (hit) return hit
-        } catch (bridgeErr) { diag('info', '连接桥', `不可用：${String(bridgeErr)}`) }
-      }
     }
+  })
+
+  // 浏览器 CORS 场景：直连全失败时只对原配置试一次连接桥
+  if (!strong.length && !weak.length && mode === 'auto') {
+    const c = candidates[0]
+    try {
+      const r = await viaBridge({ url: c.url + path, method: 'GET', headers }, PROBE_TIMEOUT)
+      if (serviceReachable(r.status)) {
+        diag('ok', '地址探测', `${c.url} 经连接桥可用（HTTP ${r.status}）`)
+        return { candidate: c, status: r.status, body: r.body }
+      }
+    } catch (bridgeErr) { diag('info', '连接桥', `不可用：${String(bridgeErr)}`) }
   }
-  if (state.weak) {
-    diag('ok', '地址探测', `未找到强匹配，采用可响应的 ${state.weak.candidate.url}（HTTP ${state.weak.status}）`)
-    return state.weak
+  // 原配置优先，其次按候选顺序；强匹配（识别到服务器标识）优先于弱匹配
+  const rank = (x: ProbeResult) => candidates.findIndex((c) => c.url === x.candidate.url)
+  strong.sort((a, b) => rank(a) - rank(b))
+  weak.sort((a, b) => rank(a) - rank(b))
+  if (strong.length) return strong[0]
+  if (weak.length) {
+    diag('ok', '地址探测', `未找到强匹配，采用可响应的 ${weak[0].candidate.url}（HTTP ${weak[0].status}）`)
+    return weak[0]
   }
   throw new Error(`所有候选地址均不可达：\n${errors.join('\n')}`)
 }

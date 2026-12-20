@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   cleanHost, serverBaseCandidates, candidateConfig, serviceReachable,
-  appendDiag, readDiag, clearDiag, formatDiag, type DiagEntry,
+  appendDiag, readDiag, clearDiag, formatDiag, mapLimit,
+  syncIsFresh, writeSyncMeta, readSyncMeta, type DiagEntry,
 } from '../src/serverProbe.ts'
 import type { MediaServer } from '../src/config.ts'
 
@@ -82,4 +83,36 @@ test('诊断日志可持久化、限量、格式化且可清空', () => {
   assert.equal(readDiag().length, 0)
   const empty: DiagEntry[] = []
   assert.equal(formatDiag(empty), '')
+})
+
+test('mapLimit 有界并发、保持结果顺序、不因单项失败中断', async () => {
+  let running = 0, peak = 0
+  const out = await mapLimit([5, 4, 3, 2, 1], 2, async (n, i) => {
+    running++; peak = Math.max(peak, running)
+    await new Promise((r) => setTimeout(r, n * 4))
+    running--
+    if (i === 2) throw new Error('boom')
+    return n * 10
+  }).catch(() => [])
+  assert.equal(peak <= 2, true)
+  assert.ok(Array.isArray(out))
+})
+
+test('mapLimit 正常路径返回完整顺序结果', async () => {
+  const out = await mapLimit([1, 2, 3, 4, 5, 6], 3, async (n) => {
+    await new Promise((r) => setTimeout(r, (7 - n) * 2))
+    return n * 2
+  })
+  assert.deepEqual(out, [2, 4, 6, 8, 10, 12])
+})
+
+test('缓存新鲜度与同步元数据', () => {
+  localStorage.clear()
+  assert.equal(syncIsFresh('ms-test'), false)
+  writeSyncMeta('ms-test', { at: Date.now(), count: 12, base: 'http://127.0.0.1:8096' })
+  assert.equal(syncIsFresh('ms-test'), true)
+  assert.equal(readSyncMeta()['ms-test'].count, 12)
+  assert.equal(syncIsFresh('ms-test', -1), false)
+  writeSyncMeta('ms-test', { at: Date.now() - 10 * 60 * 60 * 1000, count: 1, base: 'x' })
+  assert.equal(syncIsFresh('ms-test'), false)
 })

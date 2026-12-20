@@ -2,7 +2,7 @@
 // 对齐 VidHub / 网易爆米花：服务器页只负责添加/配置/选择，观看一律从主页媒体库进入。
 import type { LibraryItem, MediaServer } from './config'
 import { probeServer, serverFolders, serverItems, serverLogin, type VideoFile } from './connectors'
-import { candidateConfig, cleanHost } from './serverProbe'
+import { candidateConfig, cleanHost, mapLimit, readSyncMeta } from './serverProbe'
 import { makeItem, parseName, type MetaResult } from './scraper'
 
 export const serverSourceId = (ms: MediaServer): string => `server:${ms.id}`
@@ -10,6 +10,9 @@ export const isServerItem = (it: LibraryItem): boolean => it.sourceId.startsWith
 export const serverIdOf = (it: LibraryItem): string => it.sourceId.slice('server:'.length)
 
 export type ImportStep = (step: string) => void
+
+/** 板块并发上限：多板块一起刷新，但不过度冲击 NAS / 影视服务器 */
+export const FOLDER_CONCURRENCY = 4
 
 function serverMeta(v: VideoFile): MetaResult | null {
   if (!v.title && !v.poster && !v.rating && !v.overview && !v.year) return null
@@ -35,13 +38,36 @@ export interface ServerImportResult {
   /** 探测到的地址与原配置不同时，回写这些字段（scheme/port/path） */
   fixed?: Partial<MediaServer>
   base: string
+  errors: string[]
 }
 
-/** 探测地址 → 登录 → 列出媒体库 → 拉取条目 → 生成海报墙条目 */
-export async function importServerLibrary(ms: MediaServer, onStep?: ImportStep): Promise<ServerImportResult> {
-  const step = onStep || (() => {})
+export interface ImportReady {
+  token: string
+  base: string
+  fixed?: Partial<MediaServer>
+  folders: number
+}
+
+export interface ImportBatch {
+  items: LibraryItem[]
+  folder: string
+  index: number
+  total: number
+}
+
+export interface ImportEvents {
+  onStep?: ImportStep
+  /** 登录完成、板块列表已知：立即回写地址/令牌，后续批次失败也不丢配置 */
+  onReady?: (info: ImportReady) => void
+  /** 每完成一个板块就回调，界面边刷边显示 */
+  onBatch?: (batch: ImportBatch) => void
+}
+
+/** 探测地址 → 登录 → 并发读各板块 → 每批增量上屏 → 汇总 */
+export async function importServerLibrary(ms: MediaServer, events: ImportEvents = {}): Promise<ServerImportResult> {
+  const step = events.onStep || (() => {})
   step('探测服务器地址（自动修正协议 / 端口 / 反代路径）')
-  const probe = await probeServer(ms)
+  const probe = await probeServer(ms, readSyncMeta()[ms.id]?.base)
   const fixed = candidateConfig(probe.candidate)
   const active: MediaServer = { ...ms, ...fixed, host: cleanHost(ms.host) }
   step(`服务器可达：${probe.candidate.url}`)
@@ -50,25 +76,32 @@ export async function importServerLibrary(ms: MediaServer, onStep?: ImportStep):
   const token = await serverLogin(active)
   step('列出服务器媒体库')
   const folders = await serverFolders(active, token)
-  step(`共 ${folders.length} 个媒体库，开始读取条目`)
+  const patch = probe.candidate.primary ? undefined : { ...fixed, host: cleanHost(ms.host) }
+  events.onReady?.({ token, base: probe.candidate.url, fixed: patch, folders: folders.length })
+  step(`共 ${folders.length} 个媒体库，${Math.min(FOLDER_CONCURRENCY, folders.length)} 路并发读取`)
+
   const byPath = new Map<string, VideoFile>()
   const errors: string[] = []
-  for (let i = 0; i < folders.length; i++) {
-    const f = folders[i]
-    step(`读取媒体库 ${i + 1}/${folders.length}：${f.name}`)
+  await mapLimit(folders, FOLDER_CONCURRENCY, async (f, i) => {
     try {
       const list = await serverItems(active, token, f.id)
-      for (const v of list) if (!byPath.has(v.path)) byPath.set(v.path, v)
+      const fresh = list.filter((v) => !byPath.has(v.path))
+      for (const v of fresh) byPath.set(v.path, v)
+      step(`已读取 ${f.name}（${fresh.length} 部）`)
+      events.onBatch?.({
+        items: fresh.map((v) => serverItemToLibraryItem(active, v)),
+        folder: f.name, index: i, total: folders.length,
+      })
     } catch (e) {
-      errors.push(String(e)) // 单个媒体库失败不影响其它媒体库
+      errors.push(`${f.name}：${String(e)}`) // 单个媒体库失败不影响其它媒体库
     }
-  }
+  })
   // 全部失败时不能静默返回空：把真实原因抛给界面显示
   if (folders.length && !byPath.size && errors.length) throw new Error(`所有媒体库读取失败：${errors[0]}`)
   step(`完成：导入 ${byPath.size} 部影片`)
   return {
-    token, folders: folders.length, base: probe.candidate.url,
+    token, folders: folders.length, base: probe.candidate.url, errors,
     items: [...byPath.values()].map((v) => serverItemToLibraryItem(active, v)),
-    ...(probe.candidate.primary ? {} : { fixed: { ...fixed, host: cleanHost(ms.host) } }),
+    ...(patch ? { fixed: patch } : {}),
   }
 }

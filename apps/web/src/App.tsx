@@ -10,8 +10,8 @@ import {
   listVideos, playUrl, serverBase, serverLogin, serverPlayUrl, serverTest, setDiagSink, CORS_NOTE,
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
-import { importServerLibrary, isServerItem, serverIdOf, serverSourceId } from './serverLibrary'
-import { appendDiag, clearDiag, formatDiag, readDiag, type DiagEntry } from './serverProbe'
+import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
+import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
 import { SERVER_SPECS, parseServerAddress, serverDisplayName, serverSpecOf } from './storageCatalog'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
@@ -85,6 +85,9 @@ export default function App() {
   const [serverError, setServerError] = useState('')
   const [importState, setImportState] = useState<ImportState>({ phase: 'idle', step: '', text: '' })
   const [diag, setDiag] = useState<DiagEntry[]>(() => readDiag())
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('vidnest-sidebar-collapsed') === '1' } catch { return false }
+  })
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -104,6 +107,11 @@ export default function App() {
   }, [notify])
 
   useEffect(() => { cfgRef.current = cfg }, [cfg])
+
+  useEffect(() => {
+    document.documentElement.dataset.sidebar = sidebarCollapsed ? 'collapsed' : 'expanded'
+    try { localStorage.setItem('vidnest-sidebar-collapsed', sidebarCollapsed ? '1' : '0') } catch { /* 忽略 */ }
+  }, [sidebarCollapsed])
 
   /** 云端/落盘降级后的配置不能覆盖内存里已导入的完整媒体库 */
   const applyRemote = useCallback((remote: ClientConfig) => {
@@ -249,53 +257,89 @@ export default function App() {
     notify(`扫描完成，媒体库共 ${total} 部影片`)
   }
 
-  // 服务器媒体库导入主页海报墙：添加/编辑/刷新服务器后都会自动执行
-  const refreshServer = async (ms: MediaServer, force = false) => {
-    if (importing.current && !force) { notify('正在读取中，请稍候…'); return }
+  // 服务器媒体库导入：并行读板块、每批立即上屏；有缓存时启动直接展示，过期才后台静默刷新
+  const refreshServer = async (ms: MediaServer, opts: { force?: boolean; silent?: boolean } = {}) => {
+    if (importing.current) {
+      if (!opts.force) { if (!opts.silent) notify('正在读取中，请稍候…'); return }
+    }
     importing.current = true
-    setImportState({ phase: 'loading', step: '准备连接', text: '', startedAt: Date.now() })
-    setServerError('')
-    setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '开始读取', detail: `${serverDisplayName(ms)}（${ms.scheme}://${ms.host}:${ms.port}${ms.path || ''}）` }]))
-    try {
-      const r = await importServerLibrary(ms, (step) => {
-        setImportState((p) => ({ ...p, phase: 'loading', step }))
-        setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '导入进度', detail: step }]))
-      })
+    const silent = !!opts.silent
+    let received = 0
+    if (!silent) {
+      setImportState({ phase: 'loading', step: '准备连接', text: '', startedAt: Date.now() })
+      setServerError('')
+      setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '开始读取', detail: `${serverDisplayName(ms)}（${ms.scheme}://${ms.host}:${ms.port}${ms.path || ''}）` }]))
+    }
+    const mergeBatch = (items: LibraryItem[]) => {
       update((d) => {
-        const x = d.media_servers.find((m) => m.id === ms.id)
-        if (x) {
-          x.token = r.token
-          if (x.enabled === undefined) x.enabled = true
-          if (r.fixed) Object.assign(x, r.fixed)
-        }
-        d.library_index = [...d.library_index.filter((i) => i.sourceId !== serverSourceId(ms)), ...r.items]
-      }, ['media_servers', 'library_index'])
+        const byId = new Map(d.library_index.map((i) => [i.id, i]))
+        for (const it of items) byId.set(it.id, it)
+        d.library_index = [...byId.values()]
+      }, []) // 批次不推云端，结束后统一推一次
+    }
+    try {
+      const r = await importServerLibrary(ms, {
+        onStep: (step) => {
+          if (silent) return
+          setImportState((p) => ({ ...p, phase: 'loading', step }))
+          setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '导入进度', detail: step }]))
+        },
+        onReady: (info) => {
+          update((d) => {
+            const x = d.media_servers.find((m) => m.id === ms.id)
+            if (x) {
+              x.token = info.token
+              if (x.enabled === undefined) x.enabled = true
+              if (info.fixed) Object.assign(x, info.fixed)
+            }
+          }, ['media_servers'])
+          if (info.fixed) setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '地址修正', detail: info.base }]))
+        },
+        onBatch: (b) => {
+          if (!b.items.length) return
+          received += b.items.length
+          mergeBatch(b.items)
+          if (!silent) setImportState((p) => ({ ...p, phase: 'loading', step: `已显示 ${received} 部 · ${b.folder}` }))
+        },
+      })
+      writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
+      void pushConfig('library_index', cfgRef.current)
       const text = r.items.length
-        ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片${r.fixed ? `；地址已自动修正为 ${r.base}` : ''}`
+        ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片${r.fixed ? `；地址已自动修正为 ${r.base}` : ''}${r.errors.length ? `（${r.errors.length} 个媒体库读取失败）` : ''}`
         : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目；请检查账号权限，或到「影视服务器」页编辑配置`
-      setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
-      setServerError(r.items.length ? '' : text)
-      setDiag(appendDiag([{ at: Date.now(), level: r.items.length ? 'ok' : 'error', step: '导入结果', detail: text }]))
-      notify(r.items.length ? `已导入 ${r.items.length} 部影片，返回首页即可观看` : '未读取到影片，首页已显示诊断信息')
-      switchTab('home')
+      if (!silent) {
+        setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
+        setServerError(r.items.length ? '' : text)
+        notify(r.items.length ? `已导入 ${r.items.length} 部影片` : '未读取到影片，首页已显示诊断信息')
+        switchTab('home')
+      } else if (r.items.length && received) {
+        notify(`后台已更新 ${received} 部影片`)
+      }
+      setDiag(appendDiag([{ at: Date.now(), level: r.items.length ? 'ok' : 'error', step: silent ? '后台刷新' : '导入结果', detail: text }]))
     } catch (e) {
       const text = String(e)
-      setServerError(text)
-      setImportState({ phase: 'error', step: '失败', text })
-      setDiag(appendDiag([{ at: Date.now(), level: 'error', step: '导入失败', detail: text }]))
-      notify(`读取失败：${text.slice(0, 120)}`)
+      if (!silent) {
+        setServerError(text)
+        setImportState({ phase: 'error', step: '失败', text })
+        notify(`读取失败：${text.slice(0, 120)}`)
+      }
+      setDiag(appendDiag([{ at: Date.now(), level: 'error', step: silent ? '后台刷新失败' : '导入失败', detail: text }]))
     } finally {
       importing.current = false
     }
   }
 
-  // 旧配置/新版本首次启动：已有启用的影视服务器但媒体库无条目时自动导入一次
+  // 启动时：无缓存立即读取；有新鲜缓存直接用；缓存过期只做后台静默刷新，不阻塞界面
   useEffect(() => {
     if (importState.phase === 'loading') return
-    const missing = cfg.media_servers.find((ms) => ms.enabled !== false &&
-      !autoImported.current.has(ms.id) &&
-      !cfg.library_index.some((i) => i.sourceId === `server:${ms.id}`))
-    if (missing) { autoImported.current.add(missing.id); void refreshServer(missing) }
+    for (const ms of cfg.media_servers) {
+      if (ms.enabled === false || autoImported.current.has(ms.id)) continue
+      autoImported.current.add(ms.id)
+      const cached = cfg.library_index.some((i) => i.sourceId === `server:${ms.id}`)
+      if (!cached) void refreshServer(ms)
+      else if (!syncIsFresh(ms.id)) void refreshServer(ms, { silent: true })
+      break
+    }
   }, [cfg.media_servers, cfg.library_index])
 
   const activeLibrary = cfg.media_servers.find((m) => m.enabled !== false)
@@ -461,8 +505,11 @@ export default function App() {
             )
           })}
           {!cfg.media_servers.length && <div className="vh-side-empty">还没有影视库，去「影视服务器」页添加</div>}
+          <div className="vh-side-cache">缓存已启用 · 6 小时内启动直接显示</div>
         </div>
       </nav>
+      <button className="vh-side-toggle" title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
+        onClick={() => setSidebarCollapsed((v) => !v)}>{sidebarCollapsed ? '›' : '‹'}</button>
 
       <main className="content">
         {searchOpen ? (
@@ -491,7 +538,7 @@ export default function App() {
               autoImported.current.clear()
               notify('本地缓存已清理，点「刷新服务器媒体库」重新读取')
             }}
-            onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, true))} />
+            onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))} />
         ) : tab === 'sources' ? (
           <SourcesPage sources={cfg.file_sources} items={items} onAdd={() => setWizard(true)}
             onRescan={async (s) => {
@@ -714,6 +761,18 @@ function HomePage(props: {
           })}
         </div>
       </section>}
+
+      <div className="vh-quick-row">
+        {([
+          ['recent', '最近添加', '✦'], ['movies', '电影', '▶'],
+          ['shows', '电视剧', '▤'], ['unwatched', '未观看', '◷'],
+          ['animation', '动画', '✿'], ['documentary', '纪录片', '◉'],
+        ] as [string, string, string][]).map(([id, label, icon]) => (
+          <button className="vh-quick" key={id} onClick={() => onSection(id)}>
+            <span className="vh-quick-icon">{icon}</span><span>{label}</span>
+          </button>
+        ))}
+      </div>
 
       <section className="vh-row">
         <div className="vh-row-head"><h2>我的媒体</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>

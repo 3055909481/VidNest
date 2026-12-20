@@ -100,6 +100,46 @@ export function clearDiag(): void {
   try { localStorage.removeItem(DIAG_KEY) } catch { /* 忽略 */ }
 }
 
+/** 有界并发：多板块同时刷新，任一板块完成即可先上屏 */
+export async function mapLimit<T, R>(
+  items: T[], limit: number, fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let cursor = 0
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    for (;;) {
+      const i = cursor++
+      if (i >= items.length) return
+      out[i] = await fn(items[i], i)
+    }
+  })
+  await Promise.all(workers)
+  return out
+}
+
+export interface SyncMeta { at: number; count: number; base: string }
+export const SYNC_KEY = 'vidnest-server-sync'
+/** 后台静默刷新的新鲜度窗口（6 小时）；启动时有缓存就直接显示，不再全量重扫 */
+export const SYNC_TTL = 6 * 60 * 60 * 1000
+
+export function readSyncMeta(): Record<string, SyncMeta> {
+  try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{}') as Record<string, SyncMeta> }
+  catch { return {} }
+}
+
+export function writeSyncMeta(id: string, meta: SyncMeta): void {
+  try {
+    const all = readSyncMeta()
+    all[id] = meta
+    localStorage.setItem(SYNC_KEY, JSON.stringify(all))
+  } catch { /* 配额满时不影响导入 */ }
+}
+
+export function syncIsFresh(id: string, ttl = SYNC_TTL): boolean {
+  const m = readSyncMeta()[id]
+  return !!m && Date.now() - m.at < ttl
+}
+
 export function formatDiag(entries: DiagEntry[]): string {
   return entries.map((e) => {
     const t = new Date(e.at).toLocaleTimeString('zh-CN', { hour12: false })

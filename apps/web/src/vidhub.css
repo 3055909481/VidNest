@@ -389,3 +389,92 @@ body { background: var(--vh-bg); }
 .vh-diag { margin-top: 10px; color: var(--vh-muted); font-size: 11px; }
 .vh-diag summary { cursor: pointer; color: #10b9b0; }
 .vh-diag pre { white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; background: #1c1c1e; border-radius: 8px; padding: 10px; font-size: 11px; line-height: 1.6; color: #c7c7cc; }
+
+/* ---------- 现代化桌面视觉层（覆盖旧桌面规则，手机端不受影响） ---------- */
+.vh-side-toggle { display: none; }
+.vh-quick-row { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 4px; scrollbar-width: none; }
+.vh-quick-row::-webkit-scrollbar { display: none; }
+.vh-quick { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; background: var(--vh-card); border: 1px solid var(--vh-line); color: #c7c7cc; border-radius: 999px; padding: 7px 13px; font-size: 12px; }
+.vh-quick:hover { color: #fff; border-color: rgba(16,185,176,.45); }
+.vh-quick-icon { color: #10b9b0; font-size: 13px; }
+.vh-side-cache { display: none; }
+
+:root[data-platform="desktop"] {
+  --vh-bg: #0b0e13;
+  --vh-card: #161b23;
+  --vh-card-2: #1e2530;
+  --vh-line: rgba(255, 255, 255, .07);
+  --vh-text: #eef1f6;
+  --vh-muted: #8892a0;
+}
+:root[data-platform="desktop"] body,
+:root[data-platform="desktop"] .app-shell { background: #0b0e13; }
+:root[data-platform="desktop"] .topbar {
+  height: 56px; padding: 0 20px; background: rgba(13, 17, 23, .92);
+  border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+:root[data-platform="desktop"] .vh-account { background: #1b222c; border: 1px solid rgba(255,255,255,.06); }
+:root[data-platform="desktop"] .vh-desktop-search { background: #1b222c; border: 1px solid rgba(255,255,255,.06); }
+:root[data-platform="desktop"] .tabbar {
+  top: 56px; background: #11161e; border-right: 1px solid rgba(255,255,255,.06);
+  padding: 16px 10px; gap: 4px;
+}
+:root[data-platform="desktop"] .tabbar .tab { border-radius: 10px; color: #98a2b1; }
+:root[data-platform="desktop"] .tabbar .tab:hover { background: rgba(255,255,255,.04); color: #e8edf5; }
+:root[data-platform="desktop"] .tabbar .tab.active { background: rgba(16,185,176,.14); color: #31d4cb; }
+:root[data-platform="desktop"] .vh-side-title { color: #6f7b8b; text-transform: uppercase; }
+:root[data-platform="desktop"] .vh-side-server.active { background: rgba(255,255,255,.06); }
+:root[data-platform="desktop"] .vh-side-cache { display: block; color: #5e6876; font-size: 10px; line-height: 1.5; padding: 14px 12px 4px; }
+:root[data-platform="desktop"] .content {
+  max-width: none; margin: 0 0 0 220px; padding: 0 0 48px;
+}
+:root[data-platform="desktop"] .home { padding: 0 30px; }
+:root[data-platform="desktop"] .page { padding: 22px 30px; max-width: none; margin: 0; }
+:root[data-platform="desktop"] .vh-hero {
+  width: 100%; min-height: 430px; margin: 22px 0 26px; padding: 0;
+  border: 1px solid rgba(255,255,255,.07); border-radius: 18px; overflow: hidden;
+  box-shadow: 0 18px 50px rgba(0,0,0,.38);
+}
+:root[data-platform="desktop"] .vh-hero-bg {
+  opacity: .92; background-position: center 24%;
+  mask-image: linear-gradient(90deg, #000 0%, rgba(0,0,0,.72) 46%, rgba(0,0,0,.25) 100%);
+}
+:root[data-platform="desktop"] .vh-hero::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(0deg, rgba(6,9,13,.94) 0%, rgba(6,9,13,.35) 42%, transparent 78%);
+}
+:root[data-platform="desktop"] .vh-hero-info {
+  padding: 248px 42px 20px; max-width: 780px; text-align: left; z-index: 1;
+}
+:root[data-platform="desktop"] .vh-hero-title { font-size: 38px; font-weight: 650; letter-spacing: 0; line-height: 1.25; margin-bottom: 12px; }
+:root[data-platform="desktop"] .vh-hero-meta { justify-content: flex-start; color: #d7dde6; font-size: 13px; }
+:root[data-platform="desktop"] .vh-hero-overview { max-width: 700px; margin: 0; font-size: 13.5px; line-height: 1.75; color: #bdc6d2; -webkit-line-clamp: 3; }
+:root[data-platform="desktop"] .hero-dots { justify-content: flex-start; padding: 0 42px 18px; margin: 0; z-index: 1; }
+:root[data-platform="desktop"] .vh-row { margin-bottom: 26px; }
+:root[data-platform="desktop"] .vh-row-head { padding: 0 4px; margin-bottom: 12px; }
+:root[data-platform="desktop"] .vh-row-head h2 { font-size: 17px; font-weight: 600; }
+:root[data-platform="desktop"] .row-scroll { padding: 0 4px 8px; gap: 18px; }
+:root[data-platform="desktop"] .poster-card { flex-basis: 164px; width: 164px; }
+:root[data-platform="desktop"] .poster-title { font-size: 13.5px; }
+:root[data-platform="desktop"] .grid { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 24px 18px; }
+:root[data-platform="desktop"] .vh-continue { flex-basis: 320px; border-radius: 12px; background: #161b23; }
+:root[data-platform="desktop"] .vh-quick-row { padding: 0 4px 6px; gap: 10px; margin-bottom: 24px; }
+:root[data-platform="desktop"] .vh-quick { background: #161b23; border-color: rgba(255,255,255,.07); }
+:root[data-platform="desktop"] .vh-side-toggle {
+  display: grid; place-items: center; position: fixed; z-index: 45; top: 48%;
+  left: 208px; width: 24px; height: 52px; border-radius: 8px;
+  background: #1b222c; border: 1px solid rgba(255,255,255,.09); color: #98a2b1; font-size: 15px; cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,.35);
+}
+:root[data-platform="desktop"] .vh-side-toggle:hover { color: #31d4cb; border-color: rgba(16,185,176,.4); }
+
+/* 侧边栏收起 */
+:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar { width: 64px; padding: 16px 8px; }
+:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab { justify-content: center; padding: 11px 0; }
+:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab span:last-child,
+:root[data-platform="desktop"][data-sidebar="collapsed"] .vh-sidebar-servers { display: none; }
+:root[data-platform="desktop"][data-sidebar="collapsed"] .content,
+:root[data-platform="desktop"][data-sidebar="collapsed"] .wizard,
+:root[data-platform="desktop"][data-sidebar="collapsed"] .vh-subpage { margin-left: 64px; width: calc(100% - 64px); }
+:root[data-platform="desktop"][data-sidebar="collapsed"] .vh-menu-mask { left: 64px; width: calc(100% - 64px); }
+:root[data-platform="desktop"][data-sidebar="collapsed"] .vh-side-toggle { left: 52px; }
