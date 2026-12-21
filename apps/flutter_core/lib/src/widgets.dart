@@ -170,7 +170,15 @@ String brandKeyOf(String text, int color) {
   return 'other';
 }
 
-/// 品牌图标：白底圆形 + 官方风彩色品牌图形（Emby 绿菱、Jellyfin 渐变环、百度三环红点、115 蓝 5 等）
+/// 拥有真实官方图标的品牌 key（packages/vidnest_core/assets/brands/<key>.png）
+/// 素材来自 App Store 官方应用图标 / simple-icons，本地打包，无运行时外网依赖。
+const Set<String> _brandAssetKeys = {
+  'emby', 'jellyfin', 'plex', 'fnos', 'ugnas', 'zspace',
+  'aliyun', 'baidu', 'quark', '115', 'tianyi', 'china_mobile', 'unicom', 'guangya', '123pan', 'pikpak',
+  'onedrive', 'google_drive', 'dropbox', 'synology', 'alist',
+};
+
+/// 品牌图标：官方真实应用图标（圆角方形 App 图标）；非品牌类目或资源缺失时回退手绘图形。
 class VinBrandIcon extends StatelessWidget {
   final String text;
   final int color;
@@ -181,17 +189,32 @@ class VinBrandIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = brandKeyOf(text, color);
+    final radius = BorderRadius.circular(size * 0.24);
+    final fallback = Container(
+      color: Colors.white,
+      alignment: Alignment.center,
+      child: CustomPaint(painter: _BrandGlyphPainter(key: key, brand: Color(color)), size: Size.square(size)),
+    );
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
+        borderRadius: radius,
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.26), blurRadius: size * 0.22, offset: Offset(0, size * 0.06)),
         ],
       ),
-      child: ClipOval(child: CustomPaint(painter: _BrandGlyphPainter(key: key, brand: Color(color)), size: Size.square(size))),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: _brandAssetKeys.contains(key)
+            ? Image.asset(
+                'packages/vidnest_core/assets/brands/$key.png',
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, __, ___) => fallback,
+              )
+            : fallback,
+      ),
     );
   }
 }

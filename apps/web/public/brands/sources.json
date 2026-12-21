@@ -1,0 +1,107 @@
+{
+  "emby": {
+    "name": "Emby",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/fb/b8/b5/fbb8b5d0-da22-6670-6e23-43db78e19562/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+    "seller": "Embi LLC"
+  },
+  "jellyfin": {
+    "name": "Jellyfin Mobile",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/74/8f/51/748f5190-1431-4c0b-358e-1b42822df922/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg",
+    "seller": "Anthony Lavado"
+  },
+  "plex": {
+    "name": "Plex: Find Movies and TV Shows",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/79/68/62/796862c3-20fe-7c87-0e2a-a5fbb137764e/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg",
+    "seller": "Plex Inc."
+  },
+  "fnos": {
+    "name": "飞牛播放器",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ed/f0/bd/edf0bd77-5cad-b2ad-391f-9fedc8a2864d/AppIcon-internal-0-0-1x_U007emarketing-0-11-0-85-220.png/512x512bb.jpg",
+    "seller": "Guangzhou TR Intelligent Manufacturing Technology Co., Ltd."
+  },
+  "ugnas": {
+    "name": "绿联云",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f0/65/35/f06535b2-5328-731f-5122-91d4c7594c8d/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+    "seller": "UGREEN GROUP LIMITED"
+  },
+  "zspace": {
+    "name": "极空间",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ea/1d/71/ea1d71b1-683c-b0f9-b1c0-45efd7f2f5c9/JKJAppIcon-0-0-1x_U007epad-0-11-0-P3-85-220.png/512x512bb.jpg",
+    "seller": "Beijing Zentraedi Intelligence Information Technology Co.,Ltd"
+  },
+  "aliyun": {
+    "name": "阿里云盘",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/39/3a/e9/393ae92d-ab7a-5347-a52a-8a6a4336c08e/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+    "seller": "Hangzhou DuanquNetwork Media Technology Co., Ltd."
+  },
+  "baidu": {
+    "name": "百度网盘",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6b/b6/41/6bb6418b-c0e1-9dc3-ec89-ea8ad9d80b67/AppIcon-0-0-1x_U007ephone-0-1-0-0-sRGB-85-220.png/512x512bb.jpg",
+    "seller": "Beijing Duyou Science and Technology Co.,Ltd."
+  },
+  "quark": {
+    "name": "夸克网盘-Live图无损，极速无广",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/02/69/e1/0269e1f4-1ace-5a2c-2067-75319a9e09fd/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+    "seller": "Guangzhou Dongyue Information Technology Co., Ltd."
+  },
+  "115": {
+    "name": "115生活",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/70/8d/ba/708dbada-bec3-7597-c2d4-d1f426da37ea/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
+    "seller": "115 Technology Co., Ltd."
+  },
+  "tianyi": {
+    "name": "天翼云盘-家庭云•相册共享•云回看",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/9f/9f/2d/9f9f2da8-723b-02c9-8bf6-92d01d9e9d8f/AppIcon-0-0-1x_U007emarketing-0-8-0-sRGB-85-220.png/512x512bb.jpg",
+    "seller": "E-surfing Digital Life Technology Co.,Ltd"
+  },
+  "china_mobile": {
+    "name": "中国移动云盘-全民不限速",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/62/12/4a/62124a33-ea2f-9950-6cfa-cdcd41da7792/AppIcon-0-0-1x_U007ephone-0-5-0-sRGB-85-220-0.png/512x512bb.jpg",
+    "seller": "China Mobile Internet Company Limited"
+  },
+  "unicom": {
+    "name": "联通云盘，安全免流不限速",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e2/7e/02/e27e02f4-86a5-241a-4de9-f0f664b0ac0e/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/512x512bb.jpg",
+    "seller": "CHINA UNICOM ONLINE INFORMATION TECHNOLOGY CO.LTD"
+  },
+  "guangya": {
+    "name": "光鸭云盘",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/bf/bd/c7/bfbdc7f5-0716-1507-73ca-9db6e1bbc99d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
+    "seller": "Shenzhen Guangshan Cloud Technology Co., Ltd"
+  },
+  "123pan": {
+    "name": "123云盘——安心存省心发",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/4f/74/08/4f740897-18b6-2055-c01c-658a16dfea24/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg",
+    "seller": "Xian 123 Cloud Computing Co., LTD"
+  },
+  "pikpak": {
+    "name": "PikPak - 秒存私密云盘，极速同步与下载",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/7d/3a/48/7d3a4821-e145-633d-0967-7a660fc39d95/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg",
+    "seller": "PIKCLOUD PTE. LTD."
+  },
+  "onedrive": {
+    "name": "Microsoft OneDrive",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/21/df/a2/21dfa21d-b76d-2f90-f606-47f44f4da1a7/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg",
+    "seller": "Microsoft Corporation"
+  },
+  "google_drive": {
+    "name": "Google Drive",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/97/a8/1a/97a81a80-725d-978f-0291-99ec770c9f05/drive_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-0-85-220.png/512x512bb.jpg",
+    "seller": "Google LLC"
+  },
+  "dropbox": {
+    "name": "Dropbox: Cloud Storage Backup",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e1/9d/6d/e19d6d33-1136-9099-83b5-671a270a9bf2/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg",
+    "seller": "Dropbox, Inc."
+  },
+  "synology": {
+    "name": "Synology Drive",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/b5/3a/b1/b53ab1dd-75a5-196c-c722-85773aff11c9/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
+    "seller": "Synology Inc."
+  },
+  "alist": {
+    "name": "AList",
+    "source": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/alist.svg",
+    "seller": null
+  }
+}

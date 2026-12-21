@@ -1,6 +1,7 @@
-// 品牌图标（内联 SVG，无外网依赖）：参照各家官方 App 图标的「白底圆 + 彩色品牌图形」样式。
-// 视觉语言对齐 VidHub 等主流客户端的文件源/存储选择列表。
-import type { CSSProperties, ReactNode } from 'react'
+// 品牌图标：优先使用 /public/brands 下的官方真实应用图标（App Store 官方 512px 图标 / 官网图标，
+// 由 .work/fetch_brands.py 从 Apple iTunes Search API 与 simple-icons 拉取并本地化，无运行时外网依赖）；
+// 非品牌类目（自定义适配器、协议、通用云/本地）沿用内联 SVG 图形作为兜底。
+import { useState, type CSSProperties, type ReactNode } from 'react'
 
 interface BrandMeta { label: string; glyph: ReactNode }
 const SANS = "system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
@@ -251,6 +252,13 @@ const BRANDS: Record<string, BrandMeta> = {
   },
 }
 
+/** 拥有真实官方图标的品牌 key（对应 public/brands/<key>.png） */
+const REAL_ICONS = new Set([
+  'emby', 'jellyfin', 'plex', 'fnos', 'ugnas', 'zspace',
+  'aliyun', 'baidu', 'quark', '115', 'tianyi', 'china_mobile', 'unicom', 'guangya', '123pan', 'pikpak',
+  'onedrive', 'google_drive', 'dropbox', 'synology', 'alist',
+])
+
 export function brandLabel(brand: string): string {
   return (BRANDS[brand] || BRANDS.other).label
 }
@@ -258,10 +266,32 @@ export function brandLabel(brand: string): string {
 export default function BrandLogo({ brand, className, size = 24, style }: {
   brand: string; className?: string; size?: number; style?: CSSProperties
 }) {
-  const b = BRANDS[brand] || BRANDS.other
+  const key = BRANDS[brand] ? brand : 'other'
+  const b = BRANDS[key]
+  const [failedKey, setFailedKey] = useState<string | null>(null)
+  const cls = className ? `brand-logo ${className}` : 'brand-logo'
+
+  if (REAL_ICONS.has(key) && failedKey !== key) {
+    return (
+      <span
+        className={cls}
+        role="img"
+        aria-label={b.label}
+        style={{ ['--bl-size' as string]: `${size}px`, ...style }}
+      >
+        <img
+          src={`/brands/${key}.png`}
+          alt=""
+          draggable={false}
+          onError={() => setFailedKey(key)}
+        />
+      </span>
+    )
+  }
+
   return (
     <svg
-      className={className ? `brand-logo ${className}` : 'brand-logo'}
+      className={cls}
       width={size} height={size} viewBox="0 0 48 48" role="img" aria-label={b.label} style={style}
     >
       <circle cx="24" cy="24" r="24" fill="#ffffff" />

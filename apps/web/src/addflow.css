@@ -165,8 +165,14 @@
 .vh-subpage-mask { display: contents; }
 
 
-/* 品牌图标（BrandLogo）：统一按 CSS 尺寸缩放，不依赖外网图片 */
+/* 品牌图标（BrandLogo）：优先渲染 public/brands 下的官方真实图标，SVG 仅作兜底；尺寸由外层类或 --bl-size 控制 */
 .brand-logo { display: block; flex: none; }
+:where(span.brand-logo) {
+  display: inline-flex; align-items: center; justify-content: center;
+  overflow: hidden; border-radius: 24%; background: #fff;
+  width: var(--bl-size, 24px); height: var(--bl-size, 24px);
+}
+.brand-logo > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .d-lib-badge { background: transparent !important; box-shadow: none !important; overflow: hidden; padding: 0; }
 .d-lib-badge .brand-logo { width: 100%; height: 100%; }
 .vh-avatar.lib { background: transparent !important; overflow: hidden; }
