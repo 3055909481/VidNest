@@ -14,8 +14,10 @@ import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
 import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
-import { serverDisplayName } from './storageCatalog'
+import { cleanServerName, serverDisplayName, serverSpecOf } from './storageCatalog'
 import { matchesGenreSection } from './genres'
+import BrandLogo from './BrandLogo'
+import { homeRowItems, pickHeroes } from './homeMix'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
@@ -205,7 +207,7 @@ export default function App() {
     const ms = cfg.media_servers.find((m) => m.id === serverIdOf(it))
     return !ms || ms.enabled !== false
   }), [cfg.library_index, cfg.media_servers])
-  const heroes = useMemo(() => items.filter((i) => posterOf(i)).slice(0, 5), [items])
+  const heroes = useMemo(() => pickHeroes(items, 5), [items])
   const hero = heroes[heroIndex % Math.max(1, heroes.length)]
   useEffect(() => {
     const root = document.documentElement
@@ -266,25 +268,50 @@ export default function App() {
     } catch (e) { notify(`无法播放：${String(e)}`) }
   }
 
-  // 资源页「重新扫描文件」：对齐 VidHub 的 Rescan Files
+  // 资源页「重新扫描文件」：只针对已添加的文件源（NAS / WebDAV / AList）；影视服务器不在这里重复扫描
   const rescanAll = async () => {
-    notify('正在重新扫描全部文件源…')
-    let total = 0
-    for (const s of cfg.file_sources) {
+    const sources = cfgRef.current.file_sources
+    if (!sources.length) {
+      const total = cfgRef.current.library_index.length
+      notify(`未添加文件源可扫描；媒体库现有 ${total} 部影片（来自影视服务器，可点「刷新在线影视数据」重新读取）`)
+      return
+    }
+    notify(`正在重新扫描 ${sources.length} 个文件源…`)
+    let updated = 0
+    for (const s of sources) {
       try {
         const videos = await listVideos(s, s.folders)
-        const fresh = await scrapeFiles(cfg, s, videos)
+        const fresh = await scrapeFiles(cfgRef.current, s, videos)
         update((d) => { d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...fresh] }, ['library_index'])
-        total += fresh.length
+        updated += fresh.length
       } catch { /* 单个源失败不影响其它源 */ }
     }
-    notify(`扫描完成，媒体库共 ${total} 部影片`)
+    notify(`文件源扫描完成，更新 ${updated} 部；媒体库共 ${cfgRef.current.library_index.length} 部影片`)
+  }
+
+  // 资源页「刷新在线影视数据」：强制重读全部启用服务器的媒体库（重新拉取分类/海报/章节，不受 6 小时缓存限制）
+  const refreshAllServers = async () => {
+    const list = cfgRef.current.media_servers.filter((m) => m.enabled !== false)
+    if (!list.length) { notify('还没有启用的影视服务器，请先到「服务器」页添加'); return }
+    if (importing.current) { notify('正在读取中，请稍候…'); return }
+    notify(`正在刷新 ${list.length} 个影视服务器媒体库…`)
+    let failed = 0
+    for (const ms of list) {
+      const r = await refreshServer(ms, { force: true, silent: true, keepTab: true, quiet: true })
+      if (!r.ok) failed++
+    }
+    const cur = cfgRef.current.library_index
+    const tagged = cur.filter((i) => (i.genres?.length ?? 0) > 0).length
+    const kinds = new Set<string>()
+    for (const it of cur) for (const g of it.genres ?? []) kinds.add(g)
+    const tagText = tagged ? ` · ${tagged} 部含分类标签（${kinds.size} 类）` : ' · 服务器未返回分类标签'
+    notify(`已刷新 ${list.length - failed}/${list.length} 个服务器 · 共 ${cur.length} 部影片${tagText}${failed ? '（有失败，详见诊断）' : ''}`)
   }
 
   // 服务器媒体库导入：并行读板块、每批立即上屏；有缓存时启动直接展示，过期才后台静默刷新
-  const refreshServer = async (ms: MediaServer, opts: { force?: boolean; silent?: boolean } = {}) => {
+  const refreshServer = async (ms: MediaServer, opts: { force?: boolean; silent?: boolean; keepTab?: boolean; quiet?: boolean } = {}): Promise<{ ok: boolean; count: number }> => {
     if (importing.current) {
-      if (!opts.force) { if (!opts.silent) notify('正在读取中，请稍候…'); return }
+      if (!opts.force) { if (!opts.silent) notify('正在读取中，请稍候…'); return { ok: false, count: 0 } }
     }
     importing.current = true
     const silent = !!opts.silent
@@ -315,6 +342,10 @@ export default function App() {
               x.token = info.token
               if (x.enabled === undefined) x.enabled = true
               if (info.fixed) Object.assign(x, info.fixed)
+              // 未命名 / 旧版「Emby · https://...」自动名 → 用服务器真实名称（ServerName / friendlyName）
+              const curName = (x.name || '').trim()
+              const autoOrLegacy = !curName || curName === serverSpecOf(x.kind).label || cleanServerName(curName) !== curName
+              if (info.serverName && autoOrLegacy) x.name = info.serverName
             }
           }, ['media_servers'])
           if (info.fixed) setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '地址修正', detail: info.base }]))
@@ -336,11 +367,12 @@ export default function App() {
         setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
         setServerError(r.items.length ? '' : text)
         notify(r.items.length ? `已导入 ${r.items.length} 部影片${r.protocolInfo ? `（${r.protocolInfo}）` : ''}` : '未读取到影片，首页已显示诊断信息')
-        switchTab('home')
-      } else if (r.items.length && received) {
+        if (!opts.keepTab) switchTab('home')
+      } else if (r.items.length && received && !opts.quiet) {
         notify(`后台已更新 ${received} 部影片`)
       }
       setDiag(appendDiag([{ at: Date.now(), level: r.items.length ? 'ok' : 'error', step: silent ? '后台刷新' : '导入结果', detail: text }]))
+      return { ok: r.items.length > 0, count: r.items.length }
     } catch (e) {
       const text = String(e)
       if (!silent) {
@@ -349,6 +381,7 @@ export default function App() {
         notify(`读取失败：${text.slice(0, 120)}`)
       }
       setDiag(appendDiag([{ at: Date.now(), level: 'error', step: silent ? '后台刷新失败' : '导入失败', detail: text }]))
+      return { ok: false, count: 0 }
     } finally {
       importing.current = false
     }
@@ -515,7 +548,7 @@ export default function App() {
           <span className="d-brand-name">VidNest</span>
           <span className="d-brand-sep" aria-hidden="true" />
           <span className="d-lib-badge" aria-hidden="true">{activeLibrary
-            ? (activeLibrary.kind === 'plex' ? 'P' : activeLibrary.kind === 'jellyfin' ? 'J' : '▶')
+            ? <BrandLogo brand={activeLibrary.kind} className="d-lib-logo" />
             : <IconFolder size={14} />}</span>
           <span className="d-lib-name">{activeName}</span>
           <span className="d-lib-caret" aria-hidden="true"><IconChevronDown size={14} /></span>
@@ -527,7 +560,7 @@ export default function App() {
           <>
             <button className="vh-account" onClick={() => setMenu('account')}>
               <span className="vh-avatar lib">{activeLibrary
-                ? (activeLibrary.kind === 'plex' ? 'P' : activeLibrary.kind === 'jellyfin' ? 'J' : '▶')
+                ? <BrandLogo brand={activeLibrary.kind} className="vh-avatar-logo" />
                 : <IconFolder size={15} />}</span>
               <span>{activeName}</span>
             </button>
@@ -692,6 +725,7 @@ export default function App() {
               notify('已将本机配置推送到云端')
             }}
             onRescanAll={() => void rescanAll()}
+            onRefreshServers={() => void refreshAllServers()}
             onReset={() => update((d) => { Object.assign(d, emptyConfig()) }, ['file_sources', 'media_servers', 'library_index', 'preferences'])} />
         )}
       </main>
@@ -959,11 +993,11 @@ function HomePage(props: {
 
       <section className="vh-row">
         <div className="vh-row-head"><h2>我的媒体</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>
-        <div className="row-scroll">{all.slice(0, 14).map(poster)}</div>
+        <div className="row-scroll">{homeRowItems(all, 14).map(poster)}</div>
       </section>
 
       {visible.map((sec) => {
-        const list = sectionItems(sec.id).slice(0, 14)
+        const list = homeRowItems(sectionItems(sec.id), 14)
         if (!list.length || sec.id === 'recent') return null
         return (
           <section className="vh-row" key={sec.id}>
@@ -1203,7 +1237,7 @@ function SourcesPage(props: {
                 <button className="vh-row-item" key={`${s.id}-${folder}-${i}`}
                   onContextMenu={(e) => { e.preventDefault(); setRowMenu(s) }}
                   onClick={() => onRescan(s)}>
-                  <span className="vh-icon folder">▤</span>
+                  <BrandLogo brand={s.kind === 'cloud' ? String(s.config?.provider || 'other') : s.kind} className="vh-icon" />
                   <span style={{ flex: 1 }}>{name}<span className="sub">{s.name} · {count} 部影片</span></span>
                   <span className="chev" onClick={(e) => { e.stopPropagation(); setRowMenu(s) }}>···</span>
                 </button>
@@ -1226,9 +1260,9 @@ function SettingsPage(props: {
   update: (mutate: (d: ClientConfig) => void, keys: string[]) => void
   notify: (s: string) => void; logout: () => void; onLogin: () => void; excluded: string[]
   onToggleServer: (id: string) => void; onReset: () => void
-  onPull: () => void; onPushAll: () => void; onRescanAll: () => void
+  onPull: () => void; onPushAll: () => void; onRescanAll: () => void; onRefreshServers: () => void
 }) {
-  const { cfg, user, update, notify, logout, onLogin, excluded, onToggleServer, onReset, onPull, onPushAll, onRescanAll } = props
+  const { cfg, user, update, notify, logout, onLogin, excluded, onToggleServer, onReset, onPull, onPushAll, onRescanAll, onRefreshServers } = props
   const p = cfg.preferences
   const [serverInput, setServerInput] = useState(() => currentServerDisplay())
   const [serverNote, setServerNote] = useState('')
@@ -1386,7 +1420,7 @@ function SettingsPage(props: {
         </div>
       </div>
       {subPage && <SettingsSubPage name={subPage} onClose={() => setSubPage(null)} cfg={cfg}
-        update={update} notify={notify} onPull={onPull} onPushAll={onPushAll} onRescanAll={onRescanAll} />}
+        update={update} notify={notify} onPull={onPull} onPushAll={onPushAll} onRescanAll={onRescanAll} onRefreshServers={onRefreshServers} />}
     </div>
   )
 }

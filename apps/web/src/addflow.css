@@ -163,3 +163,11 @@
 
 /* 设置子页外层：移动端不产生盒子，保持原有全屏子页；桌面端在 desktop.css 中改为遮罩网格 */
 .vh-subpage-mask { display: contents; }
+
+
+/* 品牌图标（BrandLogo）：统一按 CSS 尺寸缩放，不依赖外网图片 */
+.brand-logo { display: block; flex: none; }
+.d-lib-badge { background: transparent !important; box-shadow: none !important; overflow: hidden; padding: 0; }
+.d-lib-badge .brand-logo { width: 100%; height: 100%; }
+.vh-avatar.lib { background: transparent !important; overflow: hidden; }
+.vh-avatar.lib .brand-logo { width: 100%; height: 100%; }

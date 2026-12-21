@@ -637,6 +637,26 @@ export async function serverTest(ms: MediaServer): Promise<{ token: string; fold
   return { token, folders: folders.length, protocolInfo }
 }
 
+/** 读取服务器真实名称：Emby/Jellyfin 用 /System/Info/Public 的 ServerName（兜底 /System/Info），Plex 用 /identity 的 friendlyName */
+export async function fetchServerName(ms: MediaServer, token: string): Promise<string> {
+  try {
+    if (isCustomAdapter(ms)) return ''
+    if (isPlex(ms)) {
+      const j = (await serverCall(ms, '/identity', token)).json()
+      return String(j?.MediaContainer?.friendlyName || j?.MediaContainer?.machineIdentifier || '').trim()
+    }
+    try {
+      const j = (await serverCall(ms, '/System/Info/Public', token)).json()
+      const n = String(j?.ServerName || '').trim()
+      if (n) return n
+    } catch { /* 继续尝试带鉴权的系统信息 */ }
+    const j = (await serverCall(ms, '/System/Info', token)).json()
+    return String(j?.ServerName || j?.FriendlyName || '').trim()
+  } catch {
+    return ''
+  }
+}
+
 export async function serverFolders(ms: MediaServer, token: string): Promise<ServerMediaFolder[]> {
   if (isCustomAdapter(ms)) {
     const spec = ms.adapter as CustomAdapterSpec

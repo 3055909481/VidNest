@@ -33,15 +33,17 @@ function Row(props: { r: SubRow }) {
 export default function SettingsSubPage(props: {
   name: string; onClose: () => void; cfg: ClientConfig
   update: Update; notify: (s: string) => void
-  onPull: () => void; onPushAll: () => void; onRescanAll: () => void
+  onPull: () => void; onPushAll: () => void; onRescanAll: () => void; onRefreshServers?: () => void
 }) {
-  const { name, onClose, cfg, update, notify, onPull, onPushAll, onRescanAll } = props
+  const { name, onClose, cfg, update, notify, onPull, onPushAll, onRescanAll, onRefreshServers } = props
   const p = cfg.preferences
   const say = (s: string) => () => notify(s)
   const pref = (fn: (d: ClientConfig) => void) => () => update(fn, ['preferences'])
   const groups: SubGroup[] = []
   const items = cfg.library_index
-  const lastUpdate = items.length ? new Date(Math.max(...items.map((i) => i.addedAt))).toLocaleString('zh-CN') : '—'
+  const lastUpdate = items.length ? new Date(items.reduce((m, i) => Math.max(m, i.addedAt || 0), 0)).toLocaleString('zh-CN') : '—'
+  const taggedCount = items.reduce((n, i) => n + ((i.genres?.length ?? 0) > 0 ? 1 : 0), 0)
+  const genreKindCount = new Set(items.flatMap((i) => i.genres ?? [])).size
 
   if (name === '通用') {
     groups.push({ rows: [
@@ -151,10 +153,10 @@ export default function SettingsSubPage(props: {
               <div className="vh-stat"><b>{items.filter((i) => i.kind !== 'movie' && i.kind !== 'episode').length}</b><small>其他</small></div>
             </div>
             <div className="vh-subnote" style={{ textAlign: 'center', padding: '16px 0 6px' }}>
-              总视频文件数：<span style={{ color: '#10b9b0' }}>{items.length}</span><br />上次更新时间：{lastUpdate}
+              总视频文件数：<span style={{ color: '#10b9b0' }}>{items.length}</span> · 分类标签：<span style={{ color: '#10b9b0' }}>{taggedCount}</span> 部（{genreKindCount} 类）<br />上次更新时间：{lastUpdate}
             </div>
             <button className="vh-subrow" style={{ padding: '14px 0' }} onClick={onRescanAll}><span className="val">重新扫描文件</span></button>
-            <button className="vh-subrow" style={{ padding: '14px 0' }} onClick={() => { void onRescanAll(); notify('已刷新在线影视数据') }}><span className="val">刷新在线影视数据</span></button>
+            <button className="vh-subrow" style={{ padding: '14px 0' }} onClick={() => (onRefreshServers ? onRefreshServers() : notify('没有可刷新的影视服务器'))}><span className="val">刷新在线影视数据</span></button>
             <button className="vh-subrow" style={{ padding: '14px 0' }} onClick={say('图片缓存由客户端/服务端辅助模式管理')}>
               <span>缓存图片和视频数据</span><span className="val">清除</span></button>
             <button className="vh-subrow" style={{ padding: '14px 0' }} onClick={say('字幕缓存需原生客户端')}>

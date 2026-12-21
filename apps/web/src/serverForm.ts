@@ -1,7 +1,7 @@
 // 影视服务器表单模型（纯函数）：草稿生成、登录方式、校验；与 UI 分离便于单测与后续复用
 import type { MediaServer } from './config'
 import { validateCustomAdapter } from './customAdapter.ts'
-import { parseServerAddress, serverSpecOf, type ServerKind, type ServerSpec } from './storageCatalog.ts'
+import { cleanServerName, parseServerAddress, serverSpecOf, type ServerKind, type ServerSpec } from './storageCatalog.ts'
 
 export type ServerFormValues = Record<string, string>
 export type ServerAuthChoice = 'password' | 'token'
@@ -26,7 +26,7 @@ export function authChoiceOf(spec: ServerSpec, form: ServerFormValues): ServerAu
 /** 编辑已有服务器时的表单回填 */
 export function serverFormFrom(ms: MediaServer): ServerFormValues {
   return {
-    name: ms.name || '',
+    name: cleanServerName(ms.name),
     host: ms.host,
     port: String(ms.port),
     scheme: ms.scheme,
@@ -56,7 +56,7 @@ export function serverFormDraft(kind: ServerKind, form: ServerFormValues): Omit<
     try { adapter = JSON.parse(form.adapter) } catch { adapter = undefined }
   }
   return {
-    name: (form.name || '').trim() || `${spec.label} · ${parsed?.host || form.host || ''}`,
+    name: cleanServerName(form.name),
     kind,
     host: parsed?.host || rawHost.replace(/^https?:\/\//i, '').replace(/:\d+$/, '').replace(/\/+$/, ''),
     port: (parsed && hasPort) ? Number(parsed.port) : (Number(form.port) || (parsed ? Number(parsed.port) : 0) || Number(spec.defaultPort)),
@@ -67,6 +67,16 @@ export function serverFormDraft(kind: ServerKind, form: ServerFormValues): Omit<
     sync_enabled: form.sync !== 'false',
     ...(adapter ? { adapter } : {}),
   }
+}
+
+/** 高级设置切 HTTP / HTTPS：host 去掉内嵌协议前缀，端口按协议默认值联动（自定义端口保持不动） */
+export function applySchemeChange(form: ServerFormValues, scheme: 'http' | 'https'): ServerFormValues {
+  const host = (form.host || '').trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+  const curPort = (form.port || '').trim()
+  const port = scheme === 'https'
+    ? (curPort === '8096' ? '8920' : curPort === '80' ? '443' : curPort)
+    : (curPort === '8920' ? '8096' : curPort === '443' ? '80' : curPort)
+  return { ...form, host, scheme, port }
 }
 
 /** 校验：必填地址、登录凭据、端口范围、自定义适配器 JSON */

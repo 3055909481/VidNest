@@ -6,23 +6,12 @@ import {
 } from './storageCatalog'
 import { CORS_NOTE, serverBase, serverTest } from './connectors'
 import {
-  authChoiceOf, connectionPreview, initialServerForm, serverFormDraft, serverFormFrom,
+  applySchemeChange, authChoiceOf, connectionPreview, initialServerForm, serverFormDraft, serverFormFrom,
   validateServerForm, type ServerFormValues,
 } from './serverForm'
 import PopupMenu, { type MenuItem } from './PopupMenu'
 import { IconChevronLeft, IconClose } from './uiIcons'
-
-const SERVER_BRANDS: Record<ServerKind, { text: string; color: string }> = {
-  emby: { text: 'E', color: '#52b54b' },
-  jellyfin: { text: 'J', color: '#00a4dc' },
-  plex: { text: 'P', color: '#e5a00d' },
-  fnos: { text: '飞', color: '#ff7a45' },
-  ugnas: { text: '绿', color: '#2f7cf6' },
-  zspace: { text: '极', color: '#7c5cff' },
-  kinoflow: { text: 'K', color: '#e64980' },
-  other: { text: '…', color: '#6b7280' },
-  custom: { text: '{}', color: '#0ea5a0' },
-}
+import BrandLogo from './BrandLogo'
 
 const PICK_GROUPS: { title: string; kinds: ServerKind[] }[] = [
   { title: '主流媒体服务器', kinds: ['emby', 'jellyfin', 'plex'] },
@@ -31,8 +20,7 @@ const PICK_GROUPS: { title: string; kinds: ServerKind[] }[] = [
 ]
 
 function BrandTile({ kind, large }: { kind: ServerKind; large?: boolean }) {
-  const b = SERVER_BRANDS[kind] || SERVER_BRANDS.other
-  return <span className={`vh-icon srv-brand ${large ? 'lg' : ''}`} style={{ background: b.color }}>{b.text}</span>
+  return <BrandLogo brand={kind} size={large ? 46 : 34} className={`vh-icon srv-brand ${large ? 'lg' : ''}`} />
 }
 
 export default function ServersPage(props: {
@@ -82,12 +70,16 @@ export default function ServersPage(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addSignal])
 
-  // 粘贴 https://xxx.li / http://ip:8096/emby 时自动拆协议、端口与反代路径
+  // 地址输入：保留用户原始文本（不中途改写，逐字输入/粘贴都不会错位）；
+  // 仅当完整 URL（含协议 / 端口 / 路径）解析成功时，联动更新协议、端口与反代路径。
   const onHostChange = (v: string) => {
     setError(''); setOk('')
-    const p = parseServerAddress(v)
-    if (p) setForm((f) => ({ ...f, host: p.host, scheme: p.scheme, port: p.port, path: p.path || f.path || '' }))
-    else setForm((f) => ({ ...f, host: v }))
+    setForm((f) => {
+      const next = { ...f, host: v }
+      const p = parseServerAddress(v)
+      if (p && p.host) return { ...next, scheme: p.scheme, port: p.port, path: p.path || f.path || '' }
+      return next
+    })
   }
 
   const set = (key: string, value: string) => {
@@ -217,8 +209,10 @@ export default function ServersPage(props: {
                   <div className="srv-field">
                     <span className="srv-label">协议</span>
                     <div className="vh-segmented srv-seg">
-                      <button type="button" className={form.scheme !== 'https' ? 'on' : ''} onClick={() => set('scheme', 'http')}>HTTP</button>
-                      <button type="button" className={form.scheme === 'https' ? 'on' : ''} onClick={() => set('scheme', 'https')}>HTTPS</button>
+                      <button type="button" className={form.scheme !== 'https' ? 'on' : ''}
+                        onClick={() => { setError(''); setOk(''); setForm((f) => applySchemeChange(f, 'http')) }}>HTTP</button>
+                      <button type="button" className={form.scheme === 'https' ? 'on' : ''}
+                        onClick={() => { setError(''); setOk(''); setForm((f) => applySchemeChange(f, 'https')) }}>HTTPS</button>
                     </div>
                   </div>
                 </div>
@@ -229,7 +223,7 @@ export default function ServersPage(props: {
                 </label>
                 <label className="srv-field">
                   <span className="srv-label">名称（选填）</span>
-                  <input className="srv-input" value={form.name || ''} placeholder="例如 客厅 Emby（留空自动命名）"
+                  <input className="srv-input" value={form.name || ''} placeholder="留空自动使用服务器名称（可填：客厅 Emby）"
                     onChange={(e) => set('name', e.target.value)} />
                 </label>
                 <div className="vh-toggle-row srv-toggle">

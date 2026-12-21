@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  authChoiceOf, connectionPreview, initialServerForm, serverFormDraft, serverFormFrom, validateServerForm,
+  applySchemeChange, authChoiceOf, connectionPreview, initialServerForm, serverFormDraft, serverFormFrom, validateServerForm,
 } from '../src/serverForm.ts'
 import { serverSpecOf } from '../src/storageCatalog.ts'
 import type { MediaServer } from '../src/config.ts'
@@ -37,7 +37,12 @@ test('草稿：登录方式之外的凭据不残留', () => {
   assert.equal(tokenDraft.password, '')
   assert.equal(tokenDraft.host, '192.168.1.10')
   assert.equal(tokenDraft.port, 8096)
-  assert.equal(tokenDraft.name, 'Emby · 192.168.1.10')
+  assert.equal(tokenDraft.name, '') // 不再自动拼「Emby · host」，留空由服务器真实名称回填
+  // 旧版自动名（带 URL）保存时自动清理
+  const legacy = serverFormDraft('emby', {
+    host: 'https://eb.zzm.li', name: 'Emby · https://eb.zzm.li', auth: 'token', token: 'tk', scheme: 'https', port: '443',
+  })
+  assert.equal(legacy.name, 'Emby')
 
   const pwdDraft = serverFormDraft('emby', {
     host: 'emby.home', port: '8920', scheme: 'https', path: '/emby', auth: 'password', username: 'u', password: 'p', token: 'stale', name: '客厅', sync: 'false',
@@ -112,4 +117,34 @@ test('连接预览：地址/端口/路径组合，空地址返回空串', () => 
   assert.equal(connectionPreview('emby', { host: '', port: '8096', scheme: 'http' }), '')
   assert.equal(connectionPreview('emby', { host: '192.168.1.10', port: '8096', scheme: 'http' }), 'http://192.168.1.10:8096')
   assert.equal(connectionPreview('emby', { host: 'https://emby.example.com', port: '8920', scheme: 'https', path: '/emby' }), 'https://emby.example.com:8920/emby')
+})
+
+
+test('协议切换：HTTPS 生效、host 去协议前缀、默认端口联动，自定义端口不动', () => {
+  const base = { ...initialServerForm(emby), host: 'eb.zzm.li', port: '8096', scheme: 'http' }
+  const https = applySchemeChange(base, 'https')
+  assert.equal(https.host, 'eb.zzm.li')
+  assert.equal(https.scheme, 'https')
+  assert.equal(https.port, '8920')
+  const form = { ...https, auth: 'password', username: 'u', password: 'p' }
+  assert.equal(connectionPreview('emby', form), 'https://eb.zzm.li:8920')
+  const d = serverFormDraft('emby', form)
+  assert.equal(d.scheme, 'https')
+  assert.equal(d.port, 8920)
+  // host 带协议前缀时切换会规范化并覆盖
+  const http = applySchemeChange({ ...base, host: 'https://eb.zzm.li', port: '443', scheme: 'https' }, 'http')
+  assert.equal(http.host, 'eb.zzm.li')
+  assert.equal(http.scheme, 'http')
+  assert.equal(http.port, '80')
+  // 自定义端口不被改写
+  assert.equal(applySchemeChange({ ...base, port: '8443' }, 'https').port, '8443')
+})
+
+test('纯域名地址 + 显式 HTTPS：草稿与预览都按 HTTPS 生效（不再被 http 覆盖）', () => {
+  const form = { ...initialServerForm(emby), host: 'eb.zzm.li', scheme: 'https', port: '443', auth: 'token', token: 'tk' }
+  const d = serverFormDraft('emby', form)
+  assert.equal(d.host, 'eb.zzm.li')
+  assert.equal(d.scheme, 'https')
+  assert.equal(d.port, 443)
+  assert.equal(connectionPreview('emby', form), 'https://eb.zzm.li:443')
 })

@@ -9,21 +9,7 @@ import {
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { IconChevronLeft, IconClose } from './uiIcons'
-
-const BRANDS: Record<string, { text: string; color: string }> = {
-  aliyun: { text: '云', color: '#6b5bd6' }, baidu: { text: '百', color: '#2b6ef2' },
-  quark: { text: 'Q', color: '#1d9bf0' }, '115': { text: '5', color: '#3b5bdb' },
-  tianyi: { text: '天', color: '#0e8fd6' }, '123pan': { text: '123', color: '#3b6ef5' },
-  pikpak: { text: 'P', color: '#12aa8c' }, onedrive: { text: '☁', color: '#0364b8' },
-  google_drive: { text: '△', color: '#e0a026' }, dropbox: { text: '◆', color: '#0061ff' },
-  china_mobile: { text: '移', color: '#1a86d0' }, guangya: { text: '光', color: '#f08c1a' },
-  alist: { text: 'A', color: '#12aa8c' }, other: { text: '☁', color: '#5a5a5e' },
-}
-
-function BrandIcon(props: { brand: string }) {
-  const b = BRANDS[props.brand] || BRANDS.other
-  return <span className="vh-icon" style={{ background: b.color, color: '#fff' }}>{b.text}</span>
-}
+import BrandLogo from './BrandLogo'
 
 export default function AddStorageWizard(props: {
   cfg: ClientConfig
@@ -43,6 +29,7 @@ export default function AddStorageWizard(props: {
   const [ok, setOk] = useState('')
   const spec = specOf(kind)!
   const providerLabel = CLOUD_PROVIDERS.find((p) => p.value === values.provider)?.label
+  const brand = kind === 'cloud' ? (values.provider || 'other') : kind
   const title = step === 0 ? '添加存储' : step === 1 ? `添加 ${providerLabel || spec.label.replace('添加', '')}`
     : step === 2 ? '选择文件夹' : '完成'
 
@@ -147,11 +134,11 @@ export default function AddStorageWizard(props: {
               {group === '云盘存储' ? (
                 <>
                   <button className="kind-row" onClick={() => pick('alist')}>
-                    <BrandIcon brand="alist" /><span className="kind-text"><strong>AList / OpenList 网盘</strong><small>已挂载的网盘统一入口，填地址与令牌即可</small></span><span className="chev">›</span>
+                    <BrandLogo brand="alist" className="vh-icon" /><span className="kind-text"><strong>AList / OpenList 网盘</strong><small>已挂载的网盘统一入口，填地址与令牌即可</small></span><span className="chev">›</span>
                   </button>
                   {CLOUD_PROVIDERS.map((p) => (
                     <button className="kind-row" key={p.value} onClick={() => pick('cloud', p.value)}>
-                      <BrandIcon brand={p.value} /><span className="kind-text"><strong>{p.label}</strong></span><span className="chev">›</span>
+                      <BrandLogo brand={p.value} className="vh-icon" /><span className="kind-text"><strong>{p.label}</strong></span><span className="chev">›</span>
                     </button>
                   ))}
                 </>
@@ -159,7 +146,7 @@ export default function AddStorageWizard(props: {
                 <>
                   {KIND_SPECS.filter((s) => s.group === group).map((s) => (
                     <button className="kind-row" key={s.kind} onClick={() => pick(s.kind)}>
-                      <span className="folder-icon small">▤</span>
+                      <BrandLogo brand={s.kind} className="vh-icon" />
                       <span className="kind-text"><strong>{s.kind === 'smb' ? 'SMB / NAS' : s.kind === 'webdav' ? 'WebDAV / AList' : '本地目录'}</strong><small>{s.summary}</small></span>
                       <span className="chev">›</span>
                     </button>
@@ -208,7 +195,7 @@ export default function AddStorageWizard(props: {
           <div className="vh-group">
             {dirs.length ? dirs.map((d) => (
               <div className="vh-row-item" key={d.path}>
-                <span className="vh-icon folder">▤</span>
+                <BrandLogo brand={brand} className="vh-icon" />
                 <span style={{ flex: 1 }} onClick={() => void browse(d.path)}>{d.name}<span className="sub">{d.path}</span></span>
                 <input type="checkbox" checked={selected.includes(d.path)}
                   onChange={(e) => setSelected(e.target.checked ? [...selected, d.path] : selected.filter((x) => x !== d.path))} />
@@ -221,7 +208,7 @@ export default function AddStorageWizard(props: {
 
         {step === 3 && <div className="wizard-body flow-confirm">
           <div className="vh-group"><div className="vh-row-item">
-            <span className="vh-icon folder">▤</span>
+            <BrandLogo brand={brand} className="vh-icon" />
             <span>{makeSource().name}<span className="sub">{spec.label} · {supportsBrowse(makeSource()) ? `${selected.length || 1} 个文件夹` : '客户端原生连接'}</span></span>
           </div></div>
           <div className="form-note">{supportsBrowse(makeSource())

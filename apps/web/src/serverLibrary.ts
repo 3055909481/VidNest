@@ -1,7 +1,7 @@
 // 影视服务器 → 统一媒体库：登录后读取服务器自带媒体库，转成 LibraryItem 汇入主页海报墙。
 // 对齐 VidHub / 网易爆米花：服务器页只负责添加/配置/选择，观看一律从主页媒体库进入。
 import type { LibraryItem, MediaServer } from './config'
-import { probeServer, serverFolders, serverItems, serverLogin, type VideoFile } from './connectors'
+import { fetchServerName, probeServer, serverFolders, serverItems, serverLogin, type VideoFile } from './connectors'
 import { candidateConfig, cleanHost, mapLimit, readSyncMeta } from './serverProbe'
 import { protocolLabel } from './serverProtocol'
 import { makeItem, parseName, type MetaResult } from './scraper'
@@ -54,6 +54,8 @@ export interface ImportReady {
   base: string
   fixed?: Partial<MediaServer>
   folders: number
+  /** 服务器真实名称（Emby ServerName / Plex friendlyName），未填写名称时用于自动命名 */
+  serverName?: string
 }
 
 export interface ImportBatch {
@@ -82,10 +84,11 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
 
   step('登录影视服务器')
   const token = await serverLogin(active)
+  const serverName = await fetchServerName(active, token).catch(() => '')
   step('列出服务器媒体库')
   const folders = await serverFolders(active, token)
   const patch = probe.candidate.primary ? undefined : { ...fixed, host: cleanHost(ms.host) }
-  events.onReady?.({ token, base: probe.candidate.url, fixed: patch, folders: folders.length })
+  events.onReady?.({ token, base: probe.candidate.url, fixed: patch, folders: folders.length, serverName })
   const protocolInfo = probe.protocol === 'custom'
     ? '自定义适配器'
     : probe.protocol

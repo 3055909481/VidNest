@@ -239,9 +239,21 @@ export const SERVER_SPECS: ServerSpec[] = [
     summary: '其他兼容 Emby API 的影视服务', help: '按服务端实际端口与协议填写；若探测不到 Emby/Jellyfin/Plex 标识，可改用 WebDAV / SMB 或「自定义适配器」。' },
 ]
 
+/** 清理自动命名残留：去掉「名称 · https://...」或「名称 · host:port」尾巴、纯 URL 名称置空 */
+export function cleanServerName(name: string | undefined | null): string {
+  let out = (name || '').trim()
+  if (!out) return ''
+  if (/^https?:\/\//i.test(out)) return ''
+  // 带协议尾巴：Emby · https://eb.zzm.li/xxx
+  out = out.replace(/\s*[·\-–—|]\s*https?:\/\/\S+.*$/i, '').trim()
+  // 旧版自动名无协议尾巴：Emby · eb.zzm.li:8096 或 客厅 Emby · nas.local
+  out = out.replace(/\s*[·\-–—|]\s*(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/\S*)?$/i, '').trim()
+  out = out.replace(/[·\-–—|]\s*$/, '').trim()
+  return out
+}
+
 export function serverDisplayName(ms: Pick<MediaServer, 'name' | 'kind'>): string {
-  const clean = (ms.name || '').trim().replace(/\s*[·\-–—]\s*https?:\/\/\S+.*$/i, '').trim()
-  return clean || serverSpecOf(ms.kind).label
+  return cleanServerName(ms.name) || serverSpecOf(ms.kind).label
 }
 
 export function serverSpecOf(kind: ServerKind): ServerSpec {

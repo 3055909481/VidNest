@@ -137,6 +137,39 @@ class GlassBox extends StatelessWidget {
   }
 }
 
+/// 按品牌文本 + 品牌色识别品牌 key（与 Web BrandLogo 共用同一套图形语言）
+String brandKeyOf(String text, int color) {
+  switch (color.toRadixString(16)) {
+    case 'ff52b54b': return 'emby';
+    case 'ff00a4dc': return 'jellyfin';
+    case 'ffe5a00d': return 'plex';
+    case 'ffff7a45': return 'fnos';
+    case 'ff2f7cf6': return 'ugnas';
+    case 'ff7c5cff': return 'zspace';
+    case 'ffe64980': return 'kinoflow';
+    case 'ff0ea5a0': return 'custom';
+    case 'ff6b7280': return 'other';
+    case 'ff6b5bd6': return 'aliyun';
+    case 'ff2b6ef2': return 'baidu';
+    case 'ff1d9bf0': return 'quark';
+    case 'ff3b5bdb': return '115';
+    case 'ff0e8fd6': return 'tianyi';
+    case 'ff1a86d0': return 'china_mobile';
+    case 'fff08c1a': return 'guangya';
+    case 'ff3b6ef5': return '123pan';
+    case 'ff12aa8c': return text == 'A' ? 'alist' : 'pikpak';
+    case 'ff0364b8': return 'onedrive';
+    case 'ffe0a026': return 'google_drive';
+    case 'ff0061ff': return 'dropbox';
+    case 'ff5a5a5e': return 'cloud';
+    case 'fff5c451': return 'local';
+    case 'ff2563eb': return text == 'S' ? 'smb' : 'other';
+    case 'ff0e9ca5': return 'webdav';
+  }
+  return 'other';
+}
+
+/// 品牌图标：圆角品牌色底 + 各自辨识图形（Emby E、Jellyfin 圆/三角、Plex 双箭头、百度爪印、阿里云、网盘等）
 class VinBrandIcon extends StatelessWidget {
   final String text;
   final int color;
@@ -146,24 +179,174 @@ class VinBrandIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final key = brandKeyOf(text, color);
+    final bg = key == 'plex'
+        ? const Color(0xFF1F2328)
+        : key == 'google_drive'
+            ? Colors.white
+            : Color(color);
+    final radius = size * 0.27;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Color(color),
-        borderRadius: BorderRadius.circular(size * 0.27),
+        color: bg,
+        borderRadius: BorderRadius.circular(radius),
         boxShadow: [
-          BoxShadow(color: Color(color).withValues(alpha: 0.32), blurRadius: 12, offset: const Offset(0, 4)),
+          BoxShadow(color: Color(color).withValues(alpha: 0.30), blurRadius: 12, offset: const Offset(0, 4)),
         ],
       ),
-      alignment: Alignment.center,
-      child: Text(
-        text,
-        maxLines: 1,
-        style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w700, height: 1),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: CustomPaint(painter: _BrandGlyphPainter(key: key, bg: bg), size: Size.square(size)),
       ),
     );
   }
+}
+
+class _BrandGlyphPainter extends CustomPainter {
+  final String key;
+  final Color bg;
+  const _BrandGlyphPainter({required this.key, required this.bg});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final u = size.width / 24;
+    Paint fill(Color c) => Paint()..color = c..style = PaintingStyle.fill;
+    Paint line(Color c, double w) => Paint()
+      ..color = c
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * u
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final white = fill(Colors.white);
+    Path poly(List<List<double>> pts) {
+      final p = Path()..moveTo(pts.first[0] * u, pts.first[1] * u);
+      for (final q in pts.skip(1)) {
+        p.lineTo(q[0] * u, q[1] * u);
+      }
+      return p..close();
+    }
+    void glyphText(String t, double fs) {
+      final tp = TextPainter(
+        text: TextSpan(text: t, style: TextStyle(color: Colors.white, fontSize: fs * u, fontWeight: FontWeight.w800, height: 1, fontFamily: 'sans-serif')),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset((24 * u - tp.width) / 2, (24 * u - tp.height) / 2));
+    }
+    void cloud(Offset c, double r) {
+      final p = Paint()..color = Colors.white..style = PaintingStyle.fill;
+      canvas.drawCircle(Offset(c.dx - r * 0.62, c.dy + r * 0.28), r * 0.56, p);
+      canvas.drawCircle(Offset(c.dx, c.dy), r * 0.72, p);
+      canvas.drawCircle(Offset(c.dx + r * 0.66, c.dy + r * 0.30), r * 0.52, p);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(c.dx - r * 1.0, c.dy + r * 0.2, r * 2.0, r * 0.72), Radius.circular(r * 0.3)), p);
+    }
+
+    switch (key) {
+      case 'emby':
+        canvas.drawPath(poly([[8.2, 6.8], [16.3, 6.8], [16.3, 9.4], [11.3, 9.4], [11.3, 11.4], [15.5, 11.4], [15.5, 13.9], [11.3, 13.9], [11.3, 16.3], [16.4, 16.3], [16.4, 18.9], [8.2, 18.9]]), white);
+      case 'jellyfin':
+        canvas.drawCircle(Offset(12 * u, 12 * u), 6.4 * u, white);
+        canvas.drawPath(poly([[10.3, 8.8], [10.3, 15.2], [15.5, 12]]), fill(bg));
+      case 'plex':
+        final gold = fill(const Color(0xFFE5A00D));
+        canvas.drawPath(poly([[9.2, 5.2], [14.4, 12], [9.2, 18.8], [12.7, 18.8], [18, 12], [12.7, 5.2]]), gold);
+        canvas.drawPath(poly([[5.9, 5.2], [11.1, 12], [5.9, 18.8], [8.6, 18.8], [13.8, 12], [8.6, 5.2]]), gold);
+      case 'fnos':
+        canvas.drawPath(Path()..addOval(Rect.fromCircle(center: Offset(12 * u, 12.4 * u), radius: 6.1 * u)), white);
+        canvas.drawPath(poly([[10.4, 10.9], [10.4, 15.7], [14.8, 13.3]]), fill(bg));
+      case 'ugnas':
+        final p = Path()
+          ..moveTo(7.6 * u, 6.4 * u)
+          ..lineTo(7.6 * u, 11.6 * u)
+          ..quadraticBezierTo(7.6 * u, 16.4 * u, 12 * u, 16.4 * u)
+          ..quadraticBezierTo(16.4 * u, 16.4 * u, 16.4 * u, 11.6 * u)
+          ..lineTo(16.4 * u, 6.4 * u);
+        canvas.drawPath(p, line(Colors.white, 2.6));
+      case 'zspace':
+        canvas.drawPath(poly([[8, 6.8], [16, 6.8], [16, 9.1], [11.5, 14.8], [16, 14.8], [16, 17.2], [8, 17.2], [8, 14.9], [12.5, 9.2], [8, 9.2]]), white);
+      case 'kinoflow':
+        canvas.drawLine(Offset(9 * u, 6.8 * u), Offset(9 * u, 17.2 * u), line(Colors.white, 2.5));
+        canvas.drawLine(Offset(9.2 * u, 11.8 * u), Offset(15.8 * u, 6.8 * u), line(Colors.white, 2.4));
+        canvas.drawLine(Offset(10 * u, 11.5 * u), Offset(16 * u, 17.2 * u), line(Colors.white, 2.4));
+      case 'custom':
+        canvas.drawPath(Path()..moveTo(9.6 * u, 8.2 * u)..lineTo(6 * u, 12 * u)..lineTo(9.6 * u, 15.8 * u), line(Colors.white, 1.9));
+        canvas.drawPath(Path()..moveTo(14.4 * u, 8.2 * u)..lineTo(18 * u, 12 * u)..lineTo(14.4 * u, 15.8 * u), line(Colors.white, 1.9));
+        canvas.drawLine(Offset(13.1 * u, 6.6 * u), Offset(10.9 * u, 17.4 * u), line(Colors.white, 1.8));
+      case 'local':
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(4.6 * u, 7.6 * u, 14.8 * u, 10.6 * u), Radius.circular(2.1 * u)), white);
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(5.2 * u, 5.6 * u, 6.6 * u, 4.4 * u), Radius.circular(1.5 * u)), white);
+      case 'smb':
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(5 * u, 5.6 * u, 14 * u, 5.4 * u), Radius.circular(1.7 * u)), white);
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(5 * u, 13 * u, 14 * u, 5.4 * u), Radius.circular(1.7 * u)), white);
+        canvas.drawCircle(Offset(8 * u, 8.3 * u), 1 * u, fill(bg));
+        canvas.drawCircle(Offset(8 * u, 15.7 * u), 1 * u, fill(bg));
+        canvas.drawLine(Offset(11.2 * u, 8.3 * u), Offset(16 * u, 8.3 * u), line(bg, 1.3));
+        canvas.drawLine(Offset(11.2 * u, 15.7 * u), Offset(16 * u, 15.7 * u), line(bg, 1.3));
+      case 'webdav':
+        canvas.drawCircle(Offset(12 * u, 12 * u), 6.3 * u, line(Colors.white, 1.8));
+        canvas.drawOval(Rect.fromCenter(center: Offset(12 * u, 12 * u), width: 5.6 * u, height: 12.6 * u), line(Colors.white, 1.5));
+        canvas.drawLine(Offset(5.9 * u, 12 * u), Offset(18.1 * u, 12 * u), line(Colors.white, 1.4));
+      case 'alist':
+        glyphText('A', 12.5);
+        canvas.drawLine(Offset(16.6 * u, 7.6 * u), Offset(18.2 * u, 7.6 * u), line(Colors.white, 1.4));
+        canvas.drawLine(Offset(16.6 * u, 10 * u), Offset(18.2 * u, 10 * u), line(Colors.white, 1.4));
+      case 'aliyun':
+        cloud(Offset(12 * u, 11.4 * u), 5.0 * u);
+        canvas.drawPath(poly([[10.7, 10.4], [10.7, 14.8], [15.1, 12.6]]), fill(const Color(0xFF4B6BFF)));
+      case 'baidu':
+        canvas.drawCircle(Offset(12 * u, 14.4 * u), 3.5 * u, fill(Colors.white));
+        canvas.drawCircle(Offset(7.6 * u, 11.4 * u), 1.75 * u, fill(Colors.white));
+        canvas.drawCircle(Offset(10.4 * u, 8.6 * u), 1.75 * u, fill(Colors.white));
+        canvas.drawCircle(Offset(13.8 * u, 8.6 * u), 1.75 * u, fill(Colors.white));
+        canvas.drawCircle(Offset(16.5 * u, 11.4 * u), 1.75 * u, fill(Colors.white));
+      case 'quark':
+        canvas.drawCircle(Offset(11.4 * u, 11.4 * u), 5.2 * u, line(Colors.white, 2.6));
+        canvas.drawLine(Offset(15.4 * u, 15.4 * u), Offset(18.8 * u, 18.8 * u), line(Colors.white, 2.6));
+      case '115':
+        glyphText('115', 8.6);
+      case '123pan':
+        glyphText('123', 8.0);
+      case 'tianyi':
+        canvas.drawPath(poly([[5.4, 12.6], [19, 6.4], [14.7, 18], [11.5, 13.5], [7.6, 15.3]]), white);
+        canvas.drawPath(poly([[11.5, 13.5], [14.6, 8.5], [8.6, 12.4]]), fill(const Color(0xFFBFE6FB)));
+      case 'china_mobile':
+        final p = Path()
+          ..moveTo(6.6 * u, 15.6 * u)
+          ..lineTo(6.6 * u, 9.2 * u)
+          ..lineTo(9.6 * u, 13.2 * u)
+          ..lineTo(12 * u, 9.2 * u)
+          ..lineTo(14.4 * u, 13.2 * u)
+          ..lineTo(17.4 * u, 9.2 * u)
+          ..lineTo(17.4 * u, 15.6 * u);
+        canvas.drawPath(p, line(Colors.white, 1.9));
+        canvas.drawCircle(Offset(12 * u, 18.2 * u), 1.2 * u, fill(const Color(0xFF8FE3C8)));
+      case 'guangya':
+        canvas.drawPath(poly([[12, 5.2], [13.9, 10], [19, 10.4], [15.1, 13.7], [16.3, 18.7], [12, 16], [7.7, 18.7], [8.9, 13.7], [5, 10.4], [10.1, 10]]), white);
+      case 'pikpak':
+        canvas.drawPath(poly([[8, 6.6], [12.4, 6.6], [14.2, 8.2], [14.2, 11.4], [12.4, 13], [10.6, 13], [10.6, 17.4], [8, 17.4]]), white);
+        canvas.drawPath(poly([[10.6, 9.2], [12.2, 9.2], [12.6, 9.6], [12.6, 10.8], [12.2, 11.2], [10.6, 11.2]]), fill(const Color(0xFF12AA8C)));
+      case 'onedrive':
+      case 'cloud':
+        cloud(Offset(12 * u, 11.8 * u), 5.4 * u);
+      case 'google_drive':
+        canvas.drawPath(poly([[12, 4.5], [4, 18.3], [8.9, 18.3], [12, 10.4]]), fill(const Color(0xFF00AC47)));
+        canvas.drawPath(poly([[12, 4.5], [20, 18.3], [15.1, 18.3], [12, 10.4]]), fill(const Color(0xFFFFBA00)));
+        canvas.drawPath(poly([[5.1, 18.3], [18.9, 18.3], [16.7, 15], [7.3, 15]]), fill(const Color(0xFF2684FC)));
+      case 'dropbox':
+        canvas.drawPath(poly([[8.3, 6.4], [12, 8.8], [8.3, 11.2], [4.6, 8.8]]), white);
+        canvas.drawPath(poly([[15.7, 6.4], [19.4, 8.8], [15.7, 11.2], [12, 8.8]]), white);
+        canvas.drawPath(poly([[8.3, 11.8], [12, 14.2], [8.3, 16.6], [4.6, 14.2]]), white);
+        canvas.drawPath(poly([[15.7, 11.8], [19.4, 14.2], [15.7, 16.6], [12, 14.2]]), white);
+        canvas.drawPath(poly([[12, 14.8], [15.2, 16.8], [12, 18.8], [8.8, 16.8]]), fill(const Color(0xFFCFE0FF)));
+      default:
+        canvas.drawCircle(Offset(12 * u, 12 * u), 6.2 * u, line(Colors.white, 1.8));
+        canvas.drawPath(poly([[10.4, 9], [10.4, 15], [15.2, 12]]), white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BrandGlyphPainter old) => old.key != key || old.bg != bg;
 }
 
 class VinSectionTitle extends StatelessWidget {

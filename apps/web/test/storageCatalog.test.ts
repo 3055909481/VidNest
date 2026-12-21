@@ -106,4 +106,7 @@ test('服务器显示名去掉历史自动生成的网址', () => {
   assert.equal(serverDisplayName({ name: 'Emby · https://ekzom.li', kind: 'emby' }), 'Emby')
   assert.equal(serverDisplayName({ name: '这只猫🐱Emby', kind: 'emby' }), '这只猫🐱Emby')
   assert.equal(serverDisplayName({ name: '', kind: 'plex' }), 'Plex')
+  assert.equal(serverDisplayName({ name: 'Emby · eb.zzm.li:8096', kind: 'emby' }), 'Emby')
+  assert.equal(serverDisplayName({ name: '客厅 Emby · nas.local', kind: 'emby' }), '客厅 Emby')
+  assert.equal(serverDisplayName({ name: 'https://eb.zzm.li', kind: 'emby' }), 'Emby')
 })
