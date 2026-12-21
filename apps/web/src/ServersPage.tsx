@@ -10,6 +10,7 @@ import {
   validateServerForm, type ServerFormValues,
 } from './serverForm'
 import PopupMenu, { type MenuItem } from './PopupMenu'
+import { IconChevronLeft, IconClose } from './uiIcons'
 
 const SERVER_BRANDS: Record<ServerKind, { text: string; color: string }> = {
   emby: { text: 'E', color: '#52b54b' },
@@ -113,9 +114,11 @@ export default function ServersPage(props: {
     finally { setBusy(false) }
   }
 
+  const closeFlow = () => { setView('list'); setError(''); setOk('') }
+
   const cardOpts: MenuItem[] = cardMenu ? [
     { label: '移至顶部', icon: '↑', onClick: () => onMoveTop(cardMenu.id) },
-    { label: '编辑', icon: '✎', onClick: () => startForm(cardMenu.kind, cardMenu) },
+    { label: '编辑', icon: '✎', onClick: () => { const target = cardMenu; setCardMenu(null); startForm(target.kind, target) } },
     { label: '刷新详情数据', icon: '↻', onClick: () => onRefresh(cardMenu) },
     { label: cardMenu.enabled === false ? '在首页显示' : '从首页隐藏', icon: '◉', onClick: () => onToggleEnabled(cardMenu.id) },
     { label: `云端同步：${cardMenu.sync_enabled ? '开' : '关'}`, icon: '☁', onClick: () => onToggleSync(cardMenu.id) },
@@ -128,164 +131,193 @@ export default function ServersPage(props: {
   // ---------- 第二步：精简配置表单 ----------
   if (view === 'form') {
     return (
-      <form className="page srv-form" onSubmit={submit}>
-        <div className="page-head srv-head">
-          <button type="button" className="vh-top-btn srv-back" onClick={() => { setView(editingId ? 'list' : 'pick'); setError(''); setOk('') }} aria-label="返回">‹</button>
-          <span className="srv-head-title">{editingId ? '编辑' : '添加'} {spec.label}</span>
-          <span className="vh-spacer" />
-          <button type="submit" className="vh-head-action">{editingId ? '保存' : '添加'}</button>
-        </div>
-
-        <div className="srv-intro">
-          <BrandTile kind={kind} large />
-          <div>
-            <strong>{spec.label}</strong>
-            <span>{spec.summary}</span>
-          </div>
-        </div>
-
-        <section className="srv-card">
-          <label className="srv-label" htmlFor="srv-host">服务器地址</label>
-          <input id="srv-host" className="srv-input" value={form.host || ''} autoFocus={!editingId} spellCheck={false}
-            autoCapitalize="none" autoCorrect="off" inputMode="url"
-            placeholder="粘贴 http(s):// 地址，或填 IP / 域名" onChange={(e) => onHostChange(e.target.value)} />
-          <div className="srv-addr-line">
-            {preview ? <>将连接 <code>{preview}</code></> : '支持直接粘贴完整地址，自动识别协议、端口与路径'}
-          </div>
-        </section>
-
-        <section className="srv-card">
-          <div className="srv-card-title">登录</div>
-          {spec.authMode === 'either' && (
-            <div className="vh-segmented srv-seg" role="tablist" aria-label="登录方式">
-              <button type="button" role="tab" aria-selected={auth === 'password'} className={auth === 'password' ? 'on' : ''} onClick={() => set('auth', 'password')}>账号密码</button>
-              <button type="button" role="tab" aria-selected={auth === 'token'} className={auth === 'token' ? 'on' : ''} onClick={() => set('auth', 'token')}>API 密钥</button>
+      <div className="srv-flow-mask" data-flow="form">
+        <form className="srv-flow-card srv-form" onSubmit={submit} role="dialog" aria-modal="true"
+          aria-label={`${editingId ? '编辑' : '添加'} ${spec.label}`}>
+          <header className="flow-head">
+            <button type="button" className="flow-back" aria-label="返回"
+              onClick={() => { setView(editingId ? 'list' : 'pick'); setError(''); setOk('') }}>
+              <IconChevronLeft />
+            </button>
+            <div className="flow-titles">
+              <h2>{editingId ? '编辑' : '添加'} {spec.label}</h2>
+              <small>第 2 步 / 共 2 步 · 服务器地址与登录方式</small>
             </div>
-          )}
-          {auth === 'token' ? (
-            <>
-              <label className="srv-label" htmlFor="srv-token">{kind === 'plex' ? 'X-Plex-Token' : 'API 密钥'}</label>
-              <input id="srv-token" className="srv-input" type="password" value={form.token || ''} spellCheck={false}
-                placeholder={kind === 'plex' ? '粘贴 Plex 账号的 X-Plex-Token' : '粘贴后台生成的 API 密钥（免账号密码）'}
-                onChange={(e) => set('token', e.target.value)} />
-              <div className="srv-help">{kind === 'plex'
-                ? 'Plex 使用 X-Plex-Token：登录 plex.tv/web 打开任意影片「查看 XML」，URL 里的 X-Plex-Token= 即为令牌。'
-                : 'Emby / Jellyfin 后台 → 高级 → API 密钥，生成后直接粘贴；比账号密码更稳定，不受两步验证影响。'}</div>
-            </>
-          ) : (
-            <div className="srv-two">
-              <label className="srv-field">
-                <span className="srv-label">用户名</span>
-                <input className="srv-input" value={form.username || ''} spellCheck={false} autoCapitalize="none" autoComplete="username"
-                  placeholder={kind === 'plex' ? 'Plex 用户名' : `${spec.label} 用户名`} onChange={(e) => set('username', e.target.value)} />
-              </label>
-              <label className="srv-field">
-                <span className="srv-label">密码</span>
-                <input className="srv-input" type="password" value={form.password || ''} autoComplete="current-password"
-                  placeholder="选填 / 用户密码" onChange={(e) => set('password', e.target.value)} />
-              </label>
-            </div>
-          )}
-        </section>
+            <button type="button" className="flow-x" onClick={closeFlow} aria-label="关闭"><IconClose /></button>
+          </header>
 
-        <details className="help-panel srv-guide">
-          <summary>怎么获取地址与登录凭据？</summary>
-          <p>{spec.help}</p>
-          {spec.doc && <div className="hint">获取入口：{spec.doc}</div>}
-        </details>
-
-        <details className="srv-adv" open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)}>
-          <summary>高级设置<span>端口 · 协议 · 反代路径 · 名称 · 同步</span></summary>
-          <div className="srv-adv-body">
-            <div className="srv-two">
-              <label className="srv-field">
-                <span className="srv-label">端口</span>
-                <input className="srv-input" type="number" inputMode="numeric" value={form.port || ''}
-                  placeholder={spec.defaultPort} onChange={(e) => set('port', e.target.value)} />
-              </label>
-              <div className="srv-field">
-                <span className="srv-label">协议</span>
-                <div className="vh-segmented srv-seg">
-                  <button type="button" className={form.scheme !== 'https' ? 'on' : ''} onClick={() => set('scheme', 'http')}>HTTP</button>
-                  <button type="button" className={form.scheme === 'https' ? 'on' : ''} onClick={() => set('scheme', 'https')}>HTTPS</button>
-                </div>
+          <div className="srv-flow-body">
+            <div className="srv-intro">
+              <BrandTile kind={kind} large />
+              <div>
+                <strong>{spec.label}</strong>
+                <span>{spec.summary}</span>
               </div>
             </div>
-            <label className="srv-field">
-              <span className="srv-label">反代路径（选填）</span>
-              <input className="srv-input" value={form.path || ''} spellCheck={false} placeholder="/emby（直连留空）"
-                onChange={(e) => set('path', e.target.value)} />
-            </label>
-            <label className="srv-field">
-              <span className="srv-label">名称（选填）</span>
-              <input className="srv-input" value={form.name || ''} placeholder="例如 客厅 Emby（留空自动命名）"
-                onChange={(e) => set('name', e.target.value)} />
-            </label>
-            <div className="vh-toggle-row srv-toggle">
-              <span>允许云端同步<small>开启后登录同账号的设备会自动带上这台服务器</small></span>
-              <button type="button" aria-pressed={form.sync !== 'false'} className={`vh-switch ${form.sync === 'false' ? '' : 'on'}`}
-                onClick={() => set('sync', form.sync === 'false' ? 'true' : 'false')} />
-            </div>
-            {kind === 'custom' && (
-              <label className="srv-field">
-                <span className="srv-label">适配器配置（JSON）</span>
-                <textarea className="vh-adapter-json" rows={12} value={form.adapter || ''} spellCheck={false}
-                  placeholder="声明式 HTTP 映射：login / libraries / items / stream / image"
-                  onChange={(e) => set('adapter', e.target.value)} />
-                <small className="field-help">变量：{'{{username}} {{password}} {{token}} {{libraryId}} {{itemId}} {{base}}'}，加 |url 做 URL 编码；不执行脚本。</small>
-              </label>
-            )}
-          </div>
-        </details>
 
-        {error && <div className="form-error srv-msg">{error}</div>}
-        {ok && <div className="form-ok srv-msg">{ok}</div>}
-        <div className="srv-actions">
-          <button className="primary srv-save" type="submit">{editingId ? '保存并刷新' : '保存并读取媒体库'}</button>
-          <button className="srv-test" type="button" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试连接'}</button>
-        </div>
-        <div className="hint srv-footnote">{CORS_NOTE}</div>
-      </form>
+            <section className="srv-card">
+              <label className="srv-label" htmlFor="srv-host">服务器地址</label>
+              <input id="srv-host" className="srv-input" value={form.host || ''} autoFocus={!editingId} spellCheck={false}
+                autoCapitalize="none" autoCorrect="off" inputMode="url"
+                placeholder="粘贴 http(s):// 地址，或填 IP / 域名" onChange={(e) => onHostChange(e.target.value)} />
+              <div className="srv-addr-line">
+                {preview ? <>将连接 <code>{preview}</code></> : '支持直接粘贴完整地址，自动识别协议、端口与路径'}
+              </div>
+            </section>
+
+            <section className="srv-card">
+              <div className="srv-card-title">登录</div>
+              {spec.authMode === 'either' && (
+                <div className="vh-segmented srv-seg" role="tablist" aria-label="登录方式">
+                  <button type="button" role="tab" aria-selected={auth === 'password'} className={auth === 'password' ? 'on' : ''} onClick={() => set('auth', 'password')}>账号密码</button>
+                  <button type="button" role="tab" aria-selected={auth === 'token'} className={auth === 'token' ? 'on' : ''} onClick={() => set('auth', 'token')}>API 密钥</button>
+                </div>
+              )}
+              {auth === 'token' ? (
+                <>
+                  <label className="srv-label" htmlFor="srv-token">{kind === 'plex' ? 'X-Plex-Token' : 'API 密钥'}</label>
+                  <input id="srv-token" className="srv-input" type="password" value={form.token || ''} spellCheck={false}
+                    placeholder={kind === 'plex' ? '粘贴 Plex 账号的 X-Plex-Token' : '粘贴后台生成的 API 密钥（免账号密码）'}
+                    onChange={(e) => set('token', e.target.value)} />
+                  <div className="srv-help">{kind === 'plex'
+                    ? 'Plex 使用 X-Plex-Token：登录 plex.tv/web 打开任意影片「查看 XML」，URL 里的 X-Plex-Token= 即为令牌。'
+                    : 'Emby / Jellyfin 后台 → 高级 → API 密钥，生成后直接粘贴；比账号密码更稳定，不受两步验证影响。'}</div>
+                </>
+              ) : (
+                <div className="srv-two">
+                  <label className="srv-field">
+                    <span className="srv-label">用户名</span>
+                    <input className="srv-input" value={form.username || ''} spellCheck={false} autoCapitalize="none" autoComplete="username"
+                      placeholder={kind === 'plex' ? 'Plex 用户名' : `${spec.label} 用户名`} onChange={(e) => set('username', e.target.value)} />
+                  </label>
+                  <label className="srv-field">
+                    <span className="srv-label">密码</span>
+                    <input className="srv-input" type="password" value={form.password || ''} autoComplete="current-password"
+                      placeholder="选填 / 用户密码" onChange={(e) => set('password', e.target.value)} />
+                  </label>
+                </div>
+              )}
+            </section>
+
+            <details className="help-panel srv-guide">
+              <summary>怎么获取地址与登录凭据？</summary>
+              <p>{spec.help}</p>
+              {spec.doc && <div className="hint">获取入口：{spec.doc}</div>}
+            </details>
+
+            <details className="srv-adv" open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)}>
+              <summary>高级设置<span>端口 · 协议 · 反代路径 · 名称 · 同步</span></summary>
+              <div className="srv-adv-body">
+                <div className="srv-two">
+                  <label className="srv-field">
+                    <span className="srv-label">端口</span>
+                    <input className="srv-input" type="number" inputMode="numeric" value={form.port || ''}
+                      placeholder={spec.defaultPort} onChange={(e) => set('port', e.target.value)} />
+                  </label>
+                  <div className="srv-field">
+                    <span className="srv-label">协议</span>
+                    <div className="vh-segmented srv-seg">
+                      <button type="button" className={form.scheme !== 'https' ? 'on' : ''} onClick={() => set('scheme', 'http')}>HTTP</button>
+                      <button type="button" className={form.scheme === 'https' ? 'on' : ''} onClick={() => set('scheme', 'https')}>HTTPS</button>
+                    </div>
+                  </div>
+                </div>
+                <label className="srv-field">
+                  <span className="srv-label">反代路径（选填）</span>
+                  <input className="srv-input" value={form.path || ''} spellCheck={false} placeholder="/emby（直连留空）"
+                    onChange={(e) => set('path', e.target.value)} />
+                </label>
+                <label className="srv-field">
+                  <span className="srv-label">名称（选填）</span>
+                  <input className="srv-input" value={form.name || ''} placeholder="例如 客厅 Emby（留空自动命名）"
+                    onChange={(e) => set('name', e.target.value)} />
+                </label>
+                <div className="vh-toggle-row srv-toggle">
+                  <span>允许云端同步<small>开启后登录同账号的设备会自动带上这台服务器</small></span>
+                  <button type="button" aria-pressed={form.sync !== 'false'} className={`vh-switch ${form.sync === 'false' ? '' : 'on'}`}
+                    onClick={() => set('sync', form.sync === 'false' ? 'true' : 'false')} />
+                </div>
+                {kind === 'custom' && (
+                  <label className="srv-field">
+                    <span className="srv-label">适配器配置（JSON）</span>
+                    <textarea className="vh-adapter-json" rows={12} value={form.adapter || ''} spellCheck={false}
+                      placeholder="声明式 HTTP 映射：login / libraries / items / stream / image"
+                      onChange={(e) => set('adapter', e.target.value)} />
+                    <small className="field-help">变量：{'{{username}} {{password}} {{token}} {{libraryId}} {{itemId}} {{base}}'}，加 |url 做 URL 编码；不执行脚本。</small>
+                  </label>
+                )}
+              </div>
+            </details>
+
+            {error && <div className="form-error srv-msg">{error}</div>}
+            {ok && <div className="form-ok srv-msg">{ok}</div>}
+            <div className="srv-actions">
+              <button className="primary srv-save" type="submit">{editingId ? '保存并刷新' : '保存并读取媒体库'}</button>
+              <button className="srv-test" type="button" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试连接'}</button>
+            </div>
+            <div className="hint srv-footnote">{CORS_NOTE}</div>
+          </div>
+        </form>
+      </div>
     )
   }
 
   // ---------- 第一步：类型选择（与添加存储一致的醒目列表） ----------
   if (view === 'pick') {
     return (
-      <div className="page srv-pick">
-        <div className="page-head srv-head">
-          <button className="vh-top-btn srv-back" onClick={() => setView('list')} aria-label="返回">‹</button>
-          <span className="srv-head-title">添加影视服务器</span>
-          <span className="vh-spacer" />
+      <div className="srv-flow-mask" data-flow="pick">
+        <div className="srv-flow-card" role="dialog" aria-modal="true" aria-label="添加影视服务器">
+          <header className="flow-head">
+            <button type="button" className="flow-back" onClick={() => setView('list')} aria-label="返回"><IconChevronLeft /></button>
+            <div className="flow-titles">
+              <h2>添加影视服务器</h2>
+              <small>第 1 步 / 共 2 步 · 选择服务器类型</small>
+            </div>
+            <button type="button" className="flow-x" onClick={() => setView('list')} aria-label="关闭"><IconClose /></button>
+          </header>
+          <div className="srv-flow-body flow-kinds">
+            <p className="srv-lead">选择服务器类型，下一步只需填地址和登录信息；保存后自动读取媒体库并汇入首页海报墙。</p>
+            {PICK_GROUPS.map((g) => (
+              <section className="kind-group" key={g.title}>
+                <h3>{g.title}</h3>
+                {g.kinds.map((k) => {
+                  const sp = serverSpecOf(k)
+                  return (
+                    <button type="button" className="kind-row" key={k} onClick={() => startForm(k)}>
+                      <BrandTile kind={k} />
+                      <span className="kind-text"><strong>{sp.label}</strong><small>{sp.summary}</small></span>
+                      <span className="chev">›</span>
+                    </button>
+                  )
+                })}
+              </section>
+            ))}
+            <div className="srv-alt">
+              <span>不想用影视服务器？</span>
+              <button className="link inline" onClick={onGoSources}>改用网盘 / NAS 文件夹 →</button>
+            </div>
+            <div className="hint srv-footnote">{CORS_NOTE}</div>
+          </div>
         </div>
-        <p className="srv-lead">选择服务器类型，下一步只需填地址和登录信息；保存后自动读取媒体库并汇入首页海报墙。</p>
-        {PICK_GROUPS.map((g) => (
-          <section className="kind-group" key={g.title}>
-            <h3>{g.title}</h3>
-            {g.kinds.map((k) => {
-              const sp = serverSpecOf(k)
-              return (
-                <button className="kind-row" key={k} onClick={() => startForm(k)}>
-                  <BrandTile kind={k} />
-                  <span className="kind-text"><strong>{sp.label}</strong><small>{sp.summary}</small></span>
-                  <span className="chev">›</span>
-                </button>
-              )
-            })}
-          </section>
-        ))}
-        <div className="srv-alt">
-          <span>不想用影视服务器？</span>
-          <button className="link inline" onClick={onGoSources}>改用网盘 / NAS 文件夹 →</button>
-        </div>
-        <div className="hint srv-footnote">{CORS_NOTE}</div>
       </div>
     )
   }
 
   // ---------- 服务器列表 ----------
   return (
-    <div className="page">
+    <div className="page srv-page">
+      <div className="d-page-head">
+        <div className="d-page-titles">
+          <h1>影视服务器</h1>
+          <p>连接 Emby、Jellyfin、Plex 或 NAS 影视中心，保存后自动读取媒体库并汇入首页海报墙。</p>
+        </div>
+        {servers.length > 0 && (
+          <div className="d-page-actions">
+            <button className="d-btn primary" onClick={() => setView('pick')}>＋ 添加服务器</button>
+          </div>
+        )}
+      </div>
+
       {!servers.length ? (
         <div className="srv-empty">
           <div className="srv-empty-icon"><BrandTile kind="emby" large /></div>

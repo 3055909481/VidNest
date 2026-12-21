@@ -22,6 +22,7 @@ import DiscoverPage from './DiscoverPage'
 import PopupMenu, { type MenuItem } from './PopupMenu'
 import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
+import { IconPanelLeft } from './uiIcons'
 import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
 
@@ -516,7 +517,9 @@ export default function App() {
           </>
         ) : tab === 'servers' ? (
           <>
-            <button className="vh-top-btn" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1) }} aria-label="添加服务器">＋</button>
+            <button className="vh-top-btn vh-add-server" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1) }} aria-label="添加服务器">
+              <span className="vh-plus">＋</span><span className="vh-add-text">添加服务器</span>
+            </button>
             <span className="vh-title">影视服务器</span>
             <span className="vh-spacer" />
             <button className="vh-circle" onClick={() => setMenu('servers')}>···</button>
@@ -531,11 +534,15 @@ export default function App() {
         )}
       </header>
       <nav className="tabbar">
+        <div className="side-brand" aria-hidden="true">
+          <span className="side-mark">V</span>
+          <span className="side-brand-text">VidNest</span>
+        </div>
         {([
           ['home', '媒体库', '▶'], ['discover', '发现', '✦'], ['sources', '文件源', '▣'],
           ['servers', '服务器', '⬡'], ['settings', '设置', '⚙'],
         ] as [Tab, string, string][]).map(([id, label, icon]) => (
-          <button key={id} className={tab === id ? 'tab active' : 'tab'} onClick={() => switchTab(id)}>
+          <button key={id} className={tab === id ? 'tab active' : 'tab'} title={label} onClick={() => switchTab(id)}>
             <span className="tab-icon">{icon}</span><span>{label}</span>
           </button>
         ))}
@@ -555,8 +562,8 @@ export default function App() {
           <div className="vh-side-cache">缓存已启用 · 6 小时内启动直接显示</div>
         </div>
       </nav>
-      <button className="vh-side-toggle" title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
-        onClick={() => setSidebarCollapsed((v) => !v)}>{sidebarCollapsed ? '›' : '‹'}</button>
+      <button className="vh-side-toggle" title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
+        onClick={() => setSidebarCollapsed((v) => !v)}><IconPanelLeft size={16} /></button>
 
       <main className="content">
         {searchOpen ? (
@@ -1113,7 +1120,16 @@ function SourcesPage(props: {
     } },
   ] : []
   return (
-    <div className="page">
+    <div className="page sources-page">
+      <div className="d-page-head">
+        <div className="d-page-titles">
+          <h1>文件源</h1>
+          <p>添加网盘、WebDAV、AList 或 NAS 文件夹，自动扫描并整理成首页海报墙。</p>
+        </div>
+        <div className="d-page-actions">
+          <button className="d-btn primary" onClick={onAdd}>＋ 添加存储</button>
+        </div>
+      </div>
       {!sources.length ? (
         <div className="empty-hero small"><div className="empty-logo">▣</div><h2>文件源为空</h2>
           <p>立即添加文件源，开始整理你的影片</p><button className="primary" onClick={onAdd}>添加存储</button></div>
@@ -1134,7 +1150,7 @@ function SourcesPage(props: {
               )
             })}
           </div>
-          <div className="form-actions"><button className="primary" onClick={onAdd}>＋ 添加存储</button></div>
+          <div className="form-actions d-bottom-add"><button className="primary" onClick={onAdd}>＋ 添加存储</button></div>
           <div className="hint">点击文件夹可重新扫描；右侧「···」或长按可重命名、禁用、同步、删除。</div>
         </>
       )}
@@ -1189,7 +1205,15 @@ function SettingsPage(props: {
     </button>
   )
   return (
-    <div className="page">
+    <div className="page settings-page">
+      <div className="d-page-head">
+        <div className="d-page-titles">
+          <h1>设置</h1>
+          <p>账号与跨设备同步、播放与外观偏好，以及媒体库和缓存管理。</p>
+        </div>
+      </div>
+      <div className="settings-grid">
+        <div className="settings-col">
       <div className="vh-pro"><h2>VidNest <span className="pro-tag">Pro</span></h2><small>查看详情 ›</small></div>
       <div className="vh-toggle-row" style={{ marginBottom: 8 }}>
         <span>2.0 播放核心</span>
@@ -1215,6 +1239,8 @@ function SettingsPage(props: {
         </button>
       </div>
 
+        </div>
+        <div className="settings-col">
       <div className="block vh-about">
         <h3>关于与更新</h3>
         <div className="setting-line"><span>当前版本</span><code>{APP_VERSION === 'dev' ? '开发版' : APP_VERSION}</code></div>
@@ -1292,6 +1318,8 @@ function SettingsPage(props: {
           <div className="form-actions"><button className="danger" onClick={() => { if (confirm('清空本机配置？')) onReset() }}>清空本机配置</button></div>
         </div>
       </details>
+        </div>
+      </div>
       {subPage && <SettingsSubPage name={subPage} onClose={() => setSubPage(null)} cfg={cfg}
         update={update} notify={notify} onPull={onPull} onPushAll={onPushAll} onRescanAll={onRescanAll} />}
     </div>

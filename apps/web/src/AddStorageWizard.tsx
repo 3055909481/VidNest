@@ -8,6 +8,7 @@ import {
   browseDir, listVideos, testConnection, supportsBrowse, defaultFolders, isNativeSource, CORS_NOTE, type DirEntry,
 } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
+import { IconChevronLeft, IconClose } from './uiIcons'
 
 const BRANDS: Record<string, { text: string; color: string }> = {
   aliyun: { text: '云', color: '#6b5bd6' }, baidu: { text: '百', color: '#2b6ef2' },
@@ -121,15 +122,25 @@ export default function AddStorageWizard(props: {
 
   return (
     <div className="overlay wizard-overlay">
-      <div className="wizard">
-        <div className="wizard-head">
-          <button className="vh-top-btn" onClick={step === 0 ? onClose : () => setStep((step - 1) as 0 | 1 | 2 | 3)}>‹</button>
-          <div className="vh-form-title">{title}</div>
-          <button className="vh-top-btn" onClick={() => void (step === 3 ? finish() : step === 1 ? test() : onClose())}>
-            {step === 1 || step === 3 ? '添加' : ''}
+      <div className="wizard" data-step={step} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="wizard-head flow-head">
+          <button type="button" className="flow-back" onClick={step === 0 ? onClose : () => setStep((step - 1) as 0 | 1 | 2 | 3)}
+            aria-label={step === 0 ? '关闭' : '返回'}>
+            <IconChevronLeft />
           </button>
-        </div>
-        {step === 0 && <div className="wizard-body">
+          <div className="flow-titles">
+            <h2>{title}</h2>
+            <small>{step === 0 ? '第 1 步 / 共 3 步 · 选择存储类型'
+              : step === 1 ? '第 2 步 / 共 3 步 · 连接信息与登录'
+                : step === 2 ? '第 3 步 / 共 3 步 · 选择要扫描的文件夹' : '第 3 步 / 共 3 步 · 确认并完成'}</small>
+          </div>
+          {step === 0 || step === 2
+            ? <button type="button" className="flow-x" onClick={onClose} aria-label="关闭"><IconClose /></button>
+            : <button type="button" className="flow-act" disabled={busy} onClick={() => void (step === 3 ? finish() : test())}>
+              {busy ? '处理中…' : step === 3 ? '完成' : '下一步'}
+            </button>}
+        </header>
+        {step === 0 && <div className="wizard-body flow-kinds">
           {KIND_GROUPS.map((group) => (
             <section className="kind-group" key={group}>
               <h3>{group}</h3>
@@ -161,7 +172,7 @@ export default function AddStorageWizard(props: {
             <button className="link inline" onClick={onGoServers}>「影视服务器」页</button>添加。</div>
         </div>}
 
-        {step === 1 && <div className="wizard-body vh-form">
+        {step === 1 && <div className="wizard-body vh-form flow-form">
           <div className="vh-toggle-row"><span>是否允许云端同步</span>
             <button type="button" className={`vh-switch ${values.sync === 'false' ? '' : 'on'}`}
               onClick={() => setValues({ ...values, sync: values.sync === 'false' ? 'true' : 'false' })} />
@@ -185,7 +196,7 @@ export default function AddStorageWizard(props: {
           </div>
         </div>}
 
-        {step === 2 && <div className="wizard-body">
+        {step === 2 && <div className="wizard-body flow-browse">
           <div className="folder-path">
             <span>当前目录：<code>{currentDir || '/'}</code></span>
             <div className="inline-actions">
@@ -208,7 +219,7 @@ export default function AddStorageWizard(props: {
           <div className="form-actions"><button className="primary" onClick={() => setStep(3)}>下一步（已选 {selected.length} 个文件夹）</button></div>
         </div>}
 
-        {step === 3 && <div className="wizard-body">
+        {step === 3 && <div className="wizard-body flow-confirm">
           <div className="vh-group"><div className="vh-row-item">
             <span className="vh-icon folder">▤</span>
             <span>{makeSource().name}<span className="sub">{spec.label} · {supportsBrowse(makeSource()) ? `${selected.length || 1} 个文件夹` : '客户端原生连接'}</span></span>

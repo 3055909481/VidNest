@@ -125,20 +125,22 @@
 .srv-list-actions { margin-top: 16px; }
 .srv-list-actions .primary { border: none; border-radius: 12px; padding: 11px 20px; font-size: 14px; font-weight: 600; cursor: pointer; background: var(--vh-teal); color: #fff; }
 
-/* 桌面宽屏：内容收窄居中，避免表单在宽屏拉太长 */
-:root[data-platform="desktop"] .srv-pick,
-:root[data-platform="desktop"] .srv-form { max-width: 660px; margin: 0 auto; padding-top: 28px; }
-:root[data-platform="desktop"] .srv-empty { padding-top: 12vh; }
-:root[data-platform="desktop"] .srv-lead { font-size: 13.5px; }
 
-/* 小屏兼容 */
-@media (max-width: 360px) {
-  :root[data-platform="mobile"] .srv-two { grid-template-columns: 1fr; }
-  :root[data-platform="mobile"] .srv-head { grid-template-columns: 52px 1fr 64px; }
-}
+/* ================= 添加流程共享骨架：移动端全屏页面 / 桌面端居中对话框（desktop.css 覆盖） ================= */
+.side-brand { display: none; }
+.vh-add-text { display: none; }
+.d-page-head { display: none; }
 
+.flow-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 52px; align-items: center; gap: 4px; min-height: 52px; }
+.flow-back, .flow-x { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: none; background: none; color: var(--vh-text); cursor: pointer; border-radius: 12px; }
+.flow-x { color: var(--vh-muted); }
+.flow-titles { min-width: 0; text-align: center; }
+.flow-titles h2, .wizard-head .flow-titles h2 { position: static; left: auto; right: auto; margin: 0; font-size: 17px; font-weight: 700; color: var(--vh-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-titles small { display: none; }
+.flow-act { justify-self: end; background: none; border: none; color: var(--vh-teal); font-size: 15px; font-weight: 600; padding: 8px 6px; cursor: pointer; white-space: nowrap; border-radius: 10px; }
+.flow-act:disabled { opacity: .5; cursor: default; }
+.wizard-head.flow-head { display: grid; }
 
-/* 桌面端主按钮统一为 VidHub 青色（覆盖 apple.css 的全局 .primary 蓝色） */
-:root[data-platform="desktop"] .srv-actions .srv-save,
-:root[data-platform="desktop"] .srv-empty .srv-empty-btn,
-:root[data-platform="desktop"] .srv-list-actions .primary { background: var(--vh-teal); color: #fff; }
+.srv-flow-mask { display: block; }
+.srv-flow-card { display: block; background: transparent; border: none; box-shadow: none; border-radius: 0; margin: 0; }
+.srv-flow-body { padding: 6px 16px 26px; }

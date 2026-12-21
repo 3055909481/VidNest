@@ -1,6 +1,7 @@
 import type { ClientConfig } from './config'
 import DownloadsPanel from './DownloadsPanel'
 import { clearFinishedDownloads } from './downloads'
+import { IconChevronLeft } from './uiIcons'
 
 type Update = (mutate: (d: ClientConfig) => void, keys: string[]) => void
 
@@ -122,7 +123,7 @@ export default function SettingsSubPage(props: {
   return (
     <div className="vh-subpage">
       <div className="vh-subhead">
-        <button onClick={onClose}>‹</button><h1>{name}</h1>
+        <button onClick={onClose} aria-label="返回"><IconChevronLeft size={19} /></button><h1>{name}</h1>
         {name === '下载' && <button className="right" onClick={() => { clearFinishedDownloads(); notify('已清除下载记录') }}>清除已完成</button>}
       </div>
       <div className="vh-subbody">
