@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
 } from './api'
@@ -7,21 +7,22 @@ import {
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
-  listVideos, playUrl, serverBase, serverLogin, serverPlayUrl, serverTest, setDiagSink,
+  listVideos, playUrl, serverLogin, serverPlayUrl, setDiagSink,
   fetchServerSubtitle, CORS_NOTE,
 } from './connectors'
 import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
 import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
-import { SERVER_SPECS, parseServerAddress, serverDisplayName, serverSpecOf } from './storageCatalog'
+import { serverDisplayName } from './storageCatalog'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
 import DiscoverPage from './DiscoverPage'
+import PopupMenu, { type MenuItem } from './PopupMenu'
+import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
 import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
-import { CUSTOM_ADAPTER_TEMPLATE, validateCustomAdapter } from './customAdapter'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
 
 type Tab = 'home' | 'discover' | 'sources' | 'servers' | 'settings'
@@ -40,28 +41,6 @@ function fmtSize(n: number): string {
 
 function posterOf(it: LibraryItem): string {
   return it.backdrop || it.poster || ''
-}
-
-export interface MenuItem {
-  label: string; icon?: string; onClick?: () => void; danger?: boolean; checked?: boolean; sep?: boolean; keepOpen?: boolean
-}
-
-/** iOS 风格深色弹出菜单（对齐 VidHub 的「···」与长按菜单） */
-function PopupMenu(props: { items: MenuItem[]; side?: 'left' | 'right' | 'center'; onClose: () => void }) {
-  const { items, side = 'right', onClose } = props
-  return (
-    <div className="vh-menu-mask" onClick={onClose}>
-      <div className={`vh-menu ${side === 'right' ? '' : side}`} onClick={(e) => e.stopPropagation()}>
-        {items.map((it, i) => it.sep
-          ? <div className="vh-menu-sep" key={`sep-${i}`} />
-          : <button className={it.danger ? 'vh-menu-item danger' : 'vh-menu-item'} key={it.label + i}
-              onClick={() => { it.onClick?.(); if (!it.keepOpen) onClose() }}>
-              <span>{it.label}</span>
-              <span className="mi">{it.checked ? '✓' : it.icon || ''}</span>
-            </button>)}
-      </div>
-    </div>
-  )
 }
 
 export default function App() {
@@ -84,9 +63,9 @@ export default function App() {
   })
   const [toast, setToast] = useState('')
   const [excludedServers, setExcludedServers] = useState<string[]>([])
-  const [menu, setMenu] = useState<'account' | 'more' | 'serverTypes' | 'sources' | 'servers' | null>(null)
+  const [menu, setMenu] = useState<'account' | 'more' | 'sources' | 'servers' | null>(null)
   const [addSignal, setAddSignal] = useState(0)
-  const [addKind, setAddKind] = useState<MediaServer['kind']>('emby')
+  const [addKind, setAddKind] = useState<MediaServer['kind'] | null>(null)
   const toastTimer = useRef<number | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkInput, setLinkInput] = useState('')
@@ -436,18 +415,8 @@ export default function App() {
           { label: '收藏', icon: '☆', onClick: say('收藏：在影片详情页点「☆ 收藏」') },
           { label: '获取云端数据', icon: '☁', onClick: pulled },
           { label: '添加/修改文件源', icon: '＋', onClick: () => setWizard(true) },
-          { label: '添加影视服务器', icon: '›', onClick: () => setMenu('serverTypes'), keepOpen: true },
+          { label: '添加影视服务器', icon: '＋', onClick: () => { setAddKind(null); setAddSignal((n) => n + 1); switchTab('servers') } },
         ]
-      case 'serverTypes':
-        return ([
-          ['emby', 'Emby'], ['jellyfin', 'Jellyfin'], ['plex', 'Plex'],
-          ['fnos', '飞牛私有云'], ['zspace', '极空间影视'], ['ugnas', '绿联云影视'], ['other', 'KinoFlow'],
-        ] as [MediaServer['kind'], string][]).map(([k, label]) => ({
-          label, onClick: () => {
-            setAddKind(k); setAddSignal((n) => n + 1)
-            switchTab('servers')
-          },
-        }))
       case 'sources':
         return [
           { label: '获取云端文件源', icon: '☁', onClick: pulled },
@@ -547,7 +516,7 @@ export default function App() {
           </>
         ) : tab === 'servers' ? (
           <>
-            <button className="vh-top-btn" onClick={() => setMenu('serverTypes')}>＋</button>
+            <button className="vh-top-btn" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1) }} aria-label="添加服务器">＋</button>
             <span className="vh-title">影视服务器</span>
             <span className="vh-spacer" />
             <button className="vh-circle" onClick={() => setMenu('servers')}>···</button>
@@ -643,7 +612,8 @@ export default function App() {
             }, ['file_sources', 'library_index'])} />
         ) : tab === 'servers' ? (
           <ServersPage servers={cfg.media_servers} items={cfg.library_index}
-            excluded={excludedServers} addSignal={addSignal} addKind={addKind}
+            addSignal={addSignal} addKind={addKind}
+            onGoSources={() => { switchTab('sources'); setWizard(true) }}
             onMoveTop={(id) => update((d) => {
               const t = d.media_servers.find((m) => m.id === id)
               if (t) d.media_servers = [t, ...d.media_servers.filter((m) => m.id !== id)]
@@ -1171,198 +1141,6 @@ function SourcesPage(props: {
       {rowMenu && <PopupMenu items={opts} onClose={() => setRowMenu(null)} />}
     </div>
   )
-}
-
-// ---------- 影视服务器（只做添加 / 展示 / 配置 / 选择，影片汇入首页媒体库） ----------
-
-function ServersPage(props: {
-  servers: MediaServer[]; items: LibraryItem[]; excluded: string[]
-  addSignal: number; addKind: MediaServer['kind']
-  onSave: (draft: Omit<MediaServer, 'id' | 'addedAt'>, id?: string) => void
-  onRefresh: (ms: MediaServer) => void
-  onToggleEnabled: (id: string) => void; onToggleSync: (id: string) => void
-  onToggleAggregate: (id: string) => void; onDelete: (id: string) => void; onMoveTop: (id: string) => void
-}) {
-  const { servers, items, addSignal, addKind, onSave, onRefresh, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete, onMoveTop } = props
-  const [formOpen, setFormOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [kind, setKind] = useState<MediaServer['kind']>('emby')
-  const [form, setForm] = useState<Record<string, string>>({ port: '8096', scheme: 'http' })
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [ok, setOk] = useState('')
-  const [cardMenu, setCardMenu] = useState<MediaServer | null>(null)
-  const spec = serverSpecOf(kind)
-
-  useEffect(() => {
-    if (addSignal > 0) {
-      const sp = serverSpecOf(addKind)
-      setKind(addKind); setEditingId(null)
-      setForm({ port: sp.defaultPort, scheme: sp.defaultScheme })
-      setError(''); setOk(''); setFormOpen(true)
-    }
-  }, [addSignal]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const draft = (): Omit<MediaServer, 'id' | 'addedAt'> => {
-    const parsed = parseServerAddress(form.host)
-    return {
-      name: (form.name || '').trim() || `${spec.label} · ${parsed?.host || form.host || ''}`,
-      kind, host: parsed?.host || (form.host || '').trim().replace(/^https?:\/\//i, '').replace(/:\d+$/, '').replace(/\/+$/, ''),
-      port: Number(form.port) || (parsed ? Number(parsed.port) : 0) || Number(spec.defaultPort),
-      scheme: (form.scheme === 'https' ? 'https' : 'http'),
-      path: form.path || parsed?.path || '', username: form.username || '', password: form.password || '',
-      token: form.token || '', auth_mode: form.token ? 'token' : 'password', sync_enabled: form.sync !== 'false',
-      ...(kind === 'custom' && form.adapter ? (() => {
-        try { return { adapter: JSON.parse(form.adapter) } } catch { return {} }
-      })() : {}),
-    }
-  }
-
-  // 粘贴 https://xxx.li / http://ip:8096/emby 时自动拆协议、端口与反代路径
-  const onHostChange = (v: string) => {
-    setError(''); setOk('')
-    const p = parseServerAddress(v)
-    if (p) {
-      setForm((f) => ({ ...f, host: p.host, scheme: p.scheme, port: p.port, path: p.path || f.path || '' }))
-      setOk(`已识别：${p.scheme}://${p.host}:${p.port}${p.path}`)
-    } else setForm((f) => ({ ...f, host: v }))
-  }
-
-  const openEdit = (ms: MediaServer) => {
-    setEditingId(ms.id); setKind(ms.kind)
-    setForm({
-      name: serverDisplayName(ms), host: ms.host, port: String(ms.port), scheme: ms.scheme,
-      path: ms.path || '', username: ms.username || '', password: ms.password || '',
-      token: ms.token || '', sync: ms.sync_enabled === false ? 'false' : 'true',
-      adapter: ms.adapter ? JSON.stringify(ms.adapter, null, 2) : '',
-    })
-    setError(''); setOk(''); setFormOpen(true)
-  }
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!form.host) { setError('请填写服务器地址'); return }
-    if (kind === 'custom') {
-      let parsedSpec: unknown
-      try { parsedSpec = JSON.parse(form.adapter || '') } catch (err) { setError(`适配器 JSON 解析失败：${String(err)}`); return }
-      const bad = validateCustomAdapter(parsedSpec)
-      if (bad) { setError(`适配器配置有误：${bad}`); return }
-    }
-    onSave(draft(), editingId || undefined)
-    setFormOpen(false); setError(''); setOk('')
-  }
-
-  const test = async () => {
-    setBusy(true); setError(''); setOk('')
-    try {
-      const r = await serverTest({ ...draft(), id: 'test', addedAt: Date.now() })
-      setOk(`连接成功：识别到 ${r.folders} 个媒体库 · ${r.protocolInfo}`)
-    } catch (e) { setError(`连接失败：${String(e)}`) }
-    finally { setBusy(false) }
-  }
-
-  const field = (key: string, label: string, placeholder = '', type = 'text') => (
-    <label className="vh-field" key={key}>
-      <span>{label}</span>
-      <input type={type} value={form[key] || ''} placeholder={placeholder} spellCheck={false}
-        onChange={(e) => {
-          if (key === 'host') onHostChange(e.target.value)
-          else { setForm((f) => ({ ...f, [key]: e.target.value })); setError(''); setOk('') }
-        }} />
-    </label>
-  )
-
-  const cardOpts: MenuItem[] = cardMenu ? [
-    { label: '移至顶部', icon: '↑', onClick: () => onMoveTop(cardMenu.id) },
-    { label: '编辑', icon: '✎', onClick: () => openEdit(cardMenu) },
-    { label: '刷新详情数据', icon: '↻', onClick: () => onRefresh(cardMenu) },
-    { label: cardMenu.enabled === false ? '在首页显示' : '从首页隐藏', icon: '◉', onClick: () => onToggleEnabled(cardMenu.id) },
-    { label: `云端同步：${cardMenu.sync_enabled ? '开' : '关'}`, icon: '☁', onClick: () => onToggleSync(cardMenu.id) },
-    { label: '聚合搜索', icon: '⌕', onClick: () => onToggleAggregate(cardMenu.id) },
-    { label: '删除', icon: '🗑', danger: true, onClick: () => {
-      if (confirm(`删除「${serverDisplayName(cardMenu)}」？`)) onDelete(cardMenu.id)
-    } },
-  ] : []
-
-  return (
-    <div className="page">
-      {formOpen ? (
-        <form className="vh-form" onSubmit={submit}>
-          <div className="page-head">
-            <button type="button" className="vh-top-btn" onClick={() => setFormOpen(false)}>‹</button>
-            <span className="vh-form-title">{editingId ? '编辑' : '添加'} {spec.label}</span>
-            <span className="vh-spacer" />
-            <button className="vh-top-btn" type="submit">{editingId ? '保存' : '添加'}</button>
-          </div>
-          <div className="server-kind-tabs">
-            {SERVER_SPECS.map((s) => <button type="button" key={s.kind}
-              className={kind === s.kind ? 'chip active' : 'chip'}
-              onClick={() => { setKind(s.kind); setForm((f) => ({ ...f, port: s.defaultPort, scheme: s.defaultScheme, adapter: s.kind === 'custom' ? (f.adapter || JSON.stringify(CUSTOM_ADAPTER_TEMPLATE, null, 2)) : f.adapter })) }}>{s.label}</button>)}
-          </div>
-          {field('name', '名称', '选填(自动获取)')}
-          <div className="vh-toggle-row"><span>是否允许云端同步</span>
-            <button type="button" className={`vh-switch ${form.sync === 'false' ? '' : 'on'}`}
-              onClick={() => setForm((f) => ({ ...f, sync: f.sync === 'false' ? 'true' : 'false' }))} /></div>
-          <div className="vh-toggle-row"><span>HTTPS</span>
-            <button type="button" className={`vh-switch ${form.scheme === 'https' ? 'on' : ''}`}
-              onClick={() => setForm((f) => ({ ...f, scheme: f.scheme === 'https' ? 'http' : 'https' }))} /></div>
-          {field('host', '服务器地址', '必填(127.0.0.1/sample)')}
-          {field('path', '路径', '选填(/path)')}
-          {field('port', '端口号', '8096')}
-          {field('username', '用户名', '必填')}
-          {field('password', '密码', '选填', 'password')}
-          {field('token', 'API 密钥 / X-Plex-Token', '选填，免账号密码登录', 'password')}
-          {kind === 'custom' && (
-            <label className="vh-field" key="adapter">
-              <span>适配器配置（JSON）</span>
-              <textarea className="vh-adapter-json" rows={14} value={form.adapter || ''} spellCheck={false}
-                placeholder="点击上方「自定义适配器」可载入示例模板"
-                onChange={(e) => { setForm((f) => ({ ...f, adapter: e.target.value })); setError(''); setOk('') }} />
-              <small className="field-help">{'变量：{{username}} {{password}} {{token}} {{libraryId}} {{itemId}} {{base}}，加 |url 做 URL 编码；声明式 HTTP 映射，不执行脚本。'}</small>
-            </label>
-          )}
-          <div className="hint">可直接粘贴 https://emby.example.com 或 http://ip:8096/emby 自动识别协议与端口；{spec.help}</div>
-          <div className="form-actions">
-            <button className="primary" type="submit">{editingId ? '保存并刷新' : '添加'}</button>
-            <button type="button" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试连接'}</button>
-            <button type="button" onClick={() => setFormOpen(false)}>取消</button>
-          </div>
-          {error && <div className="form-error">{error}</div>}
-          {ok && <div className="form-ok">{ok}</div>}
-          <div className="hint" style={{ marginTop: 12 }}>{CORS_NOTE}</div>
-        </form>
-      ) : (
-        <>
-          {!servers.length && <div className="center-note">还没有影视服务器，点左上角 ＋ 添加</div>}
-          <div className="vh-server-grid">
-            {servers.map((s) => {
-              const own = items.filter((i) => i.sourceId === `server:${s.id}`)
-              const movies = own.filter((i) => i.kind === 'movie').length
-              const shows = own.filter((i) => i.kind === 'episode').length
-              const watched = false
-              return (
-                <button className={`vh-server-card ${s.kind === 'emby' || s.kind === 'jellyfin' ? '' : 'plain'} ${s.enabled === false ? 'disabled' : ''}`}
-                  key={s.id} onClick={() => onRefresh(s)} onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
-                  <div className="vh-sicon">▶</div>
-                  <h3>{serverDisplayName(s)}</h3>
-                  <div className="url">{serverBase(s)}</div>
-                  <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div>
-                  <div className="foot"><span>{serverSpecOf(s.kind).label}</span>
-                    <span>{watched ? '已观看' : '未观看'}{s.enabled !== false && <i className="dot-live" />}</span></div>
-                </button>
-              )
-            })}
-          </div>
-          <div className="form-actions" style={{ marginTop: 16 }}>
-            <button className="primary" onClick={() => { setEditingId(null); setKind('emby'); setForm({ port: '8096', scheme: 'http' }); setFormOpen(true) }}>＋ 添加服务器</button>
-          </div>
-          <div className="hint">点击卡片刷新并回到首页媒体库；长按 / 右键卡片可编辑、线路、置顶、隐藏或删除。</div>
-        </>
-      )}
-      {cardMenu && <PopupMenu items={cardOpts} side="center" onClose={() => setCardMenu(null)} />}
-    </div>
-  )
-
 }
 
 // ---------- 设置 ----------

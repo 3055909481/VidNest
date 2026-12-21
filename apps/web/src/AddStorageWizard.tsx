@@ -136,7 +136,7 @@ export default function AddStorageWizard(props: {
               {group === '云盘存储' ? (
                 <>
                   <button className="kind-row" onClick={() => pick('alist')}>
-                    <BrandIcon brand="alist" /><span className="kind-text"><strong>AList / OpenList 网盘</strong></span><span className="chev">›</span>
+                    <BrandIcon brand="alist" /><span className="kind-text"><strong>AList / OpenList 网盘</strong><small>已挂载的网盘统一入口，填地址与令牌即可</small></span><span className="chev">›</span>
                   </button>
                   {CLOUD_PROVIDERS.map((p) => (
                     <button className="kind-row" key={p.value} onClick={() => pick('cloud', p.value)}>
@@ -149,13 +149,10 @@ export default function AddStorageWizard(props: {
                   {KIND_SPECS.filter((s) => s.group === group).map((s) => (
                     <button className="kind-row" key={s.kind} onClick={() => pick(s.kind)}>
                       <span className="folder-icon small">▤</span>
-                      <span className="kind-text"><strong>{s.kind === 'smb' ? 'SMB' : s.kind === 'webdav' ? 'WebDAV / Alist' : '本地目录'}</strong></span>
+                      <span className="kind-text"><strong>{s.kind === 'smb' ? 'SMB / NAS' : s.kind === 'webdav' ? 'WebDAV / AList' : '本地目录'}</strong><small>{s.summary}</small></span>
                       <span className="chev">›</span>
                     </button>
                   ))}
-                  {group === '网络存储' && <button className="kind-row" onClick={() => pick('smb')}>
-                    <BrandIcon brand="other" /><span className="kind-text"><strong>群晖 NAS</strong></span><span className="chev">›</span>
-                  </button>}
                 </>
               )}
             </section>

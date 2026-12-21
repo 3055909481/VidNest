@@ -1,0 +1,144 @@
+/* ================= 添加流程统一视觉：存储向导 & 影视服务器（最后导入，覆盖旧规则） ================= */
+
+/* 类型选择列表：图标 + 名称 + 一句说明 + 右侧箭头（移动端与桌面一致） */
+.kind-row,
+.kind-group .kind-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
+  background: var(--vh-card); border: none; border-radius: 0; padding: 12px 14px;
+  border-bottom: 1px solid var(--vh-line); color: var(--vh-text); text-align: left;
+  font-size: 15px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background .14s ease;
+}
+.kind-row:first-of-type { border-radius: 14px 14px 0 0; }
+.kind-row:last-child { border-radius: 0 0 14px 14px; border-bottom: none; }
+.kind-row:only-child { border-radius: 14px; }
+.kind-row:hover { background: var(--vh-card-2); }
+.kind-row:active { background: var(--vh-card-2); }
+.kind-row .kind-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.kind-row .kind-text strong { font-weight: 500; font-size: 15px; color: var(--vh-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kind-row .kind-text small { display: block; color: var(--vh-muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kind-row .chev { display: block; margin-left: auto; color: var(--vh-muted); font-size: 17px; line-height: 1; flex: none; }
+.kind-row .vh-icon, .kind-row .folder-icon { width: 34px; height: 34px; border-radius: 9px; font-size: 14px; font-weight: 700; flex: none; }
+.kind-group h3 { color: var(--vh-muted); font-size: 12.5px; font-weight: 500; margin: 0 0 8px 4px; letter-spacing: .2px; }
+
+/* 服务器品牌图标 */
+.srv-brand { width: 34px; height: 34px; border-radius: 9px; font-size: 14px; font-weight: 700; color: #fff; letter-spacing: -.2px; }
+.srv-brand.lg { width: 46px; height: 46px; border-radius: 12px; font-size: 19px; }
+
+/* ---------- 影视服务器页 ---------- */
+.srv-head { display: grid; grid-template-columns: 76px 1fr 76px; align-items: center; gap: 4px; margin: 2px 0 12px; }
+.srv-head-title { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; color: var(--vh-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srv-back { grid-column: 1; justify-self: start; font-size: 26px; line-height: 1; padding: 2px 10px 6px 0; color: var(--vh-text); background: none; border: none; cursor: pointer; }
+.srv-head .vh-spacer { display: none; }
+.srv-head > :last-child { grid-column: 3; justify-self: end; }
+.vh-head-action {
+  background: rgba(16, 185, 176, .16); color: var(--vh-teal); border: none; border-radius: 999px;
+  padding: 7px 16px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.vh-head-action:hover { background: rgba(16, 185, 176, .26); }
+.srv-lead { color: var(--vh-muted); font-size: 13px; line-height: 1.65; margin: 0 2px 16px; }
+
+.srv-intro { display: flex; align-items: center; gap: 12px; padding: 14px; background: var(--vh-card); border-radius: 14px; margin-bottom: 14px; }
+.srv-intro > div { min-width: 0; }
+.srv-intro > div strong { display: block; font-size: 16px; color: var(--vh-text); margin-bottom: 2px; }
+.srv-intro > div span { display: block; color: var(--vh-muted); font-size: 12px; line-height: 1.5; }
+
+.srv-card { background: var(--vh-card); border-radius: 14px; padding: 14px 14px 13px; margin-bottom: 14px; }
+.srv-card-title { color: var(--vh-muted); font-size: 12px; font-weight: 500; margin-bottom: 10px; letter-spacing: .3px; }
+.srv-label { display: block; color: var(--vh-muted); font-size: 12px; margin-bottom: 7px; }
+.srv-input {
+  display: block; width: 100%; box-sizing: border-box; background: var(--vh-card-2);
+  border: 1px solid transparent; border-radius: 12px; padding: 13px 14px;
+  color: var(--vh-text); font-size: 15px; line-height: 1.3; outline: none; font-family: inherit;
+  -webkit-appearance: none; appearance: none;
+}
+.srv-input::placeholder { color: var(--vh-muted); opacity: .7; }
+.srv-input:focus { border-color: rgba(16, 185, 176, .6); }
+.srv-addr-line { margin-top: 9px; color: var(--vh-muted); font-size: 12px; line-height: 1.55; word-break: break-all; }
+.srv-addr-line code { color: var(--vh-teal); font-size: 12px; background: rgba(16, 185, 176, .1); padding: 2px 6px; border-radius: 6px; }
+.srv-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.srv-field { display: block; min-width: 0; margin-bottom: 10px; }
+.srv-field:last-child { margin-bottom: 0; }
+.srv-two .srv-field { margin-bottom: 0; }
+.srv-help { margin-top: 9px; color: var(--vh-muted); font-size: 12px; line-height: 1.6; }
+
+/* 登录方式分段控件（覆盖 apple.css 的浅色规则，保持青色选中态） */
+.srv-seg { display: flex; width: 100%; box-sizing: border-box; margin: 0 0 12px; }
+.srv-seg button { flex: 1; text-align: center; justify-content: center; color: var(--vh-muted); }
+.srv-seg button.on { background: rgba(16, 185, 176, .18); color: var(--vh-teal); box-shadow: none; font-weight: 600; }
+:root[data-theme="light"] .srv-seg button { color: #6b7280; }
+:root[data-theme="light"] .srv-seg button.on { background: rgba(16, 185, 176, .14); color: #0b8f88; }
+.srv-two .srv-seg { margin: 0; }
+
+/* 高级设置折叠 */
+.srv-adv { background: var(--vh-card); border-radius: 14px; margin-bottom: 14px; overflow: hidden; }
+.srv-adv > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  padding: 14px; color: var(--vh-text); font-size: 14px; font-weight: 500; min-height: 20px;
+  -webkit-tap-highlight-color: transparent;
+}
+.srv-adv > summary::-webkit-details-marker { display: none; }
+.srv-adv > summary span { margin-left: auto; color: var(--vh-muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srv-adv > summary::after { content: '›'; color: var(--vh-muted); font-size: 17px; line-height: 1; transform: rotate(90deg); transition: transform .18s ease; flex: none; }
+.srv-adv[open] > summary::after { transform: rotate(-90deg); }
+.srv-adv[open] > summary { padding-bottom: 10px; }
+.srv-adv-body { padding: 2px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.srv-adv-body .srv-field { margin-bottom: 0; }
+.srv-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 2px 0 0; padding: 11px 0 0; background: none; border-radius: 0; border-top: 1px solid var(--vh-line); border-bottom: none; font-size: 14px; }
+.srv-toggle > span { display: flex; flex-direction: column; gap: 2px; color: var(--vh-text); font-size: 14px; }
+.srv-toggle small { color: var(--vh-muted); font-size: 11px; font-weight: 400; line-height: 1.5; }
+.srv-adv-body .vh-adapter-json { width: 100%; box-sizing: border-box; min-height: 200px; resize: vertical; background: var(--vh-card-2); border: 1px solid transparent; border-radius: 12px; padding: 12px; color: var(--vh-text); font-size: 12.5px; line-height: 1.5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; outline: none; }
+.srv-adv-body .vh-adapter-json:focus { border-color: rgba(16, 185, 176, .6); }
+
+/* 帮助折叠 */
+.srv-guide.help-panel { margin-bottom: 14px; padding: 12px 14px; background: var(--vh-card); border-radius: 14px; }
+.srv-guide.help-panel summary { color: var(--vh-teal); font-size: 13.5px; cursor: pointer; }
+.srv-guide.help-panel p { margin: 10px 0 6px; font-size: 12.5px; line-height: 1.7; }
+
+/* 提示与操作按钮 */
+.srv-form .srv-msg.form-error { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 69, 58, .12); color: #ff6b60; font-size: 13px; line-height: 1.55; }
+.srv-form .srv-msg.form-ok { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(16, 185, 176, .12); color: var(--vh-teal); font-size: 13px; line-height: 1.55; }
+.srv-actions { display: flex; gap: 10px; margin-top: 4px; }
+.srv-actions button { flex: 1; min-width: 0; border: none; border-radius: 12px; padding: 13px 10px; font-size: 15px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.srv-actions .srv-save { background: var(--vh-teal); color: #fff; }
+.srv-actions .srv-save:hover { filter: brightness(1.06); }
+.srv-actions .srv-test { background: var(--vh-card-2); color: var(--vh-text); }
+.srv-actions .srv-test:hover { filter: brightness(1.12); }
+.srv-actions button:disabled { opacity: .55; cursor: default; }
+.srv-footnote { margin-top: 14px; line-height: 1.6; }
+
+/* 底部「改用网盘」入口 */
+.srv-alt { text-align: center; margin-top: 18px; color: var(--vh-muted); font-size: 13px; }
+.srv-alt .link.inline, .srv-empty .link.inline { color: var(--vh-teal); background: none; border: none; font-size: 13px; cursor: pointer; padding: 4px 2px; }
+
+/* 空状态 */
+.srv-empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 34px 16px 20px; gap: 8px; }
+.srv-empty-icon { margin-bottom: 6px; }
+.srv-empty h2 { font-size: 19px; margin: 0; color: var(--vh-text); }
+.srv-empty p { color: var(--vh-muted); font-size: 13px; line-height: 1.75; margin: 0 0 10px; max-width: 420px; }
+.srv-empty-btn { background: var(--vh-teal); color: #fff; border: none; border-radius: 999px; padding: 12px 26px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.srv-empty-btn:hover { filter: brightness(1.06); }
+
+/* 服务器网格卡片内的品牌图标 */
+.vh-server-card .vh-sicon.srv-card-icon { width: auto; height: auto; background: transparent; margin-bottom: 12px; padding: 0; display: block; }
+.vh-server-card .srv-card-icon .srv-brand { width: 34px; height: 34px; display: grid; place-items: center; }
+.srv-list-actions { margin-top: 16px; }
+.srv-list-actions .primary { border: none; border-radius: 12px; padding: 11px 20px; font-size: 14px; font-weight: 600; cursor: pointer; background: var(--vh-teal); color: #fff; }
+
+/* 桌面宽屏：内容收窄居中，避免表单在宽屏拉太长 */
+:root[data-platform="desktop"] .srv-pick,
+:root[data-platform="desktop"] .srv-form { max-width: 660px; margin: 0 auto; padding-top: 28px; }
+:root[data-platform="desktop"] .srv-empty { padding-top: 12vh; }
+:root[data-platform="desktop"] .srv-lead { font-size: 13.5px; }
+
+/* 小屏兼容 */
+@media (max-width: 360px) {
+  :root[data-platform="mobile"] .srv-two { grid-template-columns: 1fr; }
+  :root[data-platform="mobile"] .srv-head { grid-template-columns: 52px 1fr 64px; }
+}
+
+
+/* 桌面端主按钮统一为 VidHub 青色（覆盖 apple.css 的全局 .primary 蓝色） */
+:root[data-platform="desktop"] .srv-actions .srv-save,
+:root[data-platform="desktop"] .srv-empty .srv-empty-btn,
+:root[data-platform="desktop"] .srv-list-actions .primary { background: var(--vh-teal); color: #fff; }
