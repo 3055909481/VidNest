@@ -151,6 +151,13 @@ export default function AddStorageWizard(props: {
                       <span className="chev">›</span>
                     </button>
                   ))}
+                  {group === '网络存储' && (
+                    <button className="kind-row" onClick={() => pick('smb')}>
+                      <BrandLogo brand="synology" className="vh-icon" />
+                      <span className="kind-text"><strong>群晖 NAS</strong><small>群晖 DSM 共享文件夹（SMB 默认 445 端口）</small></span>
+                      <span className="chev">›</span>
+                    </button>
+                  )}
                 </>
               )}
             </section>
