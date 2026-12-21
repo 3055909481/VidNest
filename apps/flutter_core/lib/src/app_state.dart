@@ -1,0 +1,472 @@
+// 应用状态：本地配置 + 直连服务器/存储 + 可选登录与跨设备同步（ChangeNotifier，供移动端与 TV 端共用）
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'api.dart';
+import 'app_storage.dart';
+import 'catalog.dart';
+import 'config_logic.dart';
+import 'models.dart';
+import 'server_gateway.dart';
+import 'storage_gateway.dart';
+
+class ImportOutcome {
+  final MediaServer server;
+  final int imported;
+  final List<String> warnings;
+  const ImportOutcome({required this.server, required this.imported, this.warnings = const []});
+}
+
+class VidNestAppState extends ChangeNotifier {
+  final AppStorage storage;
+  final VidNestApi api;
+  final MediaServerGateway servers;
+  final StorageGateway storageGateway;
+
+  ClientConfig cfg = ClientConfig();
+  AuthUser? user;
+  bool ready = false;
+  bool syncing = false;
+  bool importing = false;
+  String? importStep;
+  Timer? _saveTimer;
+
+  VidNestAppState({
+    required this.storage,
+    VidNestApi? api,
+    MediaServerGateway? servers,
+    StorageGateway? storageGateway,
+  })  : api = api ?? VidNestApi(),
+        servers = servers ?? HttpMediaServerGateway(),
+        storageGateway = storageGateway ?? HttpStorageGateway() {
+    this.api.baseUrl = storage.serverUrl.isNotEmpty ? storage.serverUrl : defaultServerBase;
+  }
+
+  static const defaultServerBase = 'http://127.0.0.1:8080';
+
+  String get serverBase => api.baseUrl;
+
+  bool get loggedIn => user != null;
+
+  Future<void> init() async {
+    cfg = storage.loadConfig();
+    final tokens = storage.loadTokens();
+    if (tokens != null) {
+      api.tokens = tokens;
+      try {
+        user = await api.me();
+      } catch (_) {
+        // 离线或令牌过期时保持游客模式；不阻塞启动
+        if (api.tokens == null) await storage.saveTokens(null);
+      }
+    }
+    ready = true;
+    notifyListeners();
+  }
+
+  Future<void> setServerUrl(String raw) async {
+    final normalized = normalizeServerBase(raw);
+    final prev = api.baseUrl;
+    api.baseUrl = normalized.isEmpty ? defaultServerBase : normalized;
+    await storage.setServerUrl(normalized);
+    if (normalized != storage.serverUrl && user != null) {
+      // 服务端地址变化后原登录态大概率失效：退出登录但保留本地配置
+      await logout(silent: true);
+    }
+    if (prev != api.baseUrl) notifyListeners();
+  }
+
+  Future<({bool ok, String detail})> testServerConnection([String? url]) async {
+    final override = url == null ? null : normalizeServerBase(url);
+    return api.health(overrideBase: override);
+  }
+
+  // ---------- 可选登录（不登录也可使用本地全部功能） ----------
+  Future<void> login(String username, String password) async {
+    final res = await api.login(username.trim(), password, storage.deviceId);
+    api.tokens = res.tokens;
+    user = res.user;
+    await storage.saveTokens(res.tokens);
+    notifyListeners();
+    try {
+      await api.registerDevice(storage.deviceId, 'Flutter 客户端', defaultTargetPlatform.name);
+    } catch (_) {}
+    await pullCloud();
+  }
+
+  Future<void> register(String username, String password) async {
+    final res = await api.register(username.trim(), password, storage.deviceId);
+    api.tokens = res.tokens;
+    user = res.user;
+    await storage.saveTokens(res.tokens);
+    notifyListeners();
+    await pushCloud(syncKeys);
+  }
+
+  Future<void> logout({bool silent = false}) async {
+    await api.logout();
+    api.tokens = null;
+    user = null;
+    await storage.saveTokens(null);
+    if (!silent) notifyListeners();
+  }
+
+  // ---------- 配置持久化 ----------
+  Future<void> _persist() async {
+    try {
+      await storage.saveConfig(cfg);
+    } catch (_) {
+      // 本地写入失败不影响内存态使用
+    }
+  }
+
+  // ---------- 云端同步 ----------
+  Future<bool> pullCloud() async {
+    if (!loggedIn || syncing) return false;
+    syncing = true;
+    notifyListeners();
+    try {
+      final rows = await api.listConfigs();
+      if (rows.isEmpty) {
+        // 云端还没有配置：把本机配置推上去
+        syncing = false;
+        await pushCloud(syncKeys);
+        return true;
+      }
+      for (final row in rows) {
+        applyRemoteConfig(cfg, row);
+      }
+      await _persist();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> pushCloud(List<String> keys) async {
+    if (!loggedIn) return false;
+    var allOk = true;
+    for (final key in keys) {
+      final ok = await _pushKey(key, retryOnConflict: true);
+      if (!ok) allOk = false;
+    }
+    await _persist();
+    return allOk;
+  }
+
+  Future<bool> _pushKey(String key, {bool retryOnConflict = true}) async {
+    if (!loggedIn) return false;
+    try {
+      final row = await api.putConfig(
+        key,
+        payload: syncPayload(cfg, key),
+        version: cfg.versions[key] ?? 0,
+        syncEnabled: true,
+        deviceId: storage.deviceId,
+      );
+      final v = row['version'];
+      if (v is num) cfg.versions[key] = v.toInt();
+      return true;
+    } on ApiException catch (e) {
+      if (e.status == 409 && retryOnConflict) {
+        try {
+          final rows = await api.listConfigs();
+          for (final r in rows) {
+            applyRemoteConfig(cfg, r);
+          }
+          return await _pushKey(key, retryOnConflict: false);
+        } catch (_) {
+          return false;
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _syncQuietly(List<String> keys) async {
+    if (!loggedIn) return;
+    try {
+      await pushCloud(keys);
+    } catch (_) {}
+  }
+
+  // ---------- 影视服务器 ----------
+  Future<ServerProbeInfo> probeServer(MediaServer draft) => servers.test(draft);
+
+  String newServerId() => 'ms-${DateTime.now().millisecondsSinceEpoch}';
+  String _uniqueServerId() => newServerId();
+
+  Future<ImportOutcome> addServer(MediaServer draft) async {
+    importing = true;
+    importStep = '正在连接 ${serverSpecOf(draft.kind).label}…';
+    notifyListeners();
+    try {
+      final id = draft.id.isEmpty ? _uniqueServerId() : draft.id;
+      final withId = draft.copyWith(
+        id: id,
+        addedAt: draft.addedAt == 0 ? DateTime.now().millisecondsSinceEpoch : draft.addedAt,
+      );
+      importStep = '正在登录并读取媒体库…';
+      notifyListeners();
+      final imported = await servers.importLibrary(withId);
+      final saved = imported.server.copyWith(
+        name: _nameIfAuto(withId),
+        enabled: cfg.mediaServers.any((m) => m.id == id)
+            ? cfg.mediaServers.firstWhere((m) => m.id == id).enabled
+            : true,
+      );
+      final existingIdx = cfg.mediaServers.indexWhere((m) => m.id == id);
+      if (existingIdx >= 0) {
+        cfg.mediaServers[existingIdx] = saved;
+      } else {
+        cfg.mediaServers.add(saved);
+      }
+      cfg.libraryIndex = [
+        ...cfg.libraryIndex.where((x) => x.sourceId != 'server:$id'),
+        ...imported.items,
+      ];
+      await _persist();
+      importStep = null;
+      notifyListeners();
+      unawaited(_syncQuietly(['media_servers', 'library_index']));
+      return ImportOutcome(server: saved, imported: imported.items.length, warnings: imported.errors);
+    } finally {
+      importing = false;
+      importStep = null;
+      notifyListeners();
+    }
+  }
+
+  /// 用户没有自定义名称时，优先用服务器返回的名字（如 Emby 的 ServerName）
+  String _nameIfAuto(MediaServer ms) {
+    final auto = ms.name.isEmpty || ms.name.startsWith('${serverSpecOf(ms.kind).label} · ');
+    if (auto && (ms.serverName ?? '').isNotEmpty) return ms.serverName!;
+    return ms.name;
+  }
+
+  Future<ImportOutcome> refreshServer(MediaServer ms) async {
+    importing = true;
+    importStep = '正在刷新「${serverDisplayName(ms)}」…';
+    notifyListeners();
+    try {
+      final imported = await servers.importLibrary(ms);
+      final updated = imported.server.copyWith(name: _nameIfAuto(imported.server));
+      final idx = cfg.mediaServers.indexWhere((m) => m.id == ms.id);
+      if (idx >= 0) cfg.mediaServers[idx] = updated;
+      cfg.libraryIndex = [
+        ...cfg.libraryIndex.where((x) => x.sourceId != 'server:${ms.id}'),
+        ...imported.items,
+      ];
+      await _persist();
+      unawaited(_syncQuietly(['media_servers', 'library_index']));
+      return ImportOutcome(server: updated, imported: imported.items.length, warnings: imported.errors);
+    } finally {
+      importing = false;
+      importStep = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteServer(String id) async {
+    cfg.mediaServers.removeWhere((m) => m.id == id);
+    cfg.libraryIndex.removeWhere((x) => x.sourceId == 'server:$id');
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['media_servers', 'library_index']));
+  }
+
+  Future<void> toggleServerEnabled(String id) async {
+    final idx = cfg.mediaServers.indexWhere((m) => m.id == id);
+    if (idx < 0) return;
+    cfg.mediaServers[idx].enabled = !cfg.mediaServers[idx].enabled;
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['media_servers']));
+  }
+
+  Future<void> toggleServerSync(String id) async {
+    final idx = cfg.mediaServers.indexWhere((m) => m.id == id);
+    if (idx < 0) return;
+    cfg.mediaServers[idx].syncEnabled = !cfg.mediaServers[idx].syncEnabled;
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['media_servers']));
+  }
+
+  // ---------- 文件源 / 网盘 ----------
+  Future<({FileSource source, int scanned, bool scannedOk})> addSource(FileSource draft) async {
+    var source = draft;
+    var scanned = 0;
+    var scannedOk = false;
+    final supportsScan = source.kind == SourceKind.webdav || source.kind == SourceKind.alist;
+    if (supportsScan) {
+      importing = true;
+      importStep = '正在连接并扫描「${source.name}」…';
+      notifyListeners();
+      try {
+        final items = await storageGateway.scan(source);
+        scanned = items.length;
+        scannedOk = true;
+        cfg.libraryIndex = [
+          ...cfg.libraryIndex.where((x) => x.sourceId != source.id),
+          ...items,
+        ];
+      } finally {
+        importing = false;
+        importStep = null;
+      }
+    }
+    final idx = cfg.fileSources.indexWhere((s) => s.id == source.id);
+    if (idx >= 0) {
+      cfg.fileSources[idx] = source;
+    } else {
+      cfg.fileSources.add(source);
+    }
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['file_sources', 'library_index']));
+    return (source: source, scanned: scanned, scannedOk: scannedOk);
+  }
+
+  String newSourceId() => 'src-${DateTime.now().millisecondsSinceEpoch}';
+
+  Future<int> refreshSource(FileSource s) async {
+    importing = true;
+    importStep = '正在扫描「${s.name}」…';
+    notifyListeners();
+    try {
+      final items = await storageGateway.scan(s);
+      cfg.libraryIndex = [
+        ...cfg.libraryIndex.where((x) => x.sourceId != s.id),
+        ...items,
+      ];
+      await _persist();
+      unawaited(_syncQuietly(['library_index']));
+      return items.length;
+    } finally {
+      importing = false;
+      importStep = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteSource(String id) async {
+    cfg.fileSources.removeWhere((s) => s.id == id);
+    cfg.libraryIndex.removeWhere((x) => x.sourceId == id);
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['file_sources', 'library_index']));
+  }
+
+  Future<void> toggleSourceEnabled(String id) async {
+    final idx = cfg.fileSources.indexWhere((s) => s.id == id);
+    if (idx < 0) return;
+    cfg.fileSources[idx].enabled = !cfg.fileSources[idx].enabled;
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['file_sources']));
+  }
+
+  Future<void> toggleSourceSync(String id) async {
+    final idx = cfg.fileSources.indexWhere((s) => s.id == id);
+    if (idx < 0) return;
+    cfg.fileSources[idx].syncEnabled = !cfg.fileSources[idx].syncEnabled;
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['file_sources']));
+  }
+
+  /// 供向导测试连接使用（不上屏）
+  Future<List<LibraryItem>> scanSourcePreview(FileSource draft) => storageGateway.scan(draft);
+
+  // ---------- 偏好 / 播放进度 ----------
+  Future<void> updatePreferences(void Function(Preferences p) mutate) async {
+    mutate(cfg.preferences);
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['preferences']));
+  }
+
+  void updatePlayback(String itemId, int positionMs, int durationMs, {bool? played}) {
+    final cur = cfg.playback[itemId] ?? PlaybackEntry();
+    cfg.playback[itemId] = cur.copyWith(
+      positionMs: positionMs < 0 ? 0 : positionMs,
+      durationMs: durationMs < 0 ? 0 : durationMs,
+      played: played ?? (durationMs > 0 && positionMs / durationMs > 0.95 ? true : cur.played),
+    );
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 1200), () {
+      unawaited(_persist());
+      if (loggedIn) unawaited(_syncQuietly(['playback']));
+    });
+  }
+
+  Future<void> toggleFavorite(String itemId) async {
+    final cur = cfg.playback[itemId] ?? PlaybackEntry();
+    cfg.playback[itemId] = cur.copyWith(favorite: !cur.favorite);
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['playback']));
+  }
+
+  Future<void> markPlayed(String itemId, bool played) async {
+    final cur = cfg.playback[itemId] ?? PlaybackEntry();
+    cfg.playback[itemId] = cur.copyWith(played: played);
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['playback']));
+  }
+
+  Future<void> clearCache() async {
+    cfg.libraryIndex = [];
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['library_index']));
+  }
+
+  /// 把某条影片解析成可直接播放的地址与请求头
+  Future<StreamTicket> resolveTicket(LibraryItem item) async {
+    final sourceId = item.sourceId;
+    if (sourceId.startsWith('server:')) {
+      final id = sourceId.substring('server:'.length);
+      MediaServer? ms;
+      for (final m in cfg.mediaServers) {
+        if (m.id == id) ms = m;
+      }
+      if (ms == null) throw const ServerException('找不到该影片对应的影视服务器');
+      return servers.streamTicket(ms, item);
+    }
+    FileSource? src;
+    for (final s in cfg.fileSources) {
+      if (s.id == sourceId) src = s;
+    }
+    if (src == null) throw const StorageException('找不到该影片对应的文件源');
+    return storageGateway.streamTicket(src, item);
+  }
+
+  List<MediaServer> get enabledServers => cfg.mediaServers.where((m) => m.enabled).toList();
+
+  LibraryItem? itemById(String id) {
+    for (final it in cfg.libraryIndex) {
+      if (it.id == id) return it;
+    }
+    return null;
+  }
+
+  Future<void> saveNow() async {
+    _saveTimer?.cancel();
+    await _persist();
+  }
+
+  @override
+  void dispose() {
+    _saveTimer?.cancel();
+    super.dispose();
+  }
+}

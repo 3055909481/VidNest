@@ -50,3 +50,8 @@ apps/mobile/build/
 apps/mobile/.flutter-plugins
 apps/mobile/.flutter-plugins-dependencies
 *.iml
+apps/flutter_core/.dart_tool/
+apps/flutter_core/build/
+apps/tv/.dart_tool/
+apps/tv/build/
+.dart_tool/

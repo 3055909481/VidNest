@@ -1,0 +1,526 @@
+// VidNest 客户端数据模型：JSON 字段与 Web 客户端 / 云端配置同步保持一致（snake_case）。
+import 'dart:convert';
+
+String str(dynamic v, [String def = '']) => v == null ? def : '$v';
+int asInt(dynamic v, [int def = 0]) => v is num ? v.toInt() : int.tryParse('$v') ?? def;
+double? asDouble(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v');
+bool asBool(dynamic v, [bool def = false]) {
+  if (v is bool) return v;
+  if (v == 'true' || v == 1) return true;
+  if (v == 'false' || v == 0) return false;
+  return def;
+}
+
+List<String> stringList(dynamic v) =>
+    v is List ? v.map((e) => '$e').where((e) => e.isNotEmpty).toList() : <String>[];
+
+Map<String, String> stringMap(dynamic v) {
+  if (v is! Map) return <String, String>{};
+  final out = <String, String>{};
+  v.forEach((k, val) => out['$k'] = val == null ? '' : '$val');
+  return out;
+}
+
+enum SourceKind { local, webdav, alist, smb, cloud }
+
+SourceKind sourceKindOf(String raw) {
+  for (final k in SourceKind.values) {
+    if (k.name == raw) return k;
+  }
+  return SourceKind.webdav;
+}
+
+enum ServerKind { emby, jellyfin, plex, fnos, ugnas, zspace, kinoflow, other, custom }
+
+ServerKind serverKindOf(String raw) {
+  for (final k in ServerKind.values) {
+    if (k.name == raw) return k;
+  }
+  return ServerKind.other;
+}
+
+class FileSource {
+  String id;
+  String name;
+  SourceKind kind;
+  bool enabled;
+  bool syncEnabled;
+  List<String> folders;
+  Map<String, String> config;
+  int createdAt;
+
+  FileSource({
+    required this.id,
+    required this.name,
+    required this.kind,
+    this.enabled = true,
+    this.syncEnabled = true,
+    List<String>? folders,
+    Map<String, String>? config,
+    int? createdAt,
+  })  : folders = folders ?? <String>[],
+        config = config ?? <String, String>{},
+        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
+
+  factory FileSource.fromJson(Map<String, dynamic> j) => FileSource(
+        id: str(j['id']),
+        name: str(j['name']),
+        kind: sourceKindOf(str(j['kind'], 'webdav')),
+        enabled: asBool(j['enabled'], true),
+        syncEnabled: asBool(j['sync_enabled'], true),
+        folders: stringList(j['folders']),
+        config: stringMap(j['config']),
+        createdAt: asInt(j['createdAt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind.name,
+        'enabled': enabled,
+        'sync_enabled': syncEnabled,
+        'folders': folders,
+        'config': config,
+        'createdAt': createdAt,
+      };
+
+  FileSource copyWith({String? name, bool? enabled, bool? syncEnabled}) => FileSource(
+        id: id,
+        name: name ?? this.name,
+        kind: kind,
+        enabled: enabled ?? this.enabled,
+        syncEnabled: syncEnabled ?? this.syncEnabled,
+        folders: List.of(folders),
+        config: Map.of(config),
+        createdAt: createdAt,
+      );
+}
+
+class MediaServer {
+  String id;
+  String name;
+  ServerKind kind;
+  String host;
+  int port;
+  String scheme;
+  String? username;
+  String? password;
+  String? token;
+  String? authMode;
+  String? path;
+  bool syncEnabled;
+  bool enabled;
+  /// Emby/Jellyfin 登录后保存的用户 ID，用于 /UserViews、/Items 请求；Web 端不持久化，Flutter 直连需要。
+  String? userId;
+  /// 服务器返回的展示名（如 Emby 的 ServerName）。
+  String? serverName;
+  Map<String, dynamic>? adapter;
+  int addedAt;
+
+  MediaServer({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.host,
+    required this.port,
+    required this.scheme,
+    this.username,
+    this.password,
+    this.token,
+    this.authMode,
+    this.path,
+    this.syncEnabled = true,
+    this.enabled = true,
+    this.userId,
+    this.serverName,
+    this.adapter,
+    int? addedAt,
+  }) : addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
+
+  factory MediaServer.fromJson(Map<String, dynamic> j) => MediaServer(
+        id: str(j['id']),
+        name: str(j['name']),
+        kind: serverKindOf(str(j['kind'], 'emby')),
+        host: str(j['host']),
+        port: asInt(j['port'], 8096),
+        scheme: str(j['scheme'], 'http') == 'https' ? 'https' : 'http',
+        username: j['username'] == null ? null : str(j['username']),
+        password: j['password'] == null ? null : str(j['password']),
+        token: j['token'] == null ? null : str(j['token']),
+        authMode: j['auth_mode'] == null ? null : str(j['auth_mode']),
+        path: j['path'] == null ? null : str(j['path']),
+        syncEnabled: asBool(j['sync_enabled'], true),
+        enabled: asBool(j['enabled'], true),
+        userId: j['user_id'] == null ? null : str(j['user_id']),
+        serverName: j['server_name'] == null ? null : str(j['server_name']),
+        adapter: j['adapter'] is Map ? Map<String, dynamic>.from(j['adapter'] as Map) : null,
+        addedAt: asInt(j['addedAt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind.name,
+        'host': host,
+        'port': port,
+        'scheme': scheme,
+        if (username != null) 'username': username,
+        if (password != null) 'password': password,
+        if (token != null) 'token': token,
+        if (authMode != null) 'auth_mode': authMode,
+        if (path != null && path!.isNotEmpty) 'path': path,
+        'sync_enabled': syncEnabled,
+        'enabled': enabled,
+        if (userId != null) 'user_id': userId,
+        if (serverName != null && serverName!.isNotEmpty) 'server_name': serverName,
+        if (adapter != null) 'adapter': adapter,
+        'addedAt': addedAt,
+      };
+
+  MediaServer copyWith({
+    String? id,
+    String? name,
+    ServerKind? kind,
+    String? host,
+    int? port,
+    String? scheme,
+    String? username,
+    String? password,
+    String? token,
+    String? authMode,
+    String? path,
+    bool? syncEnabled,
+    bool? enabled,
+    String? userId,
+    String? serverName,
+    Map<String, dynamic>? adapter,
+    int? addedAt,
+  }) =>
+      MediaServer(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        kind: kind ?? this.kind,
+        host: host ?? this.host,
+        port: port ?? this.port,
+        scheme: scheme ?? this.scheme,
+        username: username ?? this.username,
+        password: password ?? this.password,
+        token: token ?? this.token,
+        authMode: authMode ?? this.authMode,
+        path: path ?? this.path,
+        syncEnabled: syncEnabled ?? this.syncEnabled,
+        enabled: enabled ?? this.enabled,
+        userId: userId ?? this.userId,
+        serverName: serverName ?? this.serverName,
+        adapter: adapter ?? this.adapter,
+        addedAt: addedAt ?? this.addedAt,
+      );
+}
+
+class MediaChapter {
+  final double start;
+  final String name;
+  const MediaChapter({required this.start, required this.name});
+  factory MediaChapter.fromJson(Map<String, dynamic> j) =>
+      MediaChapter(start: asDouble(j['start']) ?? 0, name: str(j['name']));
+  Map<String, dynamic> toJson() => {'start': start, 'name': name};
+}
+
+class SubtitleTrack {
+  final int index;
+  final String label;
+  final String? lang;
+  final bool external;
+  const SubtitleTrack({required this.index, required this.label, this.lang, this.external = false});
+  factory SubtitleTrack.fromJson(Map<String, dynamic> j) => SubtitleTrack(
+        index: asInt(j['index']),
+        label: str(j['label']),
+        lang: j['lang'] == null ? null : str(j['lang']),
+        external: asBool(j['external']),
+      );
+  Map<String, dynamic> toJson() => {
+        'index': index,
+        if (label.isNotEmpty) 'label': label,
+        if (lang != null) 'lang': lang,
+        'external': external,
+      };
+}
+
+class LibraryItem {
+  String id;
+  String sourceId;
+  String path;
+  String name;
+  int size;
+  String kind; // movie | episode | other
+  String title;
+  int? year;
+  int? season;
+  int? episode;
+  String? showId;
+  String? poster;
+  String? backdrop;
+  String? overview;
+  double? rating;
+  List<String>? genres;
+  List<String>? cast;
+  int addedAt;
+  List<MediaChapter>? chapters;
+  List<SubtitleTrack>? subtitles;
+  String? mediaSourceId;
+
+  LibraryItem({
+    required this.id,
+    required this.sourceId,
+    required this.path,
+    required this.name,
+    this.size = 0,
+    this.kind = 'movie',
+    required this.title,
+    this.year,
+    this.season,
+    this.episode,
+    this.showId,
+    this.poster,
+    this.backdrop,
+    this.overview,
+    this.rating,
+    this.genres,
+    this.cast,
+    int? addedAt,
+    this.chapters,
+    this.subtitles,
+    this.mediaSourceId,
+  }) : addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
+
+  factory LibraryItem.fromJson(Map<String, dynamic> j) => LibraryItem(
+        id: str(j['id']),
+        sourceId: str(j['sourceId']),
+        path: str(j['path']),
+        name: str(j['name']),
+        size: asInt(j['size']),
+        kind: str(j['kind'], 'movie'),
+        title: str(j['title'], str(j['name'])),
+        year: j['year'] == null ? null : asInt(j['year']),
+        season: j['season'] == null ? null : asInt(j['season']),
+        episode: j['episode'] == null ? null : asInt(j['episode']),
+        showId: j['showId'] == null ? null : str(j['showId']),
+        poster: j['poster'] == null ? null : str(j['poster']),
+        backdrop: j['backdrop'] == null ? null : str(j['backdrop']),
+        overview: j['overview'] == null ? null : str(j['overview']),
+        rating: asDouble(j['rating']),
+        genres: j['genres'] == null ? null : stringList(j['genres']),
+        cast: j['cast'] == null ? null : stringList(j['cast']),
+        addedAt: asInt(j['addedAt']),
+        chapters: j['chapters'] is List
+            ? (j['chapters'] as List)
+                .whereType<Map>()
+                .map((e) => MediaChapter.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
+            : null,
+        subtitles: j['subtitles'] is List
+            ? (j['subtitles'] as List)
+                .whereType<Map>()
+                .map((e) => SubtitleTrack.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
+            : null,
+        mediaSourceId: j['mediaSourceId'] == null ? null : str(j['mediaSourceId']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sourceId': sourceId,
+        'path': path,
+        'name': name,
+        'size': size,
+        'kind': kind,
+        'title': title,
+        if (year != null) 'year': year,
+        if (season != null) 'season': season,
+        if (episode != null) 'episode': episode,
+        if (showId != null) 'showId': showId,
+        if (poster != null && poster!.isNotEmpty) 'poster': poster,
+        if (backdrop != null && backdrop!.isNotEmpty) 'backdrop': backdrop,
+        if (overview != null && overview!.isNotEmpty) 'overview': overview,
+        if (rating != null) 'rating': rating,
+        if (genres != null) 'genres': genres,
+        if (cast != null) 'cast': cast,
+        'addedAt': addedAt,
+        if (chapters != null && chapters!.isNotEmpty) 'chapters': chapters!.map((e) => e.toJson()).toList(),
+        if (subtitles != null && subtitles!.isNotEmpty)
+          'subtitles': subtitles!.map((e) => e.toJson()).toList(),
+        if (mediaSourceId != null) 'mediaSourceId': mediaSourceId,
+      };
+}
+
+class Preferences {
+  String theme; // auto | light | dark
+  double rate;
+  bool autoSkipIntro;
+  String backgroundStyle;
+  int seekSeconds;
+  bool hideSpoiler;
+
+  Preferences({
+    this.theme = 'dark',
+    this.rate = 1,
+    this.autoSkipIntro = true,
+    this.backgroundStyle = 'landscape',
+    this.seekSeconds = 10,
+    this.hideSpoiler = false,
+  });
+
+  factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
+        theme: ['auto', 'light', 'dark'].contains(str(j['theme'])) ? str(j['theme']) : 'dark',
+        rate: asDouble(j['rate']) ?? 1,
+        autoSkipIntro: asBool(j['autoSkipIntro'], true),
+        backgroundStyle: str(j['backgroundStyle'], 'landscape'),
+        seekSeconds: asInt(j['seekSeconds'], 10),
+        hideSpoiler: asBool(j['hideSpoiler']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'theme': theme,
+        'rate': rate,
+        'autoSkipIntro': autoSkipIntro,
+        'backgroundStyle': backgroundStyle,
+        'seekSeconds': seekSeconds,
+        'hideSpoiler': hideSpoiler,
+      };
+}
+
+class PlaybackEntry {
+  int positionMs;
+  int durationMs;
+  bool played;
+  bool favorite;
+
+  PlaybackEntry({
+    this.positionMs = 0,
+    this.durationMs = 0,
+    this.played = false,
+    this.favorite = false,
+  });
+
+  factory PlaybackEntry.fromJson(Map<String, dynamic> j) => PlaybackEntry(
+        positionMs: asInt(j['positionMs']),
+        durationMs: asInt(j['durationMs']),
+        played: asBool(j['played']),
+        favorite: asBool(j['favorite']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'positionMs': positionMs,
+        'durationMs': durationMs,
+        'played': played,
+        'favorite': favorite,
+      };
+
+  PlaybackEntry copyWith({int? positionMs, int? durationMs, bool? played, bool? favorite}) => PlaybackEntry(
+        positionMs: positionMs ?? this.positionMs,
+        durationMs: durationMs ?? this.durationMs,
+        played: played ?? this.played,
+        favorite: favorite ?? this.favorite,
+      );
+
+  double get progress => durationMs > 0 ? (positionMs / durationMs).clamp(0, 1).toDouble() : 0;
+}
+
+class ClientConfig {
+  List<FileSource> fileSources;
+  List<MediaServer> mediaServers;
+  List<LibraryItem> libraryIndex;
+  Preferences preferences;
+  Map<String, PlaybackEntry> playback;
+  Map<String, int> versions;
+
+  ClientConfig({
+    List<FileSource>? fileSources,
+    List<MediaServer>? mediaServers,
+    List<LibraryItem>? libraryIndex,
+    Preferences? preferences,
+    Map<String, PlaybackEntry>? playback,
+    Map<String, int>? versions,
+  })  : fileSources = fileSources ?? <FileSource>[],
+        mediaServers = mediaServers ?? <MediaServer>[],
+        libraryIndex = libraryIndex ?? <LibraryItem>[],
+        preferences = preferences ?? Preferences(),
+        playback = playback ?? <String, PlaybackEntry>{},
+        versions = versions ?? <String, int>{};
+
+  factory ClientConfig.fromJson(Map<String, dynamic> j) {
+    final pb = <String, PlaybackEntry>{};
+    if (j['playback'] is Map) {
+      (j['playback'] as Map).forEach((k, v) {
+        if (v is Map) pb['$k'] = PlaybackEntry.fromJson(Map<String, dynamic>.from(v));
+      });
+    }
+    final vs = <String, int>{};
+    if (j['versions'] is Map) {
+      (j['versions'] as Map).forEach((k, v) => vs['$k'] = asInt(v));
+    }
+    return ClientConfig(
+      fileSources: j['file_sources'] is List
+          ? (j['file_sources'] as List)
+              .whereType<Map>()
+              .map((e) => FileSource.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : null,
+      mediaServers: j['media_servers'] is List
+          ? (j['media_servers'] as List)
+              .whereType<Map>()
+              .map((e) => MediaServer.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : null,
+      libraryIndex: j['library_index'] is List
+          ? (j['library_index'] as List)
+              .whereType<Map>()
+              .map((e) => LibraryItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : null,
+      preferences: j['preferences'] is Map
+          ? Preferences.fromJson(Map<String, dynamic>.from(j['preferences'] as Map))
+          : null,
+      playback: pb,
+      versions: vs,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'file_sources': fileSources.map((e) => e.toJson()).toList(),
+        'media_servers': mediaServers.map((e) => e.toJson()).toList(),
+        'library_index': libraryIndex.map((e) => e.toJson()).toList(),
+        'preferences': preferences.toJson(),
+        'playback': playback.map((k, v) => MapEntry(k, v.toJson())),
+        'versions': versions,
+      };
+
+  String encode() => jsonEncode(toJson());
+
+  static ClientConfig empty() => ClientConfig();
+}
+
+class AuthUser {
+  final String id;
+  final String username;
+  final String role;
+  const AuthUser({required this.id, required this.username, required this.role});
+  factory AuthUser.fromJson(Map<String, dynamic> j) =>
+      AuthUser(id: str(j['id']), username: str(j['username']), role: str(j['role'], 'member'));
+}
+
+class AuthTokens {
+  String access;
+  String refresh;
+  AuthTokens({required this.access, required this.refresh});
+  factory AuthTokens.fromJson(Map<String, dynamic> j) =>
+      AuthTokens(access: str(j['access']), refresh: str(j['refresh']));
+  Map<String, dynamic> toJson() => {'access': access, 'refresh': refresh};
+}
+
+class StreamTicket {
+  final String url;
+  final Map<String, String> headers;
+  final String? playSessionId;
+  const StreamTicket({required this.url, this.headers = const {}, this.playSessionId});
+}

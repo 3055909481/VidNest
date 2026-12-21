@@ -1,0 +1,21 @@
+name: vidnest_core
+description: VidNest shared Flutter core (models, catalogs, API, media-server/storage clients, iOS-style UI kit)
+publish_to: 'none'
+version: 1.1.0
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  cupertino_ui: ^1.1.8
+  http: ^1.2.2
+  shared_preferences: ^2.5.0
+  video_player: ^2.9.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

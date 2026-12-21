@@ -1,268 +1,242 @@
+// VidNest Android TV：10 尺大屏界面，遥控器焦点导航 + 聚焦海报电影感背景
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:video_player/video_player.dart';
-import 'api.dart';
+import 'package:vidnest_core/vidnest_core.dart';
 
-void main() {
-  runApp(const VidNestTvApp());
+const tvAppVersion = '1.11.0';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final storage = await openAppStorage();
+  runApp(VidNestTvApp(state: VidNestAppState(storage: storage)));
 }
 
-class VidNestTvApp extends StatelessWidget {
-  const VidNestTvApp({super.key});
+bool _activateKey(LogicalKeyboardKey k) =>
+    k == LogicalKeyboardKey.select ||
+    k == LogicalKeyboardKey.enter ||
+    k == LogicalKeyboardKey.numpadEnter ||
+    k == LogicalKeyboardKey.space ||
+    k == LogicalKeyboardKey.gameButtonA;
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'VidNest TV',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF2D6CDF),
-        useMaterial3: true,
-      ),
-      home: const LoginPage(),
+Route<T> _fade<T>(Widget page) => PageRouteBuilder<T>(
+      transitionDuration: const Duration(milliseconds: 260),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (_, __, ___) => page,
+      transitionsBuilder: (_, anim, __, child) =>
+          FadeTransition(opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut), child: child),
     );
-  }
-}
 
-String defaultServer() {
-  if (kIsWeb) return 'http://127.0.0.1:8080';
-  if (defaultTargetPlatform == TargetPlatform.android) return 'http://10.0.2.2:8080';
-  return 'http://127.0.0.1:8080';
-}
-
-/// 大屏可聚焦卡片：遥控器方向键遍历 + 获得焦点高亮放大
-class TvFocusCard extends StatefulWidget {
-  final Widget child;
-  final VoidCallback onTap;
-  final double width;
-  final double height;
+/// 通用焦点容器：方向键选中放大/高亮由 builder 决定，OK / 确认键触发
+class TvFocusable extends StatefulWidget {
+  final Widget Function(BuildContext context, bool focused) builder;
+  final VoidCallback? onTap;
+  final ValueChanged<bool>? onFocusChange;
   final bool autofocus;
-
-  const TvFocusCard({
-    super.key,
-    required this.child,
-    required this.onTap,
-    this.width = 260,
-    this.height = 160,
-    this.autofocus = false,
-  });
+  const TvFocusable({super.key, required this.builder, this.onTap, this.onFocusChange, this.autofocus = false});
 
   @override
-  State<TvFocusCard> createState() => _TvFocusCardState();
+  State<TvFocusable> createState() => _TvFocusableState();
 }
 
-class _TvFocusCardState extends State<TvFocusCard> {
+class _TvFocusableState extends State<TvFocusable> {
   bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedScale(
-      scale: _focused ? 1.06 : 1.0,
-      duration: const Duration(milliseconds: 120),
-      child: Focus(
-        autofocus: widget.autofocus,
-        onFocusChange: (f) => setState(() => _focused = f),
-        onKeyEvent: (node, event) {
-          if (event is KeyDownEvent &&
-              (event.logicalKey == LogicalKeyboardKey.select ||
-                  event.logicalKey == LogicalKeyboardKey.enter ||
-                  event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
-            widget.onTap();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: Container(
-            width: widget.width,
-            height: widget.height,
-            decoration: BoxDecoration(
-              color: const Color(0xFF1B1F26),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: _focused ? const Color(0xFF4D8DFF) : const Color(0xFF2C323D),
-                width: _focused ? 3 : 1,
-              ),
-            ),
-            child: widget.child,
-          ),
-        ),
+    return Focus(
+      autofocus: widget.autofocus,
+      onFocusChange: (f) {
+        setState(() => _focused = f);
+        widget.onFocusChange?.call(f);
+      },
+      onKeyEvent: (node, e) {
+        if (e is KeyDownEvent && _activateKey(e.logicalKey)) {
+          widget.onTap?.call();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: widget.builder(context, _focused),
       ),
     );
   }
 }
 
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+class VidNestTvApp extends StatefulWidget {
+  final VidNestAppState state;
+  const VidNestTvApp({super.key, required this.state});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  State<VidNestTvApp> createState() => _VidNestTvAppState();
 }
 
-class _LoginPageState extends State<LoginPage> {
-  late final TextEditingController _server = TextEditingController(text: defaultServer());
-  final _username = TextEditingController();
-  final _password = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  Future<void> _submit(bool register) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final api = ApiClient(baseUrl: _server.text.trim(), deviceId: 'flutter-tv-${_username.text.trim()}');
-      if (register) {
-        await api.register(_username.text.trim(), _password.text);
-      } else {
-        await api.login(_username.text.trim(), _password.text);
-      }
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => TvHomePage(api: api)),
-      );
-    } catch (e) {
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('VidNest TV',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                const Text('大屏媒体中心',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white54, fontSize: 14)),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: _server,
-                  style: const TextStyle(fontSize: 16),
-                  decoration: const InputDecoration(labelText: '服务器地址'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _username,
-                  autofocus: true,
-                  style: const TextStyle(fontSize: 16),
-                  decoration: const InputDecoration(labelText: '用户名'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _password,
-                  obscureText: true,
-                  style: const TextStyle(fontSize: 16),
-                  decoration: const InputDecoration(labelText: '密码'),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
-                ],
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: _busy ? null : () => _submit(false),
-                  child: Text(_busy ? '请稍候…' : '登录'),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : () => _submit(true),
-                  child: const Text('没有账号？注册'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class TvHomePage extends StatefulWidget {
-  final ApiClient api;
-  const TvHomePage({super.key, required this.api});
-
-  @override
-  State<TvHomePage> createState() => _TvHomePageState();
-}
-
-class _TvHomePageState extends State<TvHomePage> {
-  late Future<List<MediaItem>> _movies;
-  late Future<List<MediaItem>> _continue;
-
+class _VidNestTvAppState extends State<VidNestTvApp> {
   @override
   void initState() {
     super.initState();
-    _reload();
-    widget.api
-        .registerDevice(widget.api.deviceId, 'TV', 'androidtv')
-        .catchError((_) {});
-  }
-
-  void _reload() {
-    _movies = widget.api.movies();
-    _continue = widget.api.continueWatching();
+    widget.state.init();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(40, 28, 40, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return AnimatedBuilder(
+      animation: widget.state,
+      builder: (context, _) => MaterialApp(
+        title: 'VidNest TV',
+        debugShowCheckedModeBanner: false,
+        theme: buildVidTheme(Brightness.dark),
+        home: widget.state.ready ? TvShell(state: widget.state) : const _TvSplash(),
+      ),
+    );
+  }
+}
+
+class _TvSplash extends StatelessWidget {
+  const _TvSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      backgroundColor: VidColors.bg,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('VidNest', style: TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w800, letterSpacing: 1)),
+            SizedBox(height: 10),
+            Text('家庭影院', style: TextStyle(color: VidColors.muted, fontSize: 16, letterSpacing: 6)),
+            SizedBox(height: 26),
+            SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.6, color: VidColors.accent)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class TvShell extends StatefulWidget {
+  final VidNestAppState state;
+  const TvShell({super.key, required this.state});
+
+  @override
+  State<TvShell> createState() => _TvShellState();
+}
+
+class _TvShellState extends State<TvShell> {
+  int _tab = 0;
+  String? _ambient;
+
+  VidNestAppState get state => widget.state;
+
+  void _setAmbient(String? url) {
+    if (url == _ambient) return;
+    setState(() => _ambient = url);
+  }
+
+  Future<void> _openDetail(LibraryItem item) async {
+    await Navigator.of(context).push(_fade(DetailScreen(state: state, item: item, tvMode: true)));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openAddServer({MediaServer? existing}) async {
+    final outcome = await Navigator.of(context).push<ImportOutcome>(_fade(AddServerPage(state: state, existing: existing)));
+    if (!mounted) return;
+    if (outcome != null) {
+      _toast(existing != null ? '已更新并读取 ${outcome.imported} 部影片' : '已添加「${serverDisplayName(outcome.server)}」· 共 ${outcome.imported} 部影片');
+    }
+    setState(() {});
+  }
+
+  Future<void> _openAddStorage() async {
+    int scanned = 0;
+    FileSource? added;
+    await Navigator.of(context).push(_fade(AddStoragePage(state: state, onDone: (s, n, ok) {
+      added = s;
+      scanned = n;
+    })));
+    if (!mounted) return;
+    if (added != null) _toast(scanned > 0 ? '已扫描「${added!.name}」· 共 $scanned 部影片' : '配置已保存');
+    setState(() {});
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+    final entry = OverlayEntry(
+      builder: (_) => Positioned(
+        bottom: 46,
+        left: 0,
+        right: 0,
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 13),
+            decoration: BoxDecoration(
+              color: const Color(0xE61C222D),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+            ),
+            child: Text(msg, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+          ),
+        ),
+      ),
+    );
+    overlay.insert(entry);
+    Timer(const Duration(seconds: 2), entry.remove);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: state,
+      builder: (context, _) => FocusTraversalGroup(
+        policy: ReadingOrderTraversalPolicy(),
+        child: Scaffold(
+          backgroundColor: VidColors.bg,
+          body: Stack(
+            fit: StackFit.expand,
             children: [
-              Row(
-                children: [
-                  const Text('VidNest TV',
-                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
-                  const Spacer(),
-                  Text(widget.api.user?.username ?? '',
-                      style: const TextStyle(color: Colors.white60, fontSize: 14)),
-                  const SizedBox(width: 12),
-                  TextButton(
-                    onPressed: () async {
-                      await widget.api.logout();
-                      if (!context.mounted) return;
-                      Navigator.of(context).pushReplacement(MaterialPageRoute(
-                          builder: (_) => const LoginPage()));
-                    },
-                    child: const Text('退出'),
-                  ),
-                ],
+              const ColoredBox(color: VidColors.bg),
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 500),
+                opacity: _ambient == null ? 0 : 1,
+                child: _ambient == null
+                    ? const SizedBox.shrink()
+                    : ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 64, sigmaY: 64),
+                        child: Image.network(_ambient!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                      ),
               ),
-              const SizedBox(height: 20),
-              Expanded(
-                child: ListView(
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xD907080C), Color(0x9907080C), Color(0xF207080C)],
+                    stops: [0, 0.55, 1],
+                  ),
+                ),
+              ),
+              SafeArea(
+                child: Column(
                   children: [
-                    _sectionTitle('继续观看'),
-                    FutureBuilder<List<MediaItem>>(
-                      future: _continue,
-                      builder: (context, snap) => _row(snap, empty: '暂无续播记录'),
-                    ),
-                    const SizedBox(height: 24),
-                    _sectionTitle('全部电影'),
-                    FutureBuilder<List<MediaItem>>(
-                      future: _movies,
-                      builder: (context, snap) => _row(snap, empty: '媒体库为空'),
+                    _buildTopBar(context),
+                    Expanded(
+                      child: IndexedStack(
+                        index: _tab,
+                        children: [
+                          _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient),
+                          _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
+                          _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
+                          _TvSettingsTab(state: state, onToast: _toast),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -274,227 +248,1076 @@ class _TvHomePageState extends State<TvHomePage> {
     );
   }
 
-  Widget _sectionTitle(String t) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Text(t, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-      );
-
-  Widget _row(AsyncSnapshot<List<MediaItem>> snap, {required String empty}) {
-    if (snap.connectionState != ConnectionState.done) {
-      return const SizedBox(
-        height: 160,
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (snap.hasError) {
-      return Text('加载失败：${snap.error}', style: const TextStyle(color: Colors.redAccent));
-    }
-    final items = snap.data ?? const <MediaItem>[];
-    if (items.isEmpty) {
-      return Text(empty, style: const TextStyle(color: Colors.white54));
-    }
-    return SizedBox(
-      height: 180,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 16),
-        itemBuilder: (context, i) {
-          final it = items[i];
-          return TvFocusCard(
-            autofocus: i == 0,
-            onTap: () {
-              Navigator.of(context)
-                  .push(MaterialPageRoute(
-                      builder: (_) => TvPlayerPage(api: widget.api, item: it)))
-                  .then((_) => setState(_reload));
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(it.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                  Text(
-                    it.kind == 'episode'
-                        ? 'S${it.season ?? 0}E${it.episode ?? 0}'
-                        : (it.year?.toString() ?? '电影'),
-                    style: const TextStyle(fontSize: 12, color: Colors.white54),
+  Widget _buildTopBar(BuildContext context) {
+    const tabs = [
+      (Icons.movie_rounded, '媒体库'),
+      (Icons.explore_rounded, '发现'),
+      (Icons.dns_rounded, '影视服务器'),
+      (Icons.settings_rounded, '设置'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(52, 24, 52, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(gradient: VidGradients.accent, borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+          ),
+          const SizedBox(width: 12),
+          const Text('VidNest', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+          const SizedBox(width: 44),
+          for (var i = 0; i < tabs.length; i++) ...[
+            TvFocusable(
+              onTap: () => setState(() {
+                _tab = i;
+                _ambient = null;
+              }),
+              builder: (context, focused) {
+                final active = _tab == i;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  height: 44,
+                  padding: EdgeInsets.symmetric(horizontal: focused ? 22 : 18),
+                  decoration: BoxDecoration(
+                    color: active ? VidColors.accent.withValues(alpha: 0.2) : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: focused ? Colors.white : (active ? VidColors.accent.withValues(alpha: 0.55) : Colors.transparent),
+                      width: focused ? 2 : 1,
+                    ),
                   ),
-                ],
-              ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(tabs[i].$1, size: 19, color: active || focused ? Colors.white : VidColors.muted),
+                      const SizedBox(width: 8),
+                      Text(tabs[i].$2,
+                          style: TextStyle(color: active || focused ? Colors.white : VidColors.muted, fontSize: 15.5, fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500)),
+                    ],
+                  ),
+                );
+              },
             ),
-          );
-        },
+            const SizedBox(width: 10),
+          ],
+          const Spacer(),
+          if (state.loggedIn)
+            Row(
+              children: [
+                Container(width: 8, height: 8, decoration: const BoxDecoration(shape: BoxShape.circle, color: VidColors.accentBright)),
+                const SizedBox(width: 8),
+                Text('${state.user?.username ?? ''} · 已同步', style: const TextStyle(color: VidColors.muted, fontSize: 14)),
+              ],
+            )
+          else
+            const Text('游客模式 · 本地媒体库', style: TextStyle(color: VidColors.muted, fontSize: 14)),
+        ],
       ),
     );
   }
 }
 
-class TvPlayerPage extends StatefulWidget {
-  final ApiClient api;
-  final MediaItem item;
-  const TvPlayerPage({super.key, required this.api, required this.item});
+/// TV 主操作按钮
+class TvActionButton extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final bool primary;
+  final bool autofocus;
+  const TvActionButton({super.key, required this.label, this.icon, this.onTap, this.primary = true, this.autofocus = false});
 
   @override
-  State<TvPlayerPage> createState() => _TvPlayerPageState();
+  Widget build(BuildContext context) {
+    return TvFocusable(
+      onTap: onTap,
+      autofocus: autofocus,
+      builder: (context, focused) => AnimatedScale(
+        scale: focused ? 1.06 : 1.0,
+        duration: const Duration(milliseconds: 140),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          height: 58,
+          padding: const EdgeInsets.symmetric(horizontal: 30),
+          decoration: BoxDecoration(
+            gradient: primary ? VidGradients.accent : null,
+            color: primary ? null : const Color(0x1FFFFFFF),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: focused ? Colors.white : (primary ? Colors.transparent : Colors.white24), width: focused ? 2.5 : 1),
+            boxShadow: focused && primary ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.5), blurRadius: 28)] : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[Icon(icon, color: Colors.white, size: 22), const SizedBox(width: 8)],
+              Text(label, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _TvPlayerPageState extends State<TvPlayerPage> {
-  VideoPlayerController? _controller;
-  PlaybackState? _state;
-  Timer? _saveTimer;
-  Timer? _hideControlsTimer;
-  bool _ready = false;
-  bool _showControls = true;
-  String? _error;
+/// TV 海报卡：聚焦放大 + 白边光晕
+class TvPosterCard extends StatelessWidget {
+  final LibraryItem item;
+  final VoidCallback onTap;
+  final ValueChanged<String?>? onFocusImage;
+  final bool autofocus;
+  const TvPosterCard({super.key, required this.item, required this.onTap, this.onFocusImage, this.autofocus = false});
 
   @override
-  void initState() {
-    super.initState();
-    _init();
+  Widget build(BuildContext context) {
+    final poster = (item.poster ?? '').isNotEmpty ? item.poster! : (item.backdrop ?? '');
+    final ambient = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : poster;
+    return TvFocusable(
+      onTap: onTap,
+      autofocus: autofocus,
+      onFocusChange: (f) => onFocusImage?.call(f ? ambient : null),
+      builder: (context, focused) => AnimatedScale(
+        scale: focused ? 1.085 : 1.0,
+        duration: const Duration(milliseconds: 170),
+        curve: Curves.easeOutCubic,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 170),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 3 : 0),
+                  boxShadow: focused
+                      ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.42), blurRadius: 34, spreadRadius: 2)]
+                      : [BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 18, offset: const Offset(0, 10))],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (poster.isNotEmpty)
+                        Image.network(poster, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+                      else
+                        Container(
+                          decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1E2A3B), Color(0xFF10141C)])),
+                          alignment: Alignment.center,
+                          child: Text(item.title.isNotEmpty ? item.title.substring(0, 1) : 'V',
+                              style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 52, fontWeight: FontWeight.w800)),
+                        ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 70,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: 0.72)]),
+                          ),
+                        ),
+                      ),
+                      if (item.rating != null && item.rating! > 0)
+                        Positioned(
+                          right: 8,
+                          bottom: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(7)),
+                            child: Text(item.rating!.toStringAsFixed(1), style: const TextStyle(color: VidColors.gold, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ),
+                        ),
+                      if (item.kind == 'episode' && item.episode != null)
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(7)),
+                            child: Text('S${item.season ?? 1}:E${item.episode}', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 9),
+            Text(item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: focused ? Colors.white : const Color(0xFFD7DDE6), fontSize: 16, fontWeight: FontWeight.w600)),
+            if (item.year != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Text('${item.year}', style: const TextStyle(color: VidColors.muted, fontSize: 13)),
+              ),
+          ],
+        ),
+      ),
+    );
   }
+}
 
-  Future<void> _init() async {
-    try {
-      _state = await widget.api.state(widget.item.id);
-      final url = await widget.api.directStreamUrl(widget.item.id);
-      final c = VideoPlayerController.networkUrl(Uri.parse(url));
-      _controller = c;
-      await c.initialize();
-      final dur = c.value.duration.inMilliseconds;
-      if (_state!.positionMs > 0 && dur > 0 && _state!.positionMs < dur * 0.95) {
-        await c.seekTo(Duration(milliseconds: _state!.positionMs));
-      }
-      await c.play();
-      // 大屏端也需要上报播放进度，否则手机/网页无法续播
-      _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _save());
-      c.addListener(_onTick);
-      if (mounted) setState(() => _ready = true);
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    }
-  }
-
-  void _onTick() {
-    final c = _controller;
-    if (c == null || !mounted) return;
-    if (!c.value.isPlaying && !c.value.isBuffering) {
-      // 结束/暂停时尽量立即落库（节流交给服务端版本控制）
-      if (c.value.position.inMilliseconds > 0) _save();
-    }
-  }
-
-  Future<void> _save() async {
-    final c = _controller;
-    if (c == null || !c.value.isInitialized) return;
-    final pos = c.value.position.inMilliseconds;
-    final dur = c.value.duration.inMilliseconds;
-    if (dur <= 0) return;
-    try {
-      _state = await widget.api.saveState(widget.item.id,
-          positionMs: pos, durationMs: dur, version: _state?.version ?? 0, deviceId: 'flutter-tv');
-    } catch (_) {
-      // 版本冲突：拉取最新版本，下次上报重试
-      try {
-        _state = await widget.api.state(widget.item.id);
-      } catch (_) {}
-    }
-  }
-
-  void _togglePlay() {
-    final c = _controller;
-    if (c == null) return;
-    setState(() {
-      if (c.value.isPlaying) {
-        c.pause();
-      } else {
-        c.play();
-      }
-    });
-  }
+class _TvPageTitle extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final List<Widget> trailing;
+  const _TvPageTitle({required this.title, required this.subtitle, this.trailing = const []});
 
   @override
-  void dispose() {
-    _saveTimer?.cancel();
-    _hideControlsTimer?.cancel();
-    widget.api.stopTranscode(widget.item.id);
-    _controller?.removeListener(_onTick);
-    _controller?.dispose();
-    super.dispose();
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(52, 8, 52, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(title, style: const TextStyle(color: Colors.white, fontSize: 42, fontWeight: FontWeight.w800, letterSpacing: -0.9)),
+          const SizedBox(width: 16),
+          Padding(padding: const EdgeInsets.only(bottom: 7), child: Text(subtitle, style: const TextStyle(color: VidColors.muted, fontSize: 16))),
+          const Spacer(),
+          ...trailing,
+        ],
+      ),
+    );
+  }
+}
+
+// ============================== 媒体库 ==============================
+
+class _TvHomeTab extends StatelessWidget {
+  final VidNestAppState state;
+  final Future<void> Function(LibraryItem) onOpenDetail;
+  final Future<void> Function({MediaServer? existing}) onAddServer;
+  final Future<void> Function() onAddStorage;
+  final ValueChanged<String?> onAmbient;
+  const _TvHomeTab({
+    required this.state,
+    required this.onOpenDetail,
+    required this.onAddServer,
+    required this.onAddStorage,
+    required this.onAmbient,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = state.cfg;
+    final activeServers = cfg.mediaServers.where((m) => m.enabled).toList();
+    final items = activeServers.isEmpty && cfg.mediaServers.isNotEmpty ? const <LibraryItem>[] : cfg.libraryIndex;
+    final continueList = continueWatching(cfg);
+    final width = MediaQuery.of(context).size.width;
+    final cols = width >= 1700 ? 6 : (width >= 1200 ? 5 : 4);
+
+    if (items.isEmpty) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(52, 40, 52, 40),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('媒体库', style: TextStyle(color: Colors.white, fontSize: 46, fontWeight: FontWeight.w800, letterSpacing: -1)),
+            const SizedBox(height: 8),
+            const Text('把影视服务器和网盘汇成一面海报墙', style: TextStyle(color: VidColors.muted, fontSize: 18)),
+            const SizedBox(height: 42),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(30),
+              child: Container(
+                height: 420,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF122029), Color(0xFF0D1118)]),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                padding: const EdgeInsets.fromLTRB(48, 44, 48, 40),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), color: VidColors.accent.withValues(alpha: 0.16)),
+                      child: const Icon(Icons.movie_rounded, color: VidColors.accentBright, size: 38),
+                    ),
+                    const SizedBox(height: 22),
+                    const Text('打造你的家庭影院', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 10),
+                    const SizedBox(
+                      width: 620,
+                      child: Text('添加 Emby / Jellyfin / Plex 影视服务器，或连接 WebDAV / AList 网盘。\n保存后自动读取媒体库，用遥控器在海报墙里挑选影片。',
+                          style: TextStyle(color: VidColors.muted, fontSize: 17, height: 1.65)),
+                    ),
+                    const Spacer(),
+                    Row(
+                      children: [
+                        TvActionButton(label: '添加影视服务器', icon: Icons.add_rounded, autofocus: true, onTap: () => onAddServer()),
+                        const SizedBox(width: 18),
+                        TvActionButton(label: '添加网盘 / NAS', icon: Icons.folder_open_rounded, primary: false, onTap: onAddStorage),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (state.importing)
+              Padding(
+                padding: const EdgeInsets.only(top: 20),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VidColors.accentBright)),
+                    const SizedBox(width: 12),
+                    Text(state.importStep ?? '正在读取媒体库…', style: const TextStyle(color: VidColors.accentBright, fontSize: 16)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(),
+      slivers: [
+        SliverToBoxAdapter(
+          child: _TvPageTitle(
+            title: '媒体库',
+            subtitle: '${items.length} 部影片 · ${cfg.mediaServers.length} 个媒体来源',
+            trailing: [
+              if (state.importing) ...[
+                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: VidColors.accentBright)),
+                const SizedBox(width: 10),
+                Text(state.importStep ?? '正在刷新…', style: const TextStyle(color: VidColors.accentBright, fontSize: 15)),
+                const SizedBox(width: 20),
+              ],
+              TvActionButton(label: '添加服务器', icon: Icons.add_rounded, primary: false, onTap: () => onAddServer()),
+            ],
+          ),
+        ),
+        if (continueList.isNotEmpty) ...[
+          const SliverToBoxAdapter(child: _TvSectionTitle('继续观看')),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 186,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 52),
+                physics: const BouncingScrollPhysics(),
+                itemCount: continueList.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 18),
+                itemBuilder: (context, i) {
+                  final it = continueList[i];
+                  return _TvContinueCard(item: it, progress: cfg.playback[it.id]?.progress ?? 0, onTap: () => onOpenDetail(it), onFocusImage: onAmbient);
+                },
+              ),
+            ),
+          ),
+        ],
+        const SliverToBoxAdapter(child: _TvSectionTitle('全部影片')),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(52, 0, 52, 46),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 26, crossAxisSpacing: 20, childAspectRatio: 0.56),
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => TvPosterCard(item: items[i], onTap: () => onOpenDetail(items[i]), onFocusImage: onAmbient),
+              childCount: items.length,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TvSectionTitle extends StatelessWidget {
+  final String title;
+  const _TvSectionTitle(this.title);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(52, 22, 52, 14),
+      child: Text(title, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+    );
+  }
+}
+
+class _TvContinueCard extends StatelessWidget {
+  final LibraryItem item;
+  final double progress;
+  final VoidCallback onTap;
+  final ValueChanged<String?> onFocusImage;
+  const _TvContinueCard({required this.item, required this.progress, required this.onTap, required this.onFocusImage});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
+    return TvFocusable(
+      onTap: onTap,
+      onFocusChange: (f) => onFocusImage(f ? url : null),
+      builder: (context, focused) => AnimatedScale(
+        scale: focused ? 1.06 : 1.0,
+        duration: const Duration(milliseconds: 160),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 300,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 3 : 0),
+            boxShadow: focused ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.4), blurRadius: 28)] : null,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (url.isNotEmpty)
+                  Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+                else
+                  const ColoredBox(color: Color(0xFF171C27)),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: 0.86)]),
+                  ),
+                ),
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: 14,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: progress.clamp(0.02, 1.0),
+                          minHeight: 4,
+                          backgroundColor: Colors.white.withValues(alpha: 0.24),
+                          valueColor: const AlwaysStoppedAnimation(VidColors.accentBright),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Center(child: Icon(Icons.play_circle_fill_rounded, color: Color(0xE6FFFFFF), size: 54)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================== 发现 ==============================
+
+class _TvDiscoverTab extends StatefulWidget {
+  final VidNestAppState state;
+  final Future<void> Function(LibraryItem) onOpenDetail;
+  final ValueChanged<String?> onAmbient;
+  const _TvDiscoverTab({required this.state, required this.onOpenDetail, required this.onAmbient});
+
+  @override
+  State<_TvDiscoverTab> createState() => _TvDiscoverTabState();
+}
+
+class _TvDiscoverTabState extends State<_TvDiscoverTab> {
+  String _filter = 'all';
+
+  List<LibraryItem> _items() {
+    final cfg = widget.state.cfg;
+    Iterable<LibraryItem> list = cfg.libraryIndex;
+    switch (_filter) {
+      case 'movie':
+        list = list.where((i) => i.kind != 'episode');
+        break;
+      case 'episode':
+        list = list.where((i) => i.kind == 'episode');
+        break;
+      case 'unwatched':
+        list = list.where((i) => !(cfg.playback[i.id]?.played ?? false));
+        break;
+      case 'fav':
+        list = favoriteItems(cfg);
+        break;
+    }
+    final out = list.toList()..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    return out;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Focus(
-        autofocus: true,
-        onKeyEvent: (node, event) {
-          if (event is KeyDownEvent) {
-            if (event.logicalKey == LogicalKeyboardKey.select ||
-                event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.space) {
-              _togglePlay();
-              return KeyEventResult.handled;
-            }
-            if (event.logicalKey == LogicalKeyboardKey.escape ||
-                event.logicalKey == LogicalKeyboardKey.goBack) {
-              Navigator.of(context).maybePop();
-              return KeyEventResult.handled;
-            }
-          }
-          return KeyEventResult.ignored;
-        },
-        child: GestureDetector(
-          onTap: () => setState(() => _showControls = !_showControls),
-          child: Stack(
-            children: [
-              Center(
-                child: _error != null
-                    ? Text('播放失败：$_error', style: const TextStyle(color: Colors.redAccent))
-                    : !_ready || _controller == null
-                        ? const CircularProgressIndicator()
-                        : AspectRatio(
-                            aspectRatio: _controller!.value.aspectRatio,
-                            child: VideoPlayer(_controller!),
-                          ),
-              ),
-              if (_showControls)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
+    final items = _items();
+    final width = MediaQuery.of(context).size.width;
+    final cols = width >= 1700 ? 6 : (width >= 1200 ? 5 : 4);
+    const filters = [('all', '全部'), ('movie', '电影'), ('episode', '剧集'), ('unwatched', '未看'), ('fav', '收藏')];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _TvPageTitle(title: '发现', subtitle: '共 ${items.length} 部', trailing: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
+              children: [
+                for (final f in filters) ...[
+                  TvFocusable(
+                    onTap: () => setState(() => _filter = f.$1),
+                    builder: (context, focused) {
+                      final selected = _filter == f.$1;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        height: 40,
+                        padding: EdgeInsets.symmetric(horizontal: focused ? 22 : 18),
+                        decoration: BoxDecoration(
+                          color: selected ? VidColors.accent.withValues(alpha: 0.22) : (focused ? const Color(0x24FFFFFF) : const Color(0x14FFFFFF)),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: focused ? Colors.white : (selected ? VidColors.accent.withValues(alpha: 0.6) : Colors.transparent), width: focused ? 2 : 1),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(f.$2, style: TextStyle(color: selected || focused ? Colors.white : VidColors.muted, fontSize: 15, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 10),
+                ],
+              ],
+            ),
+          ),
+        ]),
+        Expanded(
+          child: items.isEmpty
+              ? const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.search_off_rounded, color: VidColors.muted, size: 64),
+                      SizedBox(height: 14),
+                      Text('没有符合条件的影片', style: TextStyle(color: VidColors.muted, fontSize: 18)),
+                    ],
+                  ),
+                )
+              : GridView.builder(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(52, 22, 52, 46),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 26, crossAxisSpacing: 20, childAspectRatio: 0.56),
+                  itemCount: items.length,
+                  itemBuilder: (context, i) => TvPosterCard(item: items[i], onTap: () => widget.onOpenDetail(items[i]), onFocusImage: widget.onAmbient),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+// ============================== 服务器 ==============================
+
+class _TvServersTab extends StatelessWidget {
+  final VidNestAppState state;
+  final Future<void> Function({MediaServer? existing}) onAdd;
+  final void Function(MediaServer) onEdit;
+  final void Function(String) onToast;
+  const _TvServersTab({required this.state, required this.onAdd, required this.onEdit, required this.onToast});
+
+  @override
+  Widget build(BuildContext context) {
+    final servers = state.cfg.mediaServers;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _TvPageTitle(
+          title: '影视服务器',
+          subtitle: '${servers.length} 台 · 影片汇入媒体库',
+          trailing: [TvActionButton(label: '添加服务器', icon: Icons.add_rounded, autofocus: true, onTap: () => onAdd())],
+        ),
+        if (state.importing)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(52, 16, 52, 0),
+            child: Row(
+              children: [
+                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: VidColors.accentBright)),
+                const SizedBox(width: 10),
+                Text(state.importStep ?? '正在刷新…', style: const TextStyle(color: VidColors.accentBright, fontSize: 15)),
+              ],
+            ),
+          ),
+        Expanded(
+          child: servers.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(52, 34, 52, 0),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 20),
-                    color: Colors.black54,
+                    padding: const EdgeInsets.all(30),
+                    constraints: const BoxConstraints(maxWidth: 860),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC12161F),
+                      borderRadius: BorderRadius.circular(26),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.dns_rounded, color: VidColors.accentBright, size: 44),
+                        const SizedBox(height: 16),
+                        const Text('还没有影视服务器', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 10),
+                        const Text('支持 Emby、Jellyfin、Plex，以及飞牛 / 绿联 / 极空间等 NAS 影视中心。\n添加后自动读取媒体库，海报汇入「媒体库」。',
+                            style: TextStyle(color: VidColors.muted, fontSize: 16, height: 1.65)),
+                        const SizedBox(height: 24),
+                        TvActionButton(label: '添加服务器', icon: Icons.add_rounded, onTap: () => onAdd()),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(52, 26, 52, 46),
+                  children: [
+                    Wrap(
+                      spacing: 22,
+                      runSpacing: 22,
+                      children: [
+                        for (final ms in servers)
+                          _TvServerCard(
+                            server: ms,
+                            movies: countKindBySource(state.cfg, 'server:${ms.id}', 'movie'),
+                            shows: countKindBySource(state.cfg, 'server:${ms.id}', 'episode'),
+                            onTap: () => _actions(context, ms),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _actions(BuildContext context, MediaServer ms) async {
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (_) => _TvDialog(
+        title: serverDisplayName(ms),
+        subtitle: serverBaseUrl(ms),
+        options: [
+          const _TvDialogOption(icon: Icons.refresh_rounded, label: '刷新媒体库'),
+          _TvDialogOption(icon: ms.enabled ? Icons.visibility_off_outlined : Icons.visibility_outlined, label: ms.enabled ? '从媒体库隐藏' : '在媒体库显示'),
+          _TvDialogOption(icon: Icons.cloud_outlined, label: ms.syncEnabled ? '关闭云端同步' : '开启云端同步'),
+          const _TvDialogOption(icon: Icons.edit_outlined, label: '编辑配置'),
+          const _TvDialogOption(icon: Icons.delete_outline_rounded, label: '删除服务器', danger: true),
+        ],
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    switch (choice) {
+      case 0:
+        try {
+          final out = await state.refreshServer(ms);
+          onToast('已刷新「${serverDisplayName(ms)}」· ${out.imported} 部影片');
+        } catch (e) {
+          onToast('刷新失败：$e');
+        }
+        break;
+      case 1:
+        await state.toggleServerEnabled(ms.id);
+        break;
+      case 2:
+        await state.toggleServerSync(ms.id);
+        break;
+      case 3:
+        onEdit(ms);
+        break;
+      case 4:
+        final ok = await showDialog<int>(
+          context: context,
+          builder: (_) => _TvDialog(
+            title: '删除「${serverDisplayName(ms)}」？',
+            subtitle: '该服务器导入的影片也会从媒体库移除',
+            options: const [
+              _TvDialogOption(icon: Icons.delete_outline_rounded, label: '确认删除', danger: true),
+              _TvDialogOption(icon: Icons.close_rounded, label: '取消'),
+            ],
+          ),
+        );
+        if (ok == 0) await state.deleteServer(ms.id);
+        break;
+    }
+  }
+}
+
+class _TvServerCard extends StatelessWidget {
+  final MediaServer server;
+  final int movies;
+  final int shows;
+  final VoidCallback onTap;
+  const _TvServerCard({required this.server, required this.movies, required this.shows, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final sp = serverSpecOf(server.kind);
+    return TvFocusable(
+      onTap: onTap,
+      builder: (context, focused) => AnimatedScale(
+        scale: focused ? 1.05 : 1.0,
+        duration: const Duration(milliseconds: 150),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 430,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color.lerp(const Color(0xFF15202A), Color(sp.brandColor), 0.2)!, const Color(0xFF0F131A)],
+            ),
+            border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.08), width: focused ? 2.5 : 1),
+            boxShadow: focused ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.35), blurRadius: 34)] : null,
+          ),
+          child: Opacity(
+            opacity: server.enabled ? 1 : 0.55,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    VinBrandIcon(text: sp.brandText, color: sp.brandColor, size: 50, fontSize: 21),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(serverDisplayName(server), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 3),
+                          Text(serverBaseUrl(server), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VidColors.muted, fontSize: 13.5)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    _chip('电影 $movies'),
+                    const SizedBox(width: 8),
+                    _chip('剧集 $shows'),
+                    const Spacer(),
+                    Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: server.enabled ? VidColors.accentBright : VidColors.muted)),
+                    const SizedBox(width: 6),
+                    Text('${sp.label} · ${server.enabled ? '已启用' : '已隐藏'}', style: const TextStyle(color: VidColors.muted, fontSize: 12.5)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String t) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(8)),
+        child: Text(t, style: const TextStyle(color: VidColors.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+      );
+}
+
+// ============================== 设置 ==============================
+
+class _TvSettingsTab extends StatelessWidget {
+  final VidNestAppState state;
+  final void Function(String) onToast;
+  const _TvSettingsTab({required this.state, required this.onToast});
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = state.cfg.preferences;
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(52, 8, 52, 46),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('设置', style: TextStyle(color: Colors.white, fontSize: 42, fontWeight: FontWeight.w800, letterSpacing: -0.9)),
+          const SizedBox(height: 6),
+          const Text('账号同步、播放偏好与数据管理', style: TextStyle(color: VidColors.muted, fontSize: 16)),
+          const SizedBox(height: 24),
+          Wrap(
+            spacing: 26,
+            runSpacing: 26,
+            children: [
+              _column('账号', [
+                _TvSettingTile(
+                  icon: state.loggedIn ? Icons.verified_user_rounded : Icons.cloud_outlined,
+                  title: state.loggedIn ? state.user!.username : '登录以跨设备同步',
+                  subtitle: state.loggedIn ? '已登录 · 同步服务器 / 文件源 / 播放进度' : '可选；不登录也能完整使用本地媒体库',
+                  onTap: () => _accountActions(context),
+                ),
+                _TvSettingTile(
+                  icon: Icons.sync_rounded,
+                  title: state.syncing ? '正在同步…' : '立即同步云端配置',
+                  subtitle: state.loggedIn ? '拉取同账号其他设备的配置' : '登录后可用',
+                  onTap: state.loggedIn
+                      ? () async {
+                          final ok = await state.pullCloud();
+                          onToast(ok ? '已同步云端配置' : '同步失败，请检查服务端地址');
+                        }
+                      : null,
+                ),
+              ]),
+              _column('播放与外观', [
+                _TvSettingTile(
+                  icon: Icons.speed_rounded,
+                  title: '默认倍速',
+                  subtitle: prefs.rate == prefs.rate.roundToDouble() ? '${prefs.rate.toStringAsFixed(1)}x' : '${prefs.rate}x',
+                  onTap: () => _pickRate(context),
+                ),
+                _TvSettingTile(
+                  icon: Icons.dark_mode_rounded,
+                  title: '外观',
+                  subtitle: prefs.theme == 'auto' ? '跟随系统 · 当前深色' : (prefs.theme == 'light' ? '浅色' : '深色'),
+                  onTap: () => _pickTheme(context),
+                ),
+              ]),
+              _column('数据与关于', [
+                _TvSettingTile(
+                  icon: Icons.video_library_outlined,
+                  title: '媒体库条目',
+                  subtitle: '${state.cfg.libraryIndex.length} 部影片 · ${state.cfg.mediaServers.length} 台服务器',
+                ),
+                _TvSettingTile(
+                  icon: Icons.cleaning_services_outlined,
+                  title: '清理媒体库缓存',
+                  subtitle: '保留服务器配置，移除已导入的海报',
+                  onTap: () async {
+                    final choice = await showDialog<int>(
+                      context: context,
+                      builder: (_) => const _TvDialog(
+                        title: '清理媒体库缓存？',
+                        subtitle: '服务器与网盘配置会保留，重新连接即可再次读取',
+                        options: [
+                          _TvDialogOption(icon: Icons.cleaning_services_outlined, label: '确认清理', danger: true),
+                          _TvDialogOption(icon: Icons.close_rounded, label: '取消'),
+                        ],
+                      ),
+                    );
+                    if (choice == 0) {
+                      await state.clearCache();
+                      onToast('已清理媒体库缓存');
+                    }
+                  },
+                ),
+                const _TvSettingTile(
+                  icon: Icons.info_outline_rounded,
+                  title: 'VidNest TV',
+                  subtitle: 'v$tvAppVersion · Flutter 大屏客户端 · ExoPlayer 硬解',
+                ),
+              ]),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _column(String title, List<Widget> children) {
+    return SizedBox(
+      width: 560,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 6, bottom: 12),
+            child: Text(title, style: const TextStyle(color: VidColors.muted, fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 0.4)),
+          ),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _accountActions(BuildContext context) async {
+    if (!state.loggedIn) {
+      await Navigator.of(context).push(_fade(LoginPage(state: state)));
+      return;
+    }
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (_) => _TvDialog(
+        title: state.user!.username,
+        subtitle: '已登录 · 跨设备同步',
+        options: const [
+          _TvDialogOption(icon: Icons.cloud_upload_outlined, label: '上传本机配置到云端'),
+          _TvDialogOption(icon: Icons.logout_rounded, label: '退出登录', danger: true),
+          _TvDialogOption(icon: Icons.close_rounded, label: '取消'),
+        ],
+      ),
+    );
+    if (choice == 0) {
+      final ok = await state.pushCloud(syncKeys);
+      onToast(ok ? '已上传本机配置' : '上传失败，请检查服务端');
+    } else if (choice == 1) {
+      await state.logout();
+      onToast('已退出登录，本地配置保留');
+    }
+  }
+
+  Future<void> _pickRate(BuildContext context) async {
+    const rates = [0.75, 1.0, 1.25, 1.5, 2.0];
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (_) => _TvDialog(
+        title: '默认倍速',
+        options: [
+          for (final r in rates)
+            _TvDialogOption(icon: r == state.cfg.preferences.rate ? Icons.check_circle_rounded : Icons.speed_rounded, label: r == r.roundToDouble() ? '${r.toStringAsFixed(1)}x' : '${r}x'),
+        ],
+      ),
+    );
+    if (choice != null) {
+      final r = rates[choice];
+      await state.updatePreferences((p) => p.rate = r);
+      onToast('默认倍速已设为 ${r}x');
+    }
+  }
+
+  Future<void> _pickTheme(BuildContext context) async {
+    final opts = [('auto', '跟随系统'), ('dark', '深色'), ('light', '浅色')];
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (_) => _TvDialog(
+        title: '外观',
+        options: [
+          for (final o in opts)
+            _TvDialogOption(icon: state.cfg.preferences.theme == o.$1 ? Icons.check_circle_rounded : Icons.palette_outlined, label: o.$2),
+        ],
+      ),
+    );
+    if (choice != null) {
+      await state.updatePreferences((p) => p.theme = opts[choice].$1);
+      onToast('外观已切换为「${opts[choice].$2}」');
+    }
+  }
+}
+
+class _TvSettingTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+  const _TvSettingTile({required this.icon, required this.title, required this.subtitle, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TvFocusable(
+        onTap: onTap,
+        builder: (context, focused) => AnimatedScale(
+          scale: focused ? 1.03 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            decoration: BoxDecoration(
+              color: focused ? const Color(0x26202B3A) : const Color(0xCC12161F),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.07), width: focused ? 2.2 : 1),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: VidColors.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(icon, color: VidColors.accentBright, size: 23),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 3),
+                      Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VidColors.muted, fontSize: 13.5, height: 1.45)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TvDialogOption {
+  final IconData icon;
+  final String label;
+  final bool danger;
+  const _TvDialogOption({required this.icon, required this.label, this.danger = false});
+}
+
+class _TvDialog extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final List<_TvDialogOption> options;
+  const _TvDialog({required this.title, this.subtitle, required this.options});
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(60),
+      child: Container(
+        width: 560,
+        padding: const EdgeInsets.all(28),
+        decoration: BoxDecoration(
+          color: const Color(0xF212161F),
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          boxShadow: const [BoxShadow(color: Color(0xB3000000), blurRadius: 60, offset: Offset(0, 20))],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
+            if (subtitle != null) ...[
+              const SizedBox(height: 6),
+              Text(subtitle!, style: const TextStyle(color: VidColors.muted, fontSize: 14)),
+            ],
+            const SizedBox(height: 20),
+            for (var i = 0; i < options.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: TvFocusable(
+                  autofocus: i == 0,
+                  onTap: () => Navigator.pop(context, i),
+                  builder: (context, focused) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 130),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: focused ? const Color(0x2AFFFFFF) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.08), width: focused ? 2 : 1),
+                    ),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: Text(widget.item.title,
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
-                        ),
-                        IconButton(
-                          iconSize: 36,
-                          icon: Icon((_controller?.value.isPlaying ?? false)
-                              ? Icons.pause_circle
-                              : Icons.play_circle),
-                          onPressed: _togglePlay,
-                        ),
-                        TextButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          child: const Text('返回', style: TextStyle(fontSize: 16)),
-                        ),
+                        Icon(options[i].icon, color: options[i].danger ? VidColors.danger : Colors.white, size: 23),
+                        const SizedBox(width: 12),
+                        Text(options[i].label,
+                            style: TextStyle(color: options[i].danger ? VidColors.danger : Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

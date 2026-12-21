@@ -1,0 +1,366 @@
+// 核心纯逻辑单测：文件名解析、服务器/存储表单、URL 构造、配置同步合并
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vidnest_core/vidnest_core.dart';
+
+void main() {
+  group('media_utils', () {
+    test('解析电影文件名：标题 / 年份 / 清理技术标签', () {
+      final p = parseVideoName('Interstellar.2014.2160p.UHD.BluRay.x265.HDR.mkv');
+      expect(p.title, 'Interstellar');
+      expect(p.year, 2014);
+      expect(p.kind, 'movie');
+      expect(p.season, isNull);
+    });
+
+    test('解析剧集文件名：SxxExx 与 x 格式', () {
+      final a = parseVideoName('[SubGroup] Severance S02E03 1080p WEB-DL.mkv');
+      expect(a.kind, 'episode');
+      expect(a.season, 2);
+      expect(a.episode, 3);
+      expect(a.title, 'Severance');
+      final b = parseVideoName('Friends 1x05 - The One.mkv');
+      expect(b.kind, 'episode');
+      expect(b.season, 1);
+      expect(b.episode, 5);
+      final c = parseVideoName('庆余年 第12集.mp4');
+      expect(c.kind, 'episode');
+      expect(c.episode, 12);
+    });
+
+    test('识别视频扩展名与时钟格式', () {
+      expect(isVideoFile('a.MKV'), isTrue);
+      expect(isVideoFile('a.mp4'), isTrue);
+      expect(isVideoFile('a.srt'), isFalse);
+      expect(isVideoFile('noext'), isFalse);
+      expect(formatClock(0), '00:00');
+      expect(formatClock(65000), '01:05');
+      expect(formatClock(3725000), '1:02:05');
+    });
+
+    test('fnv1a 稳定', () {
+      expect(fnv1a('/Movies/a.mkv'), fnv1a('/Movies/a.mkv'));
+      expect(fnv1a('/Movies/a.mkv'), isNot(fnv1a('/Movies/b.mkv')));
+    });
+  });
+
+  group('server_form', () {
+    final emby = serverSpecOf(ServerKind.emby);
+    final plex = serverSpecOf(ServerKind.plex);
+    final fnos = serverSpecOf(ServerKind.fnos);
+    final custom = serverSpecOf(ServerKind.custom);
+
+    test('初始表单按认证方式决定登录区', () {
+      expect(initialServerForm(emby)['auth'], 'password');
+      expect(initialServerForm(emby)['port'], '8096');
+      expect(initialServerForm(plex)['auth'], 'token');
+      expect(initialServerForm(plex)['port'], '32400');
+      expect(initialServerForm(fnos)['auth'], 'password');
+    });
+
+    test('登录方式：强制类型覆盖，either 跟随切换', () {
+      expect(authChoiceOf(plex, {'auth': 'password'}), 'token');
+      expect(authChoiceOf(fnos, {'auth': 'token'}), 'password');
+      expect(authChoiceOf(emby, {'auth': 'token'}), 'token');
+      expect(authChoiceOf(emby, const {}), 'password');
+    });
+
+    test('草稿：仅保留当前登录方式的凭据', () {
+      final t = serverFormDraft(ServerKind.emby, {
+        'host': '192.168.1.10', 'port': '8096', 'scheme': 'http', 'auth': 'token',
+        'token': 'tk-1', 'username': 'old', 'password': 'old', 'sync': 'true',
+      });
+      expect(t.authMode, 'token');
+      expect(t.token, 'tk-1');
+      expect(t.username, '');
+      expect(t.password, '');
+      expect(t.name, 'Emby · 192.168.1.10');
+      final p = serverFormDraft(ServerKind.emby, {
+        'host': 'emby.home', 'port': '8920', 'scheme': 'https', 'path': '/emby', 'auth': 'password',
+        'username': 'u', 'password': 'p', 'token': 'stale', 'name': '客厅', 'sync': 'false',
+      });
+      expect(p.authMode, 'password');
+      expect(p.token, '');
+      expect(p.username, 'u');
+      expect(p.password, 'p');
+      expect(p.scheme, 'https');
+      expect(p.path, '/emby');
+      expect(p.name, '客厅');
+      expect(p.syncEnabled, false);
+    });
+
+    test('粘贴完整地址解析主机/端口/协议/路径', () {
+      final d = serverFormDraft(ServerKind.emby, {
+        ...initialServerForm(emby), 'host': 'https://emby.example.com:8443/emby/',
+      });
+      expect(d.host, 'emby.example.com');
+      expect(d.port, 8443);
+      expect(d.scheme, 'https');
+      expect(d.path, '/emby');
+      final plain = serverFormDraft(ServerKind.emby, {...initialServerForm(emby), 'host': '192.168.1.10'});
+      expect(plain.host, '192.168.1.10');
+      expect(plain.port, 8096);
+      expect(plain.scheme, 'http');
+    });
+
+    test('校验：必填、令牌模式、端口、自定义适配器', () {
+      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': ''}), contains('服务器地址'));
+      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '192.168.1.10'}), isNull);
+      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'auth': 'token', 'token': ''}), contains('API 密钥'));
+      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'auth': 'token', 'token': 'tk'}), isNull);
+      expect(validateServerForm(ServerKind.plex, {...initialServerForm(plex), 'host': '1.2.3.4'}), contains('X-Plex-Token'));
+      expect(validateServerForm(ServerKind.plex, {...initialServerForm(plex), 'host': '1.2.3.4', 'token': 'pt'}), isNull);
+      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'port': '70000'}), contains('端口'));
+      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'port': 'abc'}), contains('端口'));
+      expect(validateServerForm(ServerKind.custom, {...initialServerForm(custom), 'host': '1.2.3.4', 'adapter': 'bad'}), contains('适配器'));
+      expect(validateServerForm(ServerKind.custom, {...initialServerForm(custom), 'host': '1.2.3.4', 'adapter': '{}'}), isNull);
+    });
+
+    test('编辑回填与连接预览', () {
+      final ms = MediaServer(
+        id: 'ms-1', name: '客厅 Emby', kind: ServerKind.emby, host: '192.168.1.10', port: 8920,
+        scheme: 'https', username: 'alice', password: 'secret', path: '/emby', syncEnabled: false, addedAt: 1,
+      );
+      final form = serverFormFrom(ms);
+      expect(form['auth'], 'password');
+      expect(form['port'], '8920');
+      expect(form['scheme'], 'https');
+      final back = serverFormDraft(ServerKind.emby, form);
+      expect(back.host, '192.168.1.10');
+      expect(back.port, 8920);
+      expect(back.username, 'alice');
+      expect(connectionPreview(ServerKind.emby, {'host': '', 'port': '8096', 'scheme': 'http'}), '');
+      expect(connectionPreview(ServerKind.emby, {'host': '192.168.1.10', 'port': '8096', 'scheme': 'http'}), 'http://192.168.1.10:8096');
+      expect(connectionPreview(ServerKind.emby, {'host': 'https://emby.example.com', 'port': '8920', 'scheme': 'https', 'path': '/emby'}),
+          'https://emby.example.com:8920/emby');
+    });
+  });
+
+  group('storage_form', () {
+    final webdav = kindSpecOf(SourceKind.webdav);
+    final cloud = kindSpecOf(SourceKind.cloud);
+    final smb = kindSpecOf(SourceKind.smb);
+
+    test('默认值与可见字段（网盘凭据仅在手动模式显示）', () {
+      expect(storageDefaults(cloud)['provider'], 'aliyun');
+      expect(storageDefaults(cloud)['auth_method'], 'client');
+      final clientFields = visibleFields(cloud.fields, storageDefaults(cloud)).map((f) => f.key).toSet();
+      expect(clientFields.contains('refresh_token'), isFalse);
+      final manual = {...storageDefaults(cloud), 'auth_method': 'manual', 'provider': 'aliyun'};
+      final manualFields = visibleFields(cloud.fields, manual).map((f) => f.key).toSet();
+      expect(manualFields.contains('refresh_token'), isTrue);
+      final quark = visibleFields(cloud.fields, {...manual, 'provider': 'quark'}).map((f) => f.key).toSet();
+      expect(quark.contains('cookie'), isTrue);
+      expect(quark.contains('refresh_token'), isFalse);
+    });
+
+    test('校验与构建 FileSource', () {
+      expect(validateStorageForm(webdav, {'url': ''}), contains('服务器地址'));
+      expect(validateStorageForm(webdav, {'url': 'ftp://x'}), contains('http://'));
+      expect(validateStorageForm(webdav, {'url': 'http://192.168.1.10:5244/dav'}), isNull);
+      expect(validateStorageForm(smb, {'host': 'smb://nas', 'share': 'media'}), contains('smb://'));
+      expect(validateStorageForm(smb, {'host': '192.168.1.10'}), contains('共享名'));
+
+      final src = buildFileSource(webdav, {
+        'name': '家里 NAS', 'url': 'http://192.168.1.10:5244/dav', 'username': 'u', 'password': 'p', 'path': '/Movies', 'sync': 'false',
+      }, id: 'src-1', now: 123);
+      expect(src.id, 'src-1');
+      expect(src.name, '家里 NAS');
+      expect(src.kind, SourceKind.webdav);
+      expect(src.syncEnabled, false);
+      expect(src.config['url'], 'http://192.168.1.10:5244/dav');
+      expect(src.config['name'], isNull);
+      expect(src.config['sync'], isNull);
+      expect(src.createdAt, 123);
+      expect(sourceKindLabel(src), 'WebDAV / AList');
+      expect(sourceBrand(src).text, 'W');
+    });
+
+    test('网盘品牌与标签', () {
+      final cloudSrc = buildFileSource(cloud, {'provider': 'quark', 'name': '夸克'}, id: 's2');
+      expect(sourceKindLabel(cloudSrc), '网盘直连 · 夸克网盘');
+      expect(sourceBrand(cloudSrc).text, 'Q');
+    });
+  });
+
+  group('server_gateway 纯函数', () {
+    final emby = MediaServer(id: 'ms1', name: 'Emby', kind: ServerKind.emby, host: '192.168.1.10', port: 8096, scheme: 'http', token: 'tk');
+    final plex = MediaServer(id: 'ms2', name: 'Plex', kind: ServerKind.plex, host: 'plex.home', port: 32400, scheme: 'http', token: 'pt');
+
+    test('Emby 授权头与请求头', () {
+      final auth = MediaServerUrls.embyAuthorization(token: 'abc', deviceId: 'Dev1');
+      expect(auth, contains('Client="VidHub"'));
+      expect(auth, contains('DeviceId="Dev1"'));
+      expect(auth, contains('Token="abc"'));
+      expect(MediaServerUrls.embyAuthorization(), isNot(contains('Token=')));
+      final headers = MediaServerUrls.headers(emby, token: 'abc');
+      expect(headers['X-Emby-Token'], 'abc');
+      expect(headers['Authorization'], contains('MediaBrowser'));
+      expect(headers['X-Application'], 'VidHub/1.0.0');
+      final ph = MediaServerUrls.headers(plex, token: 'pt');
+      expect(ph['X-Plex-Token'], 'pt');
+    });
+
+    test('海报 / 播放地址 / 条目查询路径', () {
+      expect(MediaServerUrls.posterUrl(emby, 'tk', 'item1'), 'http://192.168.1.10:8096/Items/item1/Images/Primary?api_key=tk&maxHeight=440');
+      final item = LibraryItem(id: 'server:ms1:item1', sourceId: 'server:ms1', path: 'item1', name: 'a.mkv', title: 'A', mediaSourceId: 'ms-1');
+      expect(MediaServerUrls.streamUrl(emby, 'tk', item),
+          'http://192.168.1.10:8096/Videos/item1/stream?Static=true&api_key=tk&MediaSourceId=ms-1');
+      final plexItem = LibraryItem(id: 'server:ms2:10', sourceId: 'server:ms2', path: '/library/parts/9/file.mkv', name: 'a.mkv', title: 'A');
+      expect(MediaServerUrls.streamUrl(plex, 'pt', plexItem), 'http://plex.home:32400/library/parts/9/file.mkv?X-Plex-Token=pt');
+      expect(MediaServerUrls.itemsPath(parentId: 'lib1', start: 500, limit: 500),
+          contains('ParentId=lib1'));
+      expect(MediaServerUrls.itemsPath(), contains('Recursive=true'));
+    });
+
+    test('Emby 条目映射：海报带令牌、剧集季集、ID 约定', () {
+      final out = MediaServerUrls.embyItemToLibraryItem(emby, 'tk', {
+        'Id': 'e-9', 'Name': 'Pilot', 'Type': 'Episode', 'SeriesName': 'Severance',
+        'ParentIndexNumber': 2, 'IndexNumber': 3, 'ProductionYear': 2025,
+        'Overview': 'hi', 'CommunityRating': 8.7, 'MediaSources': [
+          {'Id': 'src-1'},
+        ],
+        'BackdropImageTags': ['tag'],
+      })!;
+      expect(out.id, 'server:ms1:e-9');
+      expect(out.sourceId, 'server:ms1');
+      expect(out.path, 'e-9');
+      expect(out.kind, 'episode');
+      expect(out.title, 'Severance');
+      expect(out.season, 2);
+      expect(out.episode, 3);
+      expect(out.year, 2025);
+      expect(out.rating, 8.7);
+      expect(out.mediaSourceId, 'src-1');
+      expect(out.poster, contains('api_key=tk'));
+      expect(out.backdrop, contains('/Images/Backdrop'));
+      expect(out.showId, 'server:ms1:Severance');
+    });
+
+    test('Plex 条目映射：取 Part key 作为 path', () {
+      final out = MediaServerUrls.plexItemToLibraryItem(plex, 'pt', {
+        'ratingKey': '42', 'title': 'Dune', 'type': 'movie', 'year': 2021, 'summary': 'desert',
+        'rating': 8.1, 'thumb': '/library/metadata/42/thumb/1', 'art': '/library/metadata/42/art/1',
+        'Media': [
+          {'Part': [
+            {'key': '/library/parts/7/dune.mkv', 'size': 123456},
+          ]},
+        ],
+      })!;
+      expect(out.id, 'server:ms2:42');
+      expect(out.path, '/library/parts/7/dune.mkv');
+      expect(out.title, 'Dune');
+      expect(out.year, 2021);
+      expect(out.kind, 'movie');
+      expect(out.poster, contains('X-Plex-Token=pt'));
+      expect(out.backdrop, contains('X-Plex-Token=pt'));
+      expect(MediaServerUrls.plexItemToLibraryItem(plex, 'pt', {'ratingKey': '1', 'title': 'x'}), isNull);
+    });
+  });
+
+  group('storage_gateway 解析', () {
+    test('joinUrlPath 与路径编码', () {
+      expect(joinUrlPath('http://nas:5005/dav/', '/Movies'), 'http://nas:5005/dav/Movies');
+      expect(joinUrlPath('http://nas:5005/dav', '/'), 'http://nas:5005/dav');
+      expect(encodePathSegments('/电影/2024/a b.mkv'), '%E7%94%B5%E5%BD%B1/2024/a%20b.mkv');
+      expect(webdavHrefToUrl('http://nas:5005/dav', '/dav/Movies/'), 'http://nas:5005/dav/Movies/');
+      expect(webdavHrefToUrl('http://nas:5005/dav', 'http://nas:5005/dav/a.mkv'), 'http://nas:5005/dav/a.mkv');
+    });
+
+    test('解析 WebDAV PROPFIND XML', () {
+      const xml = '''<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response><d:href>/dav/Movies/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
+  <d:response><d:href>/dav/Movies/Interstellar%20(2014).mkv</d:href><d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>
+  <d:response><d:href>/dav/Movies/notes.txt</d:href><d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>
+</d:multistatus>''';
+      final entries = parsePropfindXml(xml);
+      expect(entries.length, 3);
+      expect(entries[0].isDir, isTrue);
+      expect(entries[1].isDir, isFalse);
+      expect(entries[1].href, '/dav/Movies/Interstellar%20(2014).mkv');
+    });
+  });
+
+  group('config_logic 与模型', () {
+    final server = MediaServer(id: 'ms1', name: '客厅', kind: ServerKind.emby, host: '1.2.3.4', port: 8096, scheme: 'http', syncEnabled: true);
+    final privateServer = MediaServer(id: 'ms2', name: '私有', kind: ServerKind.plex, host: '5.6.7.8', port: 32400, scheme: 'http', syncEnabled: false);
+
+    test('JSON 往返与默认值', () {
+      final cfg = ClientConfig(
+        mediaServers: [server, privateServer],
+        libraryIndex: [LibraryItem(id: 'a', sourceId: 'server:ms1', path: 'p', name: 'n.mkv', title: '片', year: 2024, overview: 'x' * 400)],
+        preferences: Preferences(theme: 'light', rate: 1.25),
+        playback: {'a': PlaybackEntry(positionMs: 5000, durationMs: 10000, favorite: true)},
+        versions: {'media_servers': 3},
+      );
+      final back = ClientConfig.fromJson(cfg.toJson());
+      expect(back.mediaServers.length, 2);
+      expect(back.mediaServers.first.host, '1.2.3.4');
+      expect(back.mediaServers.last.syncEnabled, false);
+      expect(back.libraryIndex.first.year, 2024);
+      expect(back.preferences.rate, 1.25);
+      expect(back.playback['a']!.favorite, true);
+      expect(back.versions['media_servers'], 3);
+    });
+
+    test('syncPayload 只包含开启同步的项，并裁剪索引', () {
+      final big = List.generate(4100, (i) => LibraryItem(
+            id: 'i$i', sourceId: 's', path: '$i', name: '$i.mkv', title: 'T$i', overview: 'x' * 500, cast: const ['c'], genres: const ['g'],
+          ));
+      final cfg = ClientConfig(mediaServers: [server, privateServer], libraryIndex: big);
+      final serversPayload = syncPayload(cfg, 'media_servers');
+      expect((serversPayload['items'] as List).length, 1);
+      final libPayload = syncPayload(cfg, 'library_index');
+      final list = libPayload['items'] as List;
+      expect(list.length, 4000);
+      final first = list.first as Map;
+      expect((first['overview'] as String).length, 320);
+      expect(first.containsKey('cast'), isFalse);
+      expect(first.containsKey('genres'), isFalse);
+    });
+
+    test('云端合并：保留本地非同步项，媒体库按 id 合并', () {
+      final cfg = ClientConfig(
+        mediaServers: [server, privateServer],
+        libraryIndex: [
+          LibraryItem(id: 'local', sourceId: 's', path: '1', name: 'l.mkv', title: '本地'),
+          LibraryItem(id: 'same', sourceId: 's', path: '2', name: 'old.mkv', title: '旧标题'),
+        ],
+      );
+      applyRemoteConfig(cfg, {
+        'key': 'media_servers', 'version': 7,
+        'payload': {'items': [MediaServer(id: 'ms3', name: '远程', kind: ServerKind.jellyfin, host: '9.9.9.9', port: 8096, scheme: 'http').toJson()]},
+      });
+      expect(cfg.mediaServers.map((m) => m.id).toList(), ['ms2', 'ms3']);
+      expect(cfg.versions['media_servers'], 7);
+
+      applyRemoteConfig(cfg, {
+        'key': 'library_index', 'version': 2,
+        'payload': {'items': [LibraryItem(id: 'same', sourceId: 's', path: '2', name: 'new.mkv', title: '新标题').toJson()]},
+      });
+      expect(cfg.libraryIndex.map((i) => i.id).toSet(), {'local', 'same'});
+      expect(cfg.libraryIndex.firstWhere((i) => i.id == 'same').title, '新标题');
+    });
+
+    test('继续观看 / 收藏 / 统计', () {
+      final cfg = ClientConfig(
+        libraryIndex: [
+          LibraryItem(id: 'a', sourceId: 's', path: '1', name: 'a.mkv', title: 'A'),
+          LibraryItem(id: 'b', sourceId: 's', path: '2', name: 'b.mkv', title: 'B', kind: 'episode'),
+          LibraryItem(id: 'c', sourceId: 't', path: '3', name: 'c.mkv', title: 'C'),
+        ],
+        playback: {
+          'a': PlaybackEntry(positionMs: 60000, durationMs: 100000, favorite: true),
+          'b': PlaybackEntry(positionMs: 100, durationMs: 100000),
+          'c': PlaybackEntry(positionMs: 99000, durationMs: 100000, played: true),
+        },
+      );
+      expect(continueWatching(cfg).map((i) => i.id).toList(), ['a']);
+      expect(favoriteItems(cfg).map((i) => i.id).toList(), ['a']);
+      expect(watchedItems(cfg).map((i) => i.id).toList(), ['c']);
+      expect(countBySource(cfg, 's'), 2);
+      expect(countKindBySource(cfg, 's', 'episode'), 1);
+      expect(normalizeServerBase('192.168.1.10:8080/'), 'http://192.168.1.10:8080');
+    });
+  });
+}

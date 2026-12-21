@@ -1,0 +1,552 @@
+// 影视服务器直连：Emby / Jellyfin / Plex（原生 HTTP，对应 Web connectors 的直连路径）
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'catalog.dart';
+import 'media_utils.dart';
+import 'models.dart';
+
+class ServerException implements Exception {
+  final String message;
+  const ServerException(this.message);
+  @override
+  String toString() => message;
+}
+
+class ServerProbeInfo {
+  final String protocol;
+  final String product;
+  final String version;
+  final String serverName;
+  final int folders;
+  final String protocolInfo;
+  const ServerProbeInfo({
+    required this.protocol,
+    required this.product,
+    required this.version,
+    required this.serverName,
+    required this.folders,
+    required this.protocolInfo,
+  });
+}
+
+class LibraryImport {
+  final MediaServer server;
+  final List<LibraryItem> items;
+  final List<String> errors;
+  const LibraryImport({required this.server, required this.items, this.errors = const []});
+}
+
+class MediaFolder {
+  final String id;
+  final String name;
+  const MediaFolder(this.id, this.name);
+}
+
+abstract class MediaServerGateway {
+  Future<ServerProbeInfo> test(MediaServer ms);
+  Future<LibraryImport> importLibrary(MediaServer ms);
+  Future<StreamTicket> streamTicket(MediaServer ms, LibraryItem item);
+}
+
+/// 纯函数 URL/请求头构造（方便单测）
+class MediaServerUrls {
+  static const clientName = 'VidHub';
+  static const clientVersion = '1.0.0';
+  static const defaultDeviceId = 'VidHub-Flutter';
+
+  static String base(MediaServer ms) => serverBaseUrl(ms);
+
+  static String embyAuthorization({String token = '', String deviceId = defaultDeviceId}) {
+    final base = 'MediaBrowser Client="$clientName", Device="$clientName", DeviceId="$deviceId", Version="$clientVersion"';
+    return token.isEmpty ? base : '$base, Token="$token"';
+  }
+
+  static Map<String, String> headers(MediaServer ms, {String token = '', String deviceId = defaultDeviceId}) {
+    if (ms.kind == ServerKind.plex) {
+      return {
+        'X-Application': '$clientName/$clientVersion',
+        'Accept': 'application/json',
+        if (token.isNotEmpty) 'X-Plex-Token': token,
+        'X-Plex-Client-Identifier': deviceId,
+        'X-Plex-Product': clientName,
+        'X-Plex-Version': clientVersion,
+        'X-Plex-Device': clientName,
+      };
+    }
+    return {
+      'X-Application': '$clientName/$clientVersion',
+      'X-Emby-Authorization': embyAuthorization(token: token, deviceId: deviceId),
+      if (token.isNotEmpty) 'X-Emby-Token': token,
+      if (token.isNotEmpty) 'Authorization': embyAuthorization(token: token, deviceId: deviceId),
+      'Accept': 'application/json',
+    };
+  }
+
+  static String posterUrl(MediaServer ms, String token, String itemId, {int maxHeight = 440}) {
+    final root = base(ms);
+    if (ms.kind == ServerKind.plex) {
+      return '$root/Items/$itemId/Images/Primary?X-Plex-Token=${Uri.encodeQueryComponent(token)}';
+    }
+    return '$root/Items/${Uri.encodeComponent(itemId)}/Images/Primary'
+        '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=$maxHeight';
+  }
+
+  static String backdropUrl(MediaServer ms, String token, String itemId) {
+    final root = base(ms);
+    if (ms.kind == ServerKind.plex) {
+      return '$root/Items/$itemId/Images/Backdrop?X-Plex-Token=${Uri.encodeQueryComponent(token)}';
+    }
+    return '$root/Items/${Uri.encodeComponent(itemId)}/Images/Backdrop'
+        '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280';
+  }
+
+  /// 直连播放地址：Emby/Jellyfin 用 /Videos/{id}/stream；Plex 用条目 path（Part key）
+  static String streamUrl(MediaServer ms, String token, LibraryItem item) {
+    final root = base(ms);
+    if (ms.kind == ServerKind.plex) {
+      final path = item.path.startsWith('/') ? item.path : '/${item.path}';
+      return '$root$path?X-Plex-Token=${Uri.encodeQueryComponent(token)}';
+    }
+    final id = Uri.encodeComponent(item.path);
+    final mediaSource = (item.mediaSourceId ?? '').isNotEmpty
+        ? '&MediaSourceId=${Uri.encodeQueryComponent(item.mediaSourceId!)}'
+        : '';
+    return '$root/Videos/$id/stream?Static=true&api_key=${Uri.encodeQueryComponent(token)}$mediaSource';
+  }
+
+  /// Emby/Jellyfin 条目分页查询地址
+  static String itemsPath({String? parentId, int start = 0, int limit = 500}) {
+    final q = <String, String>{
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Episode',
+      'Fields': 'Path,MediaSources,Overview,Genres,Chapters,ProductionYear',
+      'Limit': '$limit',
+      'StartIndex': '$start',
+      if (parentId != null && parentId.isNotEmpty) 'ParentId': parentId,
+    };
+    return '/Items?${q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
+  }
+
+  /// 从 Emby/Jellyfin Item JSON 映射为统一 LibraryItem（纯函数，可单测）
+  static LibraryItem? embyItemToLibraryItem(MediaServer ms, String token, Map<String, dynamic> x) {
+    final id = str(x['Id'] ?? x['id']);
+    if (id.isEmpty) return null;
+    final type = str(x['Type'] ?? x['type']);
+    final name = str(x['Name'] ?? x['name']);
+    final seriesName = str(x['SeriesName'] ?? x['seriesName']);
+    final episodeNo = type == 'Episode' ? asInt(x['IndexNumber']) : 0;
+    final int? seasonNo = type == 'Episode' ? asInt(x['ParentIndexNumber'], 1) : null;
+    final mediaSources = x['MediaSources'] ?? x['MediaSource'];
+    String? mediaSourceId;
+    if (mediaSources is List && mediaSources.isNotEmpty && mediaSources.first is Map) {
+      mediaSourceId = str((mediaSources.first as Map)['Id']);
+    }
+    final backdropTags = x['BackdropImageTags'];
+    final hasBackdrop = backdropTags is List && backdropTags.isNotEmpty;
+    final root = base(ms);
+    final poster = '$root/Items/${Uri.encodeComponent(id)}/Images/Primary'
+        '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=440';
+    final overview = str(x['Overview'] ?? x['overview']).trim();
+    final title = type == 'Episode' && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
+    final kind = type == 'Episode' ? 'episode' : 'movie';
+    final parsed = parseVideoName(name.isEmpty ? title : name);
+    return LibraryItem(
+      id: 'server:${ms.id}:$id',
+      sourceId: 'server:${ms.id}',
+      path: id,
+      name: name.isEmpty ? title : name,
+      size: mediaSourceId == null ? 0 : asInt(x['Size']),
+      kind: kind,
+      title: title.isNotEmpty ? title : parsed.title,
+      year: x['ProductionYear'] == null ? null : asInt(x['ProductionYear']),
+      season: kind == 'episode' ? (seasonNo ?? parsed.season ?? 1) : null,
+      episode: kind == 'episode' ? (episodeNo > 0 ? episodeNo : parsed.episode) : null,
+      showId: kind == 'episode' && seriesName.isNotEmpty ? 'server:${ms.id}:$seriesName' : null,
+      poster: poster,
+      backdrop: hasBackdrop
+          ? '$root/Items/${Uri.encodeComponent(id)}/Images/Backdrop?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280'
+          : null,
+      overview: overview.isEmpty ? null : overview,
+      rating: asDouble(x['CommunityRating']),
+      addedAt: DateTime.now().millisecondsSinceEpoch,
+      mediaSourceId: mediaSourceId,
+    );
+  }
+
+  /// Plex `/library/sections/{key}/all` 的 Metadata 映射（纯函数）
+  static LibraryItem? plexItemToLibraryItem(MediaServer ms, String token, Map<String, dynamic> x) {
+    final ratingKey = str(x['ratingKey'] ?? x['key']);
+    final media = x['Media'];
+    String? partKey;
+    int size = 0;
+    if (media is List && media.isNotEmpty && media.first is Map) {
+      final parts = (media.first as Map)['Part'];
+      if (parts is List && parts.isNotEmpty && parts.first is Map) {
+        partKey = str((parts.first as Map)['key']);
+        size = asInt((parts.first as Map)['size']);
+      }
+    }
+    if (ratingKey.isEmpty || partKey == null || partKey.isEmpty) return null;
+    final title = str(x['title'] ?? x['titleSort']);
+    final type = str(x['type']);
+    final thumb = str(x['thumb']);
+    final art = str(x['art']);
+    final root = base(ms);
+    final parsed = parseVideoName(title);
+    return LibraryItem(
+      id: 'server:${ms.id}:$ratingKey',
+      sourceId: 'server:${ms.id}',
+      path: partKey,
+      name: title,
+      size: size,
+      kind: type == 'episode' ? 'episode' : 'movie',
+      title: title.isNotEmpty ? title : parsed.title,
+      year: x['year'] == null ? parsed.year : asInt(x['year']),
+      season: type == 'episode' ? parsed.season : null,
+      episode: type == 'episode' ? parsed.episode : null,
+      poster: thumb.isNotEmpty ? '$root$thumb?X-Plex-Token=${Uri.encodeQueryComponent(token)}' : null,
+      backdrop: art.isNotEmpty ? '$root$art?X-Plex-Token=${Uri.encodeQueryComponent(token)}' : null,
+      overview: str(x['summary']).trim().isEmpty ? null : str(x['summary']).trim(),
+      rating: asDouble(x['rating']),
+      addedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+}
+
+class _Ctx {
+  MediaServer server;
+  String token;
+  String userId;
+  String protocol;
+  String product;
+  String version;
+  String serverName;
+  List<MediaFolder> folders;
+  _Ctx(this.server, this.token, this.userId, this.protocol, this.product, this.version, this.serverName, this.folders);
+}
+
+class HttpMediaServerGateway implements MediaServerGateway {
+  final http.Client _client;
+  final String deviceId;
+  HttpMediaServerGateway({http.Client? client, this.deviceId = MediaServerUrls.defaultDeviceId}) : _client = client ?? http.Client();
+
+  @override
+  Future<ServerProbeInfo> test(MediaServer ms) async {
+    final ctx = await _prepare(ms);
+    return ServerProbeInfo(
+      protocol: ctx.protocol,
+      product: ctx.product,
+      version: ctx.version,
+      serverName: ctx.serverName,
+      folders: ctx.folders.length,
+      protocolInfo: '${ctx.product}${ctx.version.isNotEmpty ? ' ${ctx.version}' : ''}'.trim(),
+    );
+  }
+
+  @override
+  Future<LibraryImport> importLibrary(MediaServer ms) async {
+    final ctx = await _prepare(ms);
+    final seen = <String>{};
+    final items = <LibraryItem>[];
+    final errors = <String>[];
+    final folders = ctx.folders.isEmpty ? [const MediaFolder('', '')] : ctx.folders;
+    for (final folder in folders) {
+      try {
+        final batch = ctx.protocol == 'plex'
+            ? await _fetchPlexItems(ctx, folder)
+            : await _fetchEmbyItems(ctx, folder);
+        for (final it in batch) {
+          if (seen.add(it.id)) items.add(it);
+        }
+      } catch (e) {
+        errors.add('${folder.name.isEmpty ? '默认媒体库' : folder.name}：$e');
+      }
+    }
+    if (items.isEmpty && errors.isNotEmpty) {
+      throw ServerException('所有媒体库读取失败：${errors.first}');
+    }
+    final updated = ctx.server.copyWith(token: ctx.token, userId: ctx.userId);
+    return LibraryImport(server: updated, items: items, errors: errors);
+  }
+
+  @override
+  Future<StreamTicket> streamTicket(MediaServer ms, LibraryItem item) async {
+    String token = ms.token ?? '';
+    if (ms.kind != ServerKind.plex && token.isEmpty) {
+      final ctx = await _prepare(ms);
+      token = ctx.token;
+    }
+    if (token.isEmpty) throw const ServerException('服务器尚未登录，请到「影视服务器」页刷新一次');
+    return StreamTicket(
+      url: MediaServerUrls.streamUrl(ms, token, item),
+      headers: {
+        'X-Application': '${MediaServerUrls.clientName}/${MediaServerUrls.clientVersion}',
+        if (ms.kind == ServerKind.plex) 'X-Plex-Token': token else 'X-Emby-Token': token,
+      },
+    );
+  }
+
+  // ---------- 内部实现 ----------
+  Future<_Ctx> _prepare(MediaServer ms) async {
+    if (ms.kind == ServerKind.custom) {
+      throw const ServerException('自定义适配器为高级功能：请在 Windows 客户端配置后通过云端同步使用');
+    }
+    if (ms.kind == ServerKind.plex) return _preparePlex(ms);
+    return _prepareEmby(ms);
+  }
+
+  String _rateLimitMessage(int status, http.Response res) {
+    final ra = res.headers['retry-after'];
+    final sec = int.tryParse(ra ?? '') ?? 10;
+    if (status == 429) {
+      return '请求过于频繁（HTTP 429），已进入冷却，约 ${sec.clamp(1, 600)} 秒后解除；'
+          '这通常是共享库对陌生客户端的风控，请降低刷新频率或稍后再试';
+    }
+    return '服务器暂不可用（HTTP $status），请稍后再试';
+  }
+
+  Never _fail(http.Response res, String what) {
+    final status = res.statusCode;
+    if (status == 429 || status == 503) throw ServerException(_rateLimitMessage(status, res));
+    if (status == 401) throw ServerException('$what：认证失败（401），用户名密码或密钥无效');
+    if (status == 403) throw ServerException('$what：没有权限（403），请确认账号可访问该媒体库');
+    if (status == 404) throw ServerException('$what：接口不存在（404），请检查地址、端口与反代路径');
+    final body = res.body.trim();
+    throw ServerException('$what：HTTP $status${body.isEmpty ? '' : ' · ${body.length > 120 ? body.substring(0, 120) : body}'}');
+  }
+
+  Future<Map<String, dynamic>> _json(http.Response res, String what) {
+    if (res.statusCode < 200 || res.statusCode >= 300) _fail(res, what);
+    if (res.body.isEmpty) return Future.value(<String, dynamic>{});
+    try {
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      if (decoded is Map) return Future.value(Map<String, dynamic>.from(decoded));
+      return Future.value(<String, dynamic>{});
+    } catch (_) {
+      throw ServerException('$what：服务器返回的不是 JSON（可能地址指向了网页而不是 API）');
+    }
+  }
+
+  Future<http.Response> _send(String url, {String method = 'GET', Map<String, String> headers = const {}, Object? body}) async {
+    try {
+      final uri = Uri.parse(url);
+      http.Response res;
+      if (method == 'POST') {
+        res = await _client.post(uri, headers: headers, body: body == null ? '{}' : jsonEncode(body)).timeout(const Duration(seconds: 15));
+      } else {
+        res = await _client.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      }
+      return res;
+    } on ServerException {
+      rethrow;
+    } catch (e) {
+      final msg = '$e';
+      if (msg.contains('TimeoutException')) throw const ServerException('连接超时：请检查地址、端口与局域网连接');
+      throw ServerException('无法连接服务器：请检查地址、端口与网络（$msg）');
+    }
+  }
+
+  Future<_Ctx> _prepareEmby(MediaServer ms) async {
+    final base = MediaServerUrls.base(ms);
+    final kindJellyfin = ms.kind == ServerKind.jellyfin;
+    String product = kindJellyfin ? 'Jellyfin Server' : 'Emby Server';
+    String version = '';
+    String serverName = '';
+
+    // 免鉴权探测（可识别 Jellyfin / Emby 与服务器名）
+    try {
+      final r = await _send('$base/System/Info/Public', headers: MediaServerUrls.headers(ms, deviceId: deviceId));
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        final j = await _json(r, '探测服务器');
+        product = str(j['ProductName'], product);
+        version = str(j['Version'], version);
+        serverName = str(j['ServerName'], serverName);
+      }
+    } catch (_) {
+      // 部分私有兼容层没有 Public 接口，继续用登录结果判断
+    }
+    final isJellyfin = kindJellyfin || product.toLowerCase().contains('jellyfin');
+
+    String token = (ms.token ?? '').trim();
+    String userId = (ms.userId ?? '').trim();
+    if (token.isEmpty) {
+      final username = (ms.username ?? '').trim();
+      final password = ms.password ?? '';
+      if (username.isEmpty && password.isEmpty) {
+        throw const ServerException('请填写用户名与密码，或改用 API 密钥');
+      }
+      final headers = {...MediaServerUrls.headers(ms, deviceId: deviceId), 'Content-Type': 'application/json'};
+      final r = await _send('$base/Users/AuthenticateByName', method: 'POST', headers: headers,
+          body: {'Username': username, 'Pw': password});
+      if (r.statusCode < 200 || r.statusCode >= 300) _fail(r, '登录失败');
+      final j = await _json(r, '登录失败');
+      token = str(j['AccessToken']);
+      final user = j['User'];
+      if (user is Map) userId = str(user['Id']);
+      if (token.isEmpty) throw const ServerException('登录失败：服务器未返回访问令牌');
+    }
+
+    // 用令牌读取系统信息，确认令牌有效并补全服务器名称
+    try {
+      final r = await _send('$base/System/Info', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        final j = await _json(r, '读取服务器信息');
+        serverName = serverName.isNotEmpty ? serverName : str(j['ServerName']);
+        version = version.isNotEmpty ? version : str(j['Version']);
+        product = str(j['ProductName'], product);
+      } else if (r.statusCode == 401) {
+        _fail(r, '验证令牌');
+      }
+    } catch (e) {
+      if (e is ServerException && e.message.contains('401')) rethrow;
+    }
+
+    if (userId.isEmpty) {
+      try {
+        final r = await _send('$base/Users', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
+        if (r.statusCode >= 200 && r.statusCode < 300) {
+          final j = await _json(r, '读取用户列表');
+          final list = j['Items'] ?? j;
+          if (list is List && list.isNotEmpty && list.first is Map) {
+            userId = str((list.first as Map)['Id']);
+          }
+        }
+      } catch (_) {}
+    }
+
+    final folders = <MediaFolder>[];
+    final auth = MediaServerUrls.headers(ms, token: token, deviceId: deviceId);
+    final folderUrls = <String>[
+      '$base/Library/MediaFolders',
+      if (userId.isNotEmpty) '$base/Users/$userId/Views',
+      if (userId.isNotEmpty) '$base/UserViews?userId=${Uri.encodeQueryComponent(userId)}',
+      '$base/UserViews',
+    ];
+    for (final url in folderUrls) {
+      try {
+        final r = await _send(url, headers: auth);
+        if (r.statusCode != 200) continue;
+        final j = await _json(r, '读取媒体库列表');
+        final items = j['Items'];
+        if (items is List && items.isNotEmpty) {
+          for (final it in items.whereType<Map>()) {
+            final id = str(it['Id'] ?? it['id']);
+            final name = str(it['Name'] ?? it['name']);
+            if (id.isNotEmpty) folders.add(MediaFolder(id, name.isEmpty ? '媒体库' : name));
+          }
+          if (folders.isNotEmpty) break;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+
+    return _Ctx(
+      ms,
+      token,
+      userId,
+      isJellyfin ? 'jellyfin' : 'emby',
+      product,
+      version,
+      serverName,
+      folders,
+    );
+  }
+
+  Future<_Ctx> _preparePlex(MediaServer ms) async {
+    final base = MediaServerUrls.base(ms);
+    final token = (ms.token ?? '').trim();
+    if (token.isEmpty) {
+      throw const ServerException('Plex 必须填写 X-Plex-Token（在 plex.tv/web 打开影片的「查看 XML」，URL 里 X-Plex-Token= 即为令牌）');
+    }
+    final headers = MediaServerUrls.headers(ms, token: token, deviceId: deviceId);
+    String serverName = '';
+    String version = '';
+    try {
+      final r = await _send('$base/identity', headers: headers);
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        final body = r.body;
+        final name = RegExp(r'friendlyName="([^"]*)"').firstMatch(body)?.group(1);
+        final ver = RegExp(r'version="([^"]*)"').firstMatch(body)?.group(1);
+        serverName = name ?? '';
+        version = ver ?? '';
+      } else if (r.statusCode == 401) {
+        _fail(r, '验证 X-Plex-Token');
+      }
+    } catch (e) {
+      if (e is ServerException && e.message.contains('401')) rethrow;
+    }
+
+    final folders = <MediaFolder>[];
+    final r = await _send('$base/library/sections', headers: headers);
+    if (r.statusCode < 200 || r.statusCode >= 300) _fail(r, '读取 Plex 媒体库');
+    final body = utf8.decode(r.bodyBytes);
+    try {
+      final j = jsonDecode(body);
+      final dirs = (j is Map && j['MediaContainer'] is Map) ? (j['MediaContainer'] as Map)['Directory'] : null;
+      if (dirs is List) {
+        for (final d in dirs.whereType<Map>()) {
+          final key = str(d['key']);
+          if (key.isNotEmpty) folders.add(MediaFolder(key, str(d['title'], 'Plex 媒体库')));
+        }
+      }
+    } catch (_) {
+      // XML 响应：<Directory key="1" title="Movies" ...>
+      final dirs = RegExp(r'<Directory\b[^>]*>').allMatches(body);
+      for (final m in dirs) {
+        final tag = m.group(0)!;
+        final key = RegExp(r'key="([^"]*)"').firstMatch(tag)?.group(1) ?? '';
+        final title = RegExp(r'title="([^"]*)"').firstMatch(tag)?.group(1) ?? 'Plex 媒体库';
+        if (key.isNotEmpty) folders.add(MediaFolder(key, title));
+      }
+    }
+    return _Ctx(ms, token, '', 'plex', 'Plex Media Server', version, serverName, folders);
+  }
+
+  Future<List<LibraryItem>> _fetchEmbyItems(_Ctx ctx, MediaFolder folder) async {
+    final ms = ctx.server;
+    final base = MediaServerUrls.base(ms);
+    final headers = MediaServerUrls.headers(ms, token: ctx.token, deviceId: deviceId);
+    final out = <LibraryItem>[];
+    const pageSize = 500;
+    for (var page = 0; page < 3; page++) {
+      final path = MediaServerUrls.itemsPath(parentId: folder.id, start: page * pageSize, limit: pageSize);
+      final r = await _send('$base$path', headers: headers);
+      final j = await _json(r, '读取影片列表');
+      final items = j['Items'];
+      if (items is! List) break;
+      for (final e in items.whereType<Map>()) {
+        final it = MediaServerUrls.embyItemToLibraryItem(ms, ctx.token, Map<String, dynamic>.from(e));
+        if (it != null) out.add(it);
+      }
+      if (items.length < pageSize) break;
+    }
+    return out;
+  }
+
+  Future<List<LibraryItem>> _fetchPlexItems(_Ctx ctx, MediaFolder folder) async {
+    final ms = ctx.server;
+    final base = MediaServerUrls.base(ms);
+    final headers = MediaServerUrls.headers(ms, token: ctx.token, deviceId: deviceId);
+    final r = await _send('$base/library/sections/${Uri.encodeComponent(folder.id)}/all', headers: headers);
+    final body = utf8.decode(r.bodyBytes);
+    final out = <LibraryItem>[];
+    if (r.statusCode < 200 || r.statusCode >= 300) _fail(r, '读取 Plex 影片');
+    try {
+      final j = jsonDecode(body);
+      final meta = (j is Map && j['MediaContainer'] is Map) ? (j['MediaContainer'] as Map)['Metadata'] : null;
+      if (meta is List) {
+        for (final x in meta.whereType<Map>()) {
+          final it = MediaServerUrls.plexItemToLibraryItem(ms, ctx.token, Map<String, dynamic>.from(x));
+          if (it != null) out.add(it);
+        }
+      }
+    } catch (_) {
+      // 非 JSON 响应不做猜测，交由上层报错
+      throw const ServerException('Plex 返回格式无法识别（请确认服务器版本与令牌）');
+    }
+    return out;
+  }
+}

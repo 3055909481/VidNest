@@ -1,0 +1,374 @@
+// 影片详情页：大图氛围头图 + 简介 + 播放 / 收藏 / 已看
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app_state.dart';
+import 'catalog.dart';
+import 'media_utils.dart';
+import 'models.dart';
+import 'player_screen.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+class DetailScreen extends StatelessWidget {
+  final VidNestAppState state;
+  final LibraryItem item;
+  final bool tvMode;
+  final bool useHero;
+
+  const DetailScreen({super.key, required this.state, required this.item, this.tvMode = false, this.useHero = true});
+
+  Future<void> _openPlayer(BuildContext context) async {
+    await Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: true,
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => PlayerScreen(state: state, item: item, tvMode: tvMode),
+        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: state,
+      builder: (context, _) {
+        final live = state.itemById(item.id) ?? item;
+        final pb = state.cfg.playback[live.id];
+        final p = VidPalette.of(context);
+        final backdrop = (live.backdrop ?? '').isNotEmpty ? live.backdrop! : (live.poster ?? '');
+        String sourceLabel = '文件源';
+        if (live.sourceId.startsWith('server:')) {
+          final sid = live.sourceId.substring('server:'.length);
+          final ms = state.cfg.mediaServers.where((m) => m.id == sid);
+          sourceLabel = ms.isEmpty ? '影视服务器' : serverSpecOf(ms.first.kind).label;
+        } else {
+          final fs = state.cfg.fileSources.where((s) => s.id == live.sourceId);
+          if (fs.isNotEmpty) sourceLabel = fs.first.name;
+        }
+        final maxW = tvMode ? 1100.0 : 720.0;
+
+        return Scaffold(
+          backgroundColor: p.bg,
+          body: Stack(
+            children: [
+              // 头图背景
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: tvMode ? 560 : 440,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (backdrop.isNotEmpty)
+                      useHero
+                          ? Hero(tag: 'poster-${live.id}-grid', child: Image.network(backdrop, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: p.card)))
+                          : Image.network(backdrop, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: p.card))
+                    else
+                      ColoredBox(color: p.card),
+                    BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.18),
+                              Colors.black.withValues(alpha: 0.42),
+                              p.bg,
+                            ],
+                            stops: const [0, 0.55, 1],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SafeArea(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.only(bottom: tvMode ? 40 : 28),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxW),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                            child: _FocusableCircle(
+                              tvMode: tvMode,
+                              autofocus: false,
+                              onTap: () => Navigator.of(context).maybePop(),
+                              child: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.black.withValues(alpha: 0.42),
+                                  border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.8),
+                                ),
+                                child: const Icon(Icons.chevron_left_rounded, color: Colors.white, size: 30),
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: tvMode ? 250 : 168),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: tvMode ? 32 : 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  live.title,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: tvMode ? 40 : 28,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.16,
+                                    letterSpacing: -0.6,
+                                    shadows: const [Shadow(color: Color(0x99000000), blurRadius: 18, offset: Offset(0, 2))],
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (live.year != null) VinMetaTag('${live.year}', color: Colors.white),
+                                    VinMetaTag(live.kind == 'episode' ? '剧集' : '电影', color: Colors.white),
+                                    if (live.season != null && live.episode != null)
+                                      VinMetaTag('S${live.season} E${live.episode}', color: Colors.white),
+                                    if (live.rating != null && live.rating! > 0)
+                                      VinMetaTag('★ ${live.rating!.toStringAsFixed(1)}', color: VidColors.gold),
+                                    VinMetaTag(sourceLabel, color: VidColors.accentBright),
+                                  ],
+                                ),
+                                const SizedBox(height: 20),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 3,
+                                      child: _Focusable(
+                                        tvMode: tvMode,
+                                        autofocus: true,
+                                        onTap: () async {
+                                          state.saveNow();
+                                          await _openPlayer(context);
+                                        },
+                                        child: Container(
+                                          height: tvMode ? 56 : 52,
+                                          decoration: BoxDecoration(
+                                            gradient: VidGradients.accent,
+                                            borderRadius: BorderRadius.circular(16),
+                                            boxShadow: [
+                                              BoxShadow(color: VidColors.accent.withValues(alpha: 0.32), blurRadius: 20, offset: const Offset(0, 8)),
+                                            ],
+                                          ),
+                                          child: Row(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                pb != null && pb.positionMs > 5000 && !pb.played
+                                                    ? '继续播放 · ${formatClock(pb.positionMs)}'
+                                                    : '播放',
+                                                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    _RoundAction(
+                                      tvMode: tvMode,
+                                      icon: (pb?.favorite ?? false) ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                      active: pb?.favorite ?? false,
+                                      tooltip: '收藏',
+                                      onTap: () => state.toggleFavorite(live.id),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _RoundAction(
+                                      tvMode: tvMode,
+                                      icon: (pb?.played ?? false) ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+                                      active: pb?.played ?? false,
+                                      tooltip: (pb?.played ?? false) ? '标记为未看' : '标记为已看',
+                                      onTap: () => state.markPlayed(live.id, !(pb?.played ?? false)),
+                                    ),
+                                  ],
+                                ),
+                                if (pb != null && pb.progress > 0 && !pb.played) ...[
+                                  const SizedBox(height: 12),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(99),
+                                    child: LinearProgressIndicator(
+                                      value: pb.progress,
+                                      minHeight: 4,
+                                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                                      valueColor: const AlwaysStoppedAnimation(VidColors.accent),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text('已观看 ${(pb.progress * 100).round()}% · ${formatClock(pb.positionMs)} / ${formatClock(pb.durationMs)}',
+                                      style: TextStyle(color: p.muted, fontSize: 11.5)),
+                                ],
+                                const SizedBox(height: 22),
+                                if ((live.overview ?? '').trim().isNotEmpty) ...[
+                                  Text('简介', style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    live.overview!,
+                                    style: TextStyle(color: p.muted, fontSize: tvMode ? 14.5 : 13.5, height: 1.75),
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: p.card,
+                                    borderRadius: BorderRadius.circular(VidRadius.lg),
+                                    border: Border.all(color: p.dark ? const Color(0x0FFFFFFF) : const Color(0x0D000000), width: 0.8),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      if ((live.genres ?? []).isNotEmpty)
+                                        _infoRow(context, '类型', live.genres!.join(' / ')),
+                                      _infoRow(context, '来源', sourceLabel),
+                                      _infoRow(context, '文件名', live.name),
+                                      if (live.size > 0) _infoRow(context, '大小', _fmtSize(live.size)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _infoRow(BuildContext context, String k, String v) {
+    final p = VidPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 64, child: Text(k, style: TextStyle(color: p.muted, fontSize: 12.5))),
+          Expanded(child: Text(v, style: TextStyle(color: p.text, fontSize: 12.5, height: 1.5))),
+        ],
+      ),
+    );
+  }
+
+  String _fmtSize(int bytes) {
+    if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
+    if (bytes >= 1 << 20) return '${(bytes / (1 << 20)).toStringAsFixed(0)} MB';
+    return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  }
+}
+
+class _RoundAction extends StatelessWidget {
+  final bool tvMode;
+  final IconData icon;
+  final bool active;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _RoundAction({required this.tvMode, required this.icon, required this.active, required this.tooltip, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = VidPalette.of(context);
+    return _Focusable(
+      tvMode: tvMode,
+      onTap: onTap,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: active ? VidColors.accent.withValues(alpha: 0.2) : p.card,
+            border: Border.all(color: active ? VidColors.accent.withValues(alpha: 0.7) : p.stroke, width: 0.9),
+          ),
+          child: Icon(icon, color: active ? VidColors.accentBright : p.text, size: 23),
+        ),
+      ),
+    );
+  }
+}
+
+class _FocusableCircle extends StatelessWidget {
+  final bool tvMode;
+  final bool autofocus;
+  final VoidCallback onTap;
+  final Widget child;
+  const _FocusableCircle({required this.tvMode, this.autofocus = false, required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) => _Focusable(tvMode: tvMode, autofocus: autofocus, onTap: onTap, child: child);
+}
+
+/// TV 焦点放大 + 键盘确认（手机端直接透传）
+class _Focusable extends StatefulWidget {
+  final bool tvMode;
+  final bool autofocus;
+  final VoidCallback onTap;
+  final Widget child;
+  const _Focusable({required this.tvMode, this.autofocus = false, required this.onTap, required this.child});
+
+  @override
+  State<_Focusable> createState() => _FocusableState();
+}
+
+class _FocusableState extends State<_Focusable> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.tvMode) return GestureDetector(onTap: widget.onTap, child: widget.child);
+    return Focus(
+      autofocus: widget.autofocus,
+      onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: (node, e) {
+        if (e is KeyDownEvent &&
+            (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+          widget.onTap();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _focused ? 1.06 : 1.0,
+          duration: const Duration(milliseconds: 130),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 130),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: _focused ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.5), blurRadius: 16)] : null,
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}

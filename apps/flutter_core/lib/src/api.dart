@@ -1,0 +1,240 @@
+// VidNest 服务端 API 客户端（仅认证 + 跨设备配置同步 + 可选云端媒体库；媒体由客户端直连）
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+
+class ApiException implements Exception {
+  final int status;
+  final String message;
+  const ApiException(this.status, this.message);
+  @override
+  String toString() => 'HTTP $status: $message';
+}
+
+class TokenResponse {
+  final AuthTokens tokens;
+  final AuthUser user;
+  const TokenResponse(this.tokens, this.user);
+}
+
+class VidNestApi {
+  String baseUrl;
+  AuthTokens? tokens;
+  final http.Client _client;
+
+  VidNestApi({this.baseUrl = 'http://127.0.0.1:8080', http.Client? client}) : _client = client ?? http.Client();
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final base = baseUrl.replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse('$base$path');
+    return query == null ? uri : uri.replace(queryParameters: {...uri.queryParameters, ...query});
+  }
+
+  Map<String, String> _headers({bool json = true, bool auth = true}) => {
+        if (json) 'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        if (auth && tokens != null && tokens!.access.isNotEmpty) 'Authorization': 'Bearer ${tokens!.access}',
+      };
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Object? body,
+    bool auth = true,
+    bool retry = true,
+  }) async {
+    final uri = _uri(path);
+    final headers = _headers(auth: auth);
+    final payload = body == null ? null : jsonEncode(body);
+    http.Response res;
+    switch (method) {
+      case 'GET':
+        res = await _client.get(uri, headers: headers);
+        break;
+      case 'PUT':
+        res = await _client.put(uri, headers: headers, body: payload ?? '{}');
+        break;
+      case 'DELETE':
+        res = await _client.delete(uri, headers: headers);
+        break;
+      default:
+        res = await _client.post(uri, headers: headers, body: payload ?? '{}');
+    }
+    if (res.statusCode == 401 && retry && auth && tokens != null && !path.startsWith('/auth/')) {
+      if (await refresh()) {
+        return _request(method, path, body: body, auth: auth, retry: false);
+      }
+      tokens = null;
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      final text = _snippet(res.body);
+      throw ApiException(res.statusCode, text.isEmpty ? '请求失败' : text);
+    }
+    if (res.body.isEmpty) return <String, dynamic>{};
+    final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    return <String, dynamic>{'data': decoded};
+  }
+
+  String _snippet(String body) {
+    final text = body.trim();
+    if (text.isEmpty) return '';
+    try {
+      final j = jsonDecode(text);
+      if (j is Map) {
+        final msg = j['message'] ?? j['error'];
+        if (msg != null) return '$msg';
+      }
+    } catch (_) {}
+    return text.length > 160 ? text.substring(0, 160) : text;
+  }
+
+  /// 健康检查：登录页 / 设置页的「测试连接」
+  Future<({bool ok, String detail})> health({String? overrideBase}) async {
+    final base = (overrideBase == null || overrideBase.isEmpty) ? baseUrl : overrideBase;
+    try {
+      final uri = Uri.parse('${base.replaceAll(RegExp(r'/+$'), '')}/api/health');
+      final res = await _client.get(uri).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final j = jsonDecode(res.body);
+        if (j is Map && j['service'] == 'vidnest') return (ok: true, detail: '服务端已就绪');
+      }
+      return (ok: false, detail: 'HTTP ${res.statusCode}：不是 VidNest 服务端');
+    } on TimeoutException {
+      return (ok: false, detail: '连接超时（6 秒）');
+    } catch (_) {
+      return (ok: false, detail: '无法连接（容器未启动 / 地址端口不对 / 被防火墙拦截）');
+    }
+  }
+
+  Future<TokenResponse> _auth(String action, String username, String password, String deviceId) async {
+    final data = await _request('POST', '/api/auth/$action', auth: false, body: {
+      'username': username,
+      'password': password,
+      'device_id': deviceId,
+    });
+    final t = AuthTokens(access: str(data['access_token']), refresh: str(data['refresh_token']));
+    if (t.access.isEmpty) throw const ApiException(500, '服务端未返回登录令牌');
+    tokens = t;
+    final u = data['user'];
+    final user = u is Map ? AuthUser.fromJson(Map<String, dynamic>.from(u)) : const AuthUser(id: '', username: '', role: 'member');
+    return TokenResponse(t, user);
+  }
+
+  Future<TokenResponse> login(String username, String password, String deviceId) =>
+      _auth('login', username, password, deviceId);
+
+  Future<TokenResponse> register(String username, String password, String deviceId) =>
+      _auth('register', username, password, deviceId);
+
+  Future<AuthUser> me() async {
+    final data = await _request('GET', '/api/auth/me');
+    return AuthUser.fromJson(data);
+  }
+
+  Future<void> logout({bool all = false}) async {
+    try {
+      await _request('POST', '/api/auth/logout${all ? '?all=true' : ''}', body: const {});
+    } catch (_) {}
+    tokens = null;
+  }
+
+  Future<bool> refresh() async {
+    final rt = tokens?.refresh ?? '';
+    if (rt.isEmpty) return false;
+    try {
+      final data = await _request('POST', '/api/auth/refresh', auth: false, body: {'refresh_token': rt});
+      final t = AuthTokens(access: str(data['access_token']), refresh: str(data['refresh_token']));
+      if (t.access.isEmpty) return false;
+      tokens = t;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---------- 跨设备配置同步 ----------
+  Future<List<Map<String, dynamic>>> listConfigs() async {
+    final data = await _request('GET', '/api/config');
+    final items = data['items'];
+    if (items is! List) return const [];
+    return items.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<Map<String, dynamic>> putConfig(
+    String key, {
+    required Map<String, dynamic> payload,
+    int version = 0,
+    bool syncEnabled = true,
+    String deviceId = '',
+  }) {
+    return _request('PUT', '/api/config/${Uri.encodeComponent(key)}', body: {
+      'payload': payload,
+      'version': version,
+      'sync_enabled': syncEnabled,
+      'device_id': deviceId,
+    });
+  }
+
+  // ---------- 播放进度与媒体令牌（可选，仅登录后使用云端媒体库时） ----------
+  Future<String> mediaToken(String itemId, String scope) async {
+    final data = await _request('POST', '/api/media/token', body: {'item_id': itemId, 'scope': scope});
+    return str(data['token']);
+  }
+
+  Future<String> directStreamUrl(String itemId) async {
+    final mt = await mediaToken(itemId, 'direct');
+    final base = baseUrl.replaceAll(RegExp(r'/+$'), '');
+    return '$base/api/stream/$itemId/direct?mt=${Uri.encodeQueryComponent(mt)}';
+  }
+
+  Future<PlaybackStateInfo> state(String itemId) async {
+    final data = await _request('GET', '/api/playback/$itemId/state');
+    return PlaybackStateInfo.fromJson(data);
+  }
+
+  Future<PlaybackStateInfo> saveState(
+    String itemId, {
+    required int positionMs,
+    required int durationMs,
+    required int version,
+    String deviceId = '',
+  }) async {
+    final data = await _request('PUT', '/api/playback/$itemId/state', body: {
+      'position_ms': positionMs,
+      'duration_ms': durationMs,
+      'version': version,
+      'device_id': deviceId,
+    });
+    return PlaybackStateInfo.fromJson(data);
+  }
+
+  Future<void> registerDevice(String id, String name, String platform) async {
+    await _request('POST', '/api/sync/devices', body: {'id': id, 'name': name, 'platform': platform});
+  }
+}
+
+class PlaybackStateInfo {
+  final int positionMs;
+  final int durationMs;
+  final bool played;
+  final bool favorite;
+  final int version;
+  const PlaybackStateInfo({
+    this.positionMs = 0,
+    this.durationMs = 0,
+    this.played = false,
+    this.favorite = false,
+    this.version = 0,
+  });
+  factory PlaybackStateInfo.fromJson(Map<String, dynamic> j) => PlaybackStateInfo(
+        positionMs: asInt(j['position_ms']),
+        durationMs: asInt(j['duration_ms']),
+        played: asBool(j['played']),
+        favorite: asBool(j['favorite']),
+        version: asInt(j['version']),
+      );
+}
