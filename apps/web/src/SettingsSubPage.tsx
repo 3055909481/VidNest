@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import type { ClientConfig } from './config'
 import DownloadsPanel from './DownloadsPanel'
 import { clearFinishedDownloads } from './downloads'
@@ -120,8 +121,9 @@ export default function SettingsSubPage(props: {
     ] })
   }
 
-  return (
-    <div className="vh-subpage">
+  return createPortal(
+    <div className="vh-subpage-mask" onClick={onClose}>
+    <div className="vh-subpage" role="dialog" aria-modal="true" aria-label={name} onClick={(e) => e.stopPropagation()}>
       <div className="vh-subhead">
         <button onClick={onClose} aria-label="返回"><IconChevronLeft size={19} /></button><h1>{name}</h1>
         {name === '下载' && <button className="right" onClick={() => { clearFinishedDownloads(); notify('已清除下载记录') }}>清除已完成</button>}
@@ -169,5 +171,7 @@ export default function SettingsSubPage(props: {
         ))}
       </div>
     </div>
+    </div>,
+    document.body,
   )
 }

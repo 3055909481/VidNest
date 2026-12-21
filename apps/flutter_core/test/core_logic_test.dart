@@ -220,6 +220,7 @@ void main() {
           {'Id': 'src-1'},
         ],
         'BackdropImageTags': ['tag'],
+        'Genres': ['动画', '动画', ' 奇幻 '],
       })!;
       expect(out.id, 'server:ms1:e-9');
       expect(out.sourceId, 'server:ms1');
@@ -234,12 +235,18 @@ void main() {
       expect(out.poster, contains('api_key=tk'));
       expect(out.backdrop, contains('/Images/Backdrop'));
       expect(out.showId, 'server:ms1:Severance');
+      expect(out.genres, ['动画', '奇幻']);
     });
 
     test('Plex 条目映射：取 Part key 作为 path', () {
       final out = MediaServerUrls.plexItemToLibraryItem(plex, 'pt', {
         'ratingKey': '42', 'title': 'Dune', 'type': 'movie', 'year': 2021, 'summary': 'desert',
         'rating': 8.1, 'thumb': '/library/metadata/42/thumb/1', 'art': '/library/metadata/42/art/1',
+        'Genre': [
+          {'tag': 'Animation'},
+          {'tag': 'Animation'},
+          {'tag': 'Sci-Fi'},
+        ],
         'Media': [
           {'Part': [
             {'key': '/library/parts/7/dune.mkv', 'size': 123456},
@@ -253,6 +260,7 @@ void main() {
       expect(out.kind, 'movie');
       expect(out.poster, contains('X-Plex-Token=pt'));
       expect(out.backdrop, contains('X-Plex-Token=pt'));
+      expect(out.genres, ['Animation', 'Sci-Fi']);
       expect(MediaServerUrls.plexItemToLibraryItem(plex, 'pt', {'ratingKey': '1', 'title': 'x'}), isNull);
     });
   });

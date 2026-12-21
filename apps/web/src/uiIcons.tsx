@@ -113,3 +113,58 @@ export function IconChevronDown({ size = 14, className, style }: IconProps) {
     </svg>
   )
 }
+
+/* ---------- 快捷筛选分类图标（统一线性风格，替代字符符号） ---------- */
+export function IconSparkle({ size = 16, className, style }: IconProps) {
+  return (
+    <svg {...line(size, className)} style={style}>
+      <path d="M12 3.6l1.8 4.9 4.9 1.8-4.9 1.8L12 17l-1.8-4.9L5.3 10.3l4.9-1.8z" />
+      <path d="M18.6 16.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" />
+    </svg>
+  )
+}
+
+export function IconFilm({ size = 16, className, style }: IconProps) {
+  return (
+    <svg {...line(size, className)} style={style}>
+      <rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.4" />
+      <path d="M8 4.6v14.8M16 4.6v14.8M3.4 9.4H8M16 9.4h4.6M3.4 14.6H8M16 14.6h4.6" />
+    </svg>
+  )
+}
+
+export function IconTvShows({ size = 16, className, style }: IconProps) {
+  return (
+    <svg {...line(size, className)} style={style}>
+      <rect x="3" y="4.6" width="18" height="12.6" rx="2.2" />
+      <path d="M8.6 20.4h6.8M10 8.6l4.2 2.4-4.2 2.4z" />
+    </svg>
+  )
+}
+
+export function IconClock({ size = 16, className, style }: IconProps) {
+  return (
+    <svg {...line(size, className)} style={style}>
+      <circle cx="12" cy="12" r="8.4" />
+      <path d="M12 7.4V12l3 1.8" />
+    </svg>
+  )
+}
+
+export function IconAnimation({ size = 16, className, style }: IconProps) {
+  return (
+    <svg {...line(size, className)} style={style}>
+      <circle cx="12" cy="12" r="8.4" />
+      <path d="M12 7.2l1.3 3.5 3.5 1.3-3.5 1.3L12 16.8l-1.3-3.5L7.2 12l3.5-1.3z" />
+    </svg>
+  )
+}
+
+export function IconDocumentary({ size = 16, className, style }: IconProps) {
+  return (
+    <svg {...line(size, className)} style={style}>
+      <path d="M6.4 3.8h7.2l4.2 4.2v12.2H6.4z" />
+      <path d="M13.4 3.8V8h4.4M9.2 12.4h5.6M9.2 15.6h3.8" />
+    </svg>
+  )
+}

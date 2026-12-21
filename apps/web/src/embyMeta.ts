@@ -4,6 +4,9 @@ import type { MediaChapter, SubtitleTrack } from './config'
 export interface EmbyItem {
   Id: string; Name: string; Path?: string; ProductionYear?: number
   CommunityRating?: number; Overview?: string
+  /** 服务器返回的类型标签（中文库为「动画/纪录片」，英文库为 Animation/Documentary） */
+  Genres?: string[]
+  GenreItems?: { Name?: string }[]
   Chapters?: { StartPositionTicks?: number; Name?: string }[]
   MediaSources?: {
     Id?: string; Size?: number
@@ -14,6 +17,20 @@ export interface EmbyItem {
 }
 export interface EmbyStream {
   Type?: string; Index?: number; Language?: string; DisplayTitle?: string; IsExternal?: boolean
+}
+
+/** 分类标签：优先 Genres 字符串数组，缺失时用 GenreItems[].Name 兜底；去空去重 */
+export function embyGenres(x: Pick<EmbyItem, 'Genres' | 'GenreItems'>): string[] {
+  const raw = x.Genres?.length
+    ? x.Genres
+    : (x.GenreItems ?? []).map((g) => g?.Name || '')
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const g of raw) {
+    const name = (g || '').trim()
+    if (name && !seen.has(name)) { seen.add(name); out.push(name) }
+  }
+  return out
 }
 
 /** 章节：StartPositionTicks 单位 100ns，换算为秒；优先 MediaSources[0].Chapters，其次顶层 */

@@ -702,16 +702,25 @@
 :root[data-platform="desktop"] .settings-page .form-actions button:hover { background: var(--d-hover); }
 :root[data-platform="desktop"] .settings-page .form-actions button.danger { color: #f87171 !important; }
 
-/* 设置子页（桌面居中弹窗） */
-:root[data-platform="desktop"] .vh-subpage {
-  inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(820px, calc(100vw - 96px)); max-width: none;
-  max-height: calc(100vh - 96px); margin: 0; overflow: auto;
-  background: var(--d-card-bg); border: 1px solid var(--d-line-strong); border-radius: 20px;
-  box-shadow: 0 32px 90px rgba(0, 0, 0, .6), 0 0 0 100vmax rgba(4, 6, 10, .6);
-  z-index: 75;
+/* 设置子页（桌面：独立遮罩 + 网格居中对话框；尺寸只用百分比相对遮罩，不依赖 transform / vw / vh） */
+:root[data-platform="desktop"] .vh-subpage-mask {
+  position: fixed; inset: 0; z-index: 75; box-sizing: border-box;
+  display: grid; place-items: center;
+  padding: clamp(16px, 3vh, 40px) clamp(16px, 3vw, 48px);
+  background: rgba(4, 6, 10, .62);
+  backdrop-filter: blur(8px) saturate(130%); -webkit-backdrop-filter: blur(8px) saturate(130%);
+  overflow: hidden;
 }
-:root[data-platform="desktop"][data-theme="light"] .vh-subpage { box-shadow: 0 32px 90px rgba(15, 23, 42, .25), 0 0 0 100vmax rgba(15, 23, 42, .35); }
+:root[data-platform="desktop"][data-theme="light"] .vh-subpage-mask { background: rgba(15, 23, 42, .36); }
+:root[data-platform="desktop"] .vh-subpage {
+  position: relative; inset: auto; top: auto; left: auto; right: auto; bottom: auto;
+  transform: none; margin: 0; z-index: 1;
+  width: 100%; max-width: 820px; height: auto; max-height: 100%; min-height: 0;
+  box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+  background: var(--d-card-bg); border: 1px solid var(--d-line-strong); border-radius: 20px;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, .6);
+}
+:root[data-platform="desktop"][data-theme="light"] .vh-subpage { box-shadow: 0 32px 90px rgba(15, 23, 42, .25); }
 :root[data-platform="desktop"] .vh-subhead {
   position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
   padding: 14px 20px; background: var(--d-card-bg); border-bottom: 1px solid var(--d-line);
@@ -1532,4 +1541,71 @@
   :root[data-platform="desktop"] .d-search-pill { flex-basis: 156px; }
   :root[data-platform="desktop"] .d-search-pill kbd { display: none; }
   :root[data-platform="desktop"] .d-lib-name { max-width: 76px; }
+}
+
+
+/* ==========================================================================
+   v1.16 布局健壮性：视口约束、无横向溢出、首行不压 Hero、分类胶囊精修
+   ========================================================================== */
+
+/* 防横向溢出：装饰光晕 / 缩放背景不再把页面撑宽 */
+:root[data-platform="desktop"] .app-shell { overflow-x: clip; }
+:root[data-platform="desktop"] .content { max-width: 100%; box-sizing: border-box; }
+:root[data-platform="desktop"] .home { overflow-x: clip; max-width: 100%; }
+
+/* 添加流程对话框：高度基于遮罩（已含安全内边距），任何缩放/分辨率都不超出窗口 */
+:root[data-platform="desktop"] .wizard-overlay,
+:root[data-platform="desktop"] .srv-flow-mask { box-sizing: border-box; }
+:root[data-platform="desktop"] .wizard,
+:root[data-platform="desktop"] .srv-flow-card { max-height: 100%; box-sizing: border-box; }
+
+/* 弹出菜单不超出窗口底部 */
+:root[data-platform="desktop"] .vh-menu { max-height: calc(100% - 96px); overflow-y: auto; box-sizing: border-box; }
+
+/* 首页：Hero 与首行内容不再重叠（避免「查看全部」与行标题压在亮画面上显得错位） */
+:root[data-platform="desktop"] .home > .vh-hero + .vh-row,
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row {
+  position: relative; z-index: 3; margin-top: 6px;
+}
+/* Hero 底部过渡更干净：紧贴页面底色，不露硬边 */
+:root[data-platform="desktop"] .vh-hero-shade {
+  background:
+    linear-gradient(90deg, rgba(5, 8, 12, .96) 0%, rgba(5, 8, 12, .84) 20%, rgba(5, 8, 12, .46) 46%, rgba(5, 8, 12, .08) 72%, transparent 100%),
+    linear-gradient(0deg, var(--d-bg) 0%, rgba(5, 8, 12, .86) 8%, rgba(5, 8, 12, .38) 26%, transparent 54%),
+    linear-gradient(180deg, rgba(5, 8, 12, .6) 0%, rgba(5, 8, 12, .12) 16%, transparent 30%);
+}
+
+/* 快捷分类 chips：克制的单层胶囊（去渐变/重投影/上浮，图标与文字同色系） */
+:root[data-platform="desktop"] .home .vh-quick-row {
+  padding: 0 clamp(32px, 4vw, 72px) 4px; gap: 8px; margin-bottom: 28px;
+  flex-wrap: wrap; overflow-x: visible;
+}
+:root[data-platform="desktop"] .home .vh-quick,
+:root[data-platform="desktop"][data-theme="light"] .home .vh-quick {
+  height: 34px; padding: 0 13px; gap: 6px; border-radius: 10px; margin: 0;
+  background: rgba(255, 255, 255, .045); border: 1px solid rgba(255, 255, 255, .075);
+  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  color: #b3bdc9; font-size: 12.5px; font-weight: 500; letter-spacing: 0;
+  transform: none;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+:root[data-platform="desktop"][data-theme="light"] .home .vh-quick {
+  background: rgba(15, 23, 42, .04); border-color: rgba(15, 23, 42, .075); color: #475569;
+}
+:root[data-platform="desktop"] .home .vh-quick-icon {
+  display: grid; place-items: center; width: 15px; height: 15px;
+  color: inherit; opacity: .6; font-size: 0;
+}
+:root[data-platform="desktop"] .home .vh-quick-icon svg { display: block; }
+:root[data-platform="desktop"] .home .vh-quick:hover,
+:root[data-platform="desktop"][data-theme="light"] .home .vh-quick:hover {
+  background: rgba(255, 255, 255, .09); border-color: rgba(255, 255, 255, .14);
+  color: #fff; transform: none;
+}
+:root[data-platform="desktop"][data-theme="light"] .home .vh-quick:hover {
+  background: rgba(15, 23, 42, .075); border-color: rgba(15, 23, 42, .12); color: #0f172a;
+}
+:root[data-platform="desktop"] .home .vh-quick:hover .vh-quick-icon { opacity: .9; }
+:root[data-platform="desktop"] .home .vh-quick:active {
+  background: rgba(255, 255, 255, .12);
 }

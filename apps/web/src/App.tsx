@@ -15,6 +15,7 @@ import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
 import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
 import { serverDisplayName } from './storageCatalog'
+import { matchesGenreSection } from './genres'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
@@ -23,7 +24,8 @@ import PopupMenu, { type MenuItem } from './PopupMenu'
 import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
 import {
-  IconChevronDown, IconDiscover, IconFolder, IconHome, IconMore, IconPanelLeft, IconSearch, IconServer, IconSettings, IconUser,
+  IconAnimation, IconChevronDown, IconClock, IconDiscover, IconDocumentary, IconFilm, IconFolder, IconHome, IconMore,
+  IconPanelLeft, IconSearch, IconServer, IconSettings, IconSparkle, IconTvShows, IconUser,
 } from './uiIcons'
 import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
@@ -234,9 +236,10 @@ export default function App() {
       case 'movies': return items.filter((i) => i.kind === 'movie')
       case 'shows': return items.filter((i) => i.kind === 'episode')
       case 'unwatched': return items.filter((i) => !playback[i.id]?.played)
-      case 'animation': return items.filter((i) => i.genres?.some((g) => /动画|Animation/i.test(g)))
-      case 'documentary': return items.filter((i) => i.genres?.some((g) => /纪录|Documentary/i.test(g)))
-      case 'variety': return items.filter((i) => i.genres?.some((g) => /综艺|Reality/i.test(g)))
+      case 'animation':
+      case 'documentary':
+      case 'variety':
+        return items.filter((i) => matchesGenreSection(i.genres, id))
       default: return items
     }
   }
@@ -944,12 +947,12 @@ function HomePage(props: {
 
       <div className="vh-quick-row">
         {([
-          ['recent', '最近添加', '✦'], ['movies', '电影', '▶'],
-          ['shows', '电视剧', '▤'], ['unwatched', '未观看', '◷'],
-          ['animation', '动画', '✿'], ['documentary', '纪录片', '◉'],
-        ] as [string, string, string][]).map(([id, label, icon]) => (
+          ['recent', '最近添加', IconSparkle], ['movies', '电影', IconFilm],
+          ['shows', '电视剧', IconTvShows], ['unwatched', '未观看', IconClock],
+          ['animation', '动画', IconAnimation], ['documentary', '纪录片', IconDocumentary],
+        ] as [string, string, typeof IconSparkle][]).map(([id, label, Icon]) => (
           <button className="vh-quick" key={id} onClick={() => onSection(id)}>
-            <span className="vh-quick-icon">{icon}</span><span>{label}</span>
+            <span className="vh-quick-icon"><Icon size={15} /></span><span>{label}</span>
           </button>
         ))}
       </div>

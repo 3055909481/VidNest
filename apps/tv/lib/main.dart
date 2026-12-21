@@ -255,67 +255,90 @@ class _TvShellState extends State<TvShell> {
       (Icons.dns_rounded, '影视服务器'),
       (Icons.settings_rounded, '设置'),
     ];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(52, 24, 52, 12),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(gradient: VidGradients.accent, borderRadius: BorderRadius.circular(12)),
-            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
-          ),
-          const SizedBox(width: 12),
-          const Text('VidNest', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
-          const SizedBox(width: 44),
-          for (var i = 0; i < tabs.length; i++) ...[
-            TvFocusable(
-              onTap: () => setState(() {
-                _tab = i;
-                _ambient = null;
-              }),
-              builder: (context, focused) {
-                final active = _tab == i;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  height: 44,
-                  padding: EdgeInsets.symmetric(horizontal: focused ? 22 : 18),
-                  decoration: BoxDecoration(
-                    color: active ? VidColors.accent.withValues(alpha: 0.2) : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: focused ? Colors.white : (active ? VidColors.accent.withValues(alpha: 0.55) : Colors.transparent),
-                      width: focused ? 2 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(tabs[i].$1, size: 19, color: active || focused ? Colors.white : VidColors.muted),
-                      const SizedBox(width: 8),
-                      Text(tabs[i].$2,
-                          style: TextStyle(color: active || focused ? Colors.white : VidColors.muted, fontSize: 15.5, fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500)),
-                    ],
-                  ),
-                );
-              },
+    return LayoutBuilder(builder: (context, constraints) {
+      // 10 尺主界面在 720p+ 保持大字号；低分辨率盒子（如 960x540）自动收紧间距与内边距，避免顶栏横向溢出
+      final compact = constraints.maxWidth < 1120;
+      final padH = compact ? 28.0 : 52.0;
+      final logoSize = compact ? 36.0 : 42.0;
+      final tabGap = compact ? 6.0 : 10.0;
+      return Padding(
+        padding: EdgeInsets.fromLTRB(padH, compact ? 16 : 24, padH, compact ? 8 : 12),
+        child: Row(
+          children: [
+            Container(
+              width: logoSize,
+              height: logoSize,
+              decoration: BoxDecoration(gradient: VidGradients.accent, borderRadius: BorderRadius.circular(12)),
+              child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: compact ? 24 : 28),
             ),
-            const SizedBox(width: 10),
+            SizedBox(width: compact ? 8 : 12),
+            if (!compact)
+              const Text('VidNest', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+            SizedBox(width: compact ? 16 : 44),
+            for (var i = 0; i < tabs.length; i++) ...[
+              TvFocusable(
+                onTap: () => setState(() {
+                  _tab = i;
+                  _ambient = null;
+                }),
+                builder: (context, focused) {
+                  final active = _tab == i;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    height: compact ? 40 : 44,
+                    padding: EdgeInsets.symmetric(horizontal: compact ? (focused ? 16 : 12) : (focused ? 22 : 18)),
+                    decoration: BoxDecoration(
+                      color: active ? VidColors.accent.withValues(alpha: 0.2) : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: focused ? Colors.white : (active ? VidColors.accent.withValues(alpha: 0.55) : Colors.transparent),
+                        width: focused ? 2 : 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(tabs[i].$1, size: compact ? 18 : 19, color: active || focused ? Colors.white : VidColors.muted),
+                        SizedBox(width: compact ? 6 : 8),
+                        Text(tabs[i].$2,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              color: active || focused ? Colors.white : VidColors.muted,
+                              fontSize: compact ? 14 : 15.5,
+                              fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500,
+                            )),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              SizedBox(width: tabGap),
+            ],
+            const SizedBox(width: 8),
+            const Spacer(),
+            Flexible(
+              child: state.loggedIn
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(width: 8, height: 8, decoration: const BoxDecoration(shape: BoxShape.circle, color: VidColors.accentBright)),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text('${state.user?.username ?? ''} · 已同步',
+                              maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: VidColors.muted, fontSize: 14)),
+                        ),
+                      ],
+                    )
+                  : const Text('游客模式 · 本地媒体库',
+                      maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: VidColors.muted, fontSize: 14)),
+            ),
           ],
-          const Spacer(),
-          if (state.loggedIn)
-            Row(
-              children: [
-                Container(width: 8, height: 8, decoration: const BoxDecoration(shape: BoxShape.circle, color: VidColors.accentBright)),
-                const SizedBox(width: 8),
-                Text('${state.user?.username ?? ''} · 已同步', style: const TextStyle(color: VidColors.muted, fontSize: 14)),
-              ],
-            )
-          else
-            const Text('游客模式 · 本地媒体库', style: TextStyle(color: VidColors.muted, fontSize: 14)),
-        ],
-      ),
-    );
+        ),
+      );
+    });
   }
 }
 

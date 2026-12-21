@@ -16,12 +16,13 @@ export type ImportStep = (step: string) => void
 export const FOLDER_CONCURRENCY = 4
 
 function serverMeta(v: VideoFile): MetaResult | null {
-  if (!v.title && !v.poster && !v.rating && !v.overview && !v.year) return null
+  const genres = (v.genres ?? []).map((g) => g.trim()).filter(Boolean)
+  if (!v.title && !v.poster && !v.rating && !v.overview && !v.year && !genres.length) return null
   return {
     tmdbId: 0, // 0 为假值，makeItem 会回落到文件名里的 [tmdbid=]
     title: v.title || v.name,
     year: v.year, poster: v.poster, backdrop: v.poster,
-    overview: v.overview, rating: v.rating, genres: [], cast: [],
+    overview: v.overview, rating: v.rating, genres, cast: [],
   }
 }
 

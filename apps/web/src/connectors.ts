@@ -10,7 +10,7 @@ import {
   serverBaseCandidates, serviceReachable, mapLimit, candidateConfig, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
 import type { FileSource, MediaChapter, MediaServer, SubtitleTrack } from './config'
-import { embyChapters, embySubtitles, embySubtitleUrl, type EmbyItem } from './embyMeta'
+import { embyChapters, embyGenres, embySubtitles, embySubtitleUrl, type EmbyItem } from './embyMeta'
 import {
   detectProtocol, parseRetryAfter, cooldownRemaining, rateLimitMessage, privateProtocolHint,
   probePaths, protocolLabel, type ServerProtocol,
@@ -24,6 +24,8 @@ export interface DirEntry { path: string; name: string; isDir: boolean; size?: n
 export interface VideoFile {
   path: string; name: string; size: number
   poster?: string; title?: string; year?: number; rating?: number; overview?: string
+  /** 影视服务器自带的分类标签（用于首页「动画 / 纪录片 / 综艺」等分类筛选） */
+  genres?: string[]
   chapters?: MediaChapter[]
   subtitles?: SubtitleTrack[]
   mediaSourceId?: string
@@ -690,13 +692,15 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     const list = r.json().MediaContainer?.Metadata ?? []
     return list.flatMap((x: {
       title?: string; year?: number; rating?: number; summary?: string; thumb?: string
-      Media?: { Part?: { key?: string; size?: number }[] }[]
+      Genre?: { tag?: string }[]
+      Media?: { Part?: { key?: string; size?: number; file?: string }[] }[]
     }) => {
       const part = x.Media?.[0]?.Part?.[0]
       if (!part?.key) return []
+      const genres = (x.Genre ?? []).map((g) => (g?.tag || '').trim()).filter((g, i, arr) => !!g && arr.indexOf(g) === i)
       return [{
         path: part.key, name: x.title || part.key.split('/').pop() || '', size: part.size ?? 0,
-        title: x.title, year: x.year, rating: x.rating, overview: x.summary,
+        title: x.title, year: x.year, rating: x.rating, overview: x.summary, genres,
         poster: x.thumb ? `${serverBase(ms)}${x.thumb}?X-Plex-Token=${encodeURIComponent(token)}` : '',
       }]
     })
@@ -719,6 +723,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
     size: x.MediaSources?.[0]?.Size ?? 0,
     title: x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
+    genres: embyGenres(x),
     poster: `${serverBase(ms)}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440`,
     chapters: embyChapters(x),
     subtitles: embySubtitles(x),

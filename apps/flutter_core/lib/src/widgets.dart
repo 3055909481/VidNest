@@ -338,7 +338,10 @@ class VinPrimaryButton extends StatelessWidget {
                 Icon(icon, color: Colors.white, size: 19),
                 const SizedBox(width: 7),
               ],
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700, letterSpacing: 0.1)),
+              Flexible(
+                child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false,
+                    style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700, letterSpacing: 0.1)),
+              ),
             ],
           ),
         ),
@@ -373,7 +376,10 @@ class VinGhostButton extends StatelessWidget {
           mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
           children: [
             if (icon != null) ...[Icon(icon, color: p.text, size: 18), const SizedBox(width: 6)],
-            Text(label, style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w600)),
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false,
+                  style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w600)),
+            ),
           ],
         ),
       ),

@@ -160,3 +160,6 @@
 .vh-hero-play { background: #fff; color: #111; border: none; }
 .vh-hero-more { background: rgba(255, 255, 255, .16); color: #fff; border: 1px solid rgba(255, 255, 255, .18);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+
+/* 设置子页外层：移动端不产生盒子，保持原有全屏子页；桌面端在 desktop.css 中改为遮罩网格 */
+.vh-subpage-mask { display: contents; }

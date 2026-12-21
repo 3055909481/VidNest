@@ -149,6 +149,10 @@ class MediaServerUrls {
     final poster = '$root/Items/${Uri.encodeComponent(id)}/Images/Primary'
         '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=440';
     final overview = str(x['Overview'] ?? x['overview']).trim();
+    final rawGenres = x['Genres'] ?? x['genres'];
+    final genres = rawGenres is List
+        ? rawGenres.map((e) => str(e).trim()).where((e) => e.isNotEmpty).toSet().toList()
+        : <String>[];
     final title = type == 'Episode' && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
     final kind = type == 'Episode' ? 'episode' : 'movie';
     final parsed = parseVideoName(name.isEmpty ? title : name);
@@ -170,6 +174,7 @@ class MediaServerUrls {
           : null,
       overview: overview.isEmpty ? null : overview,
       rating: asDouble(x['CommunityRating']),
+      genres: genres.isEmpty ? null : genres,
       addedAt: DateTime.now().millisecondsSinceEpoch,
       mediaSourceId: mediaSourceId,
     );
@@ -193,6 +198,14 @@ class MediaServerUrls {
     final type = str(x['type']);
     final thumb = str(x['thumb']);
     final art = str(x['art']);
+    final rawGenre = x['Genre'] ?? x['genre'];
+    final pGenres = rawGenre is List
+        ? rawGenre
+            .map((e) => e is Map ? str(e['tag']).trim() : str(e).trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList()
+        : <String>[];
     final root = base(ms);
     final parsed = parseVideoName(title);
     return LibraryItem(
@@ -210,6 +223,7 @@ class MediaServerUrls {
       backdrop: art.isNotEmpty ? '$root$art?X-Plex-Token=${Uri.encodeQueryComponent(token)}' : null,
       overview: str(x['summary']).trim().isEmpty ? null : str(x['summary']).trim(),
       rating: asDouble(x['rating']),
+      genres: pGenres.isEmpty ? null : pGenres,
       addedAt: DateTime.now().millisecondsSinceEpoch,
     );
   }
