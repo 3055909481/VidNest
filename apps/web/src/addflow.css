@@ -144,3 +144,19 @@
 .srv-flow-mask { display: block; }
 .srv-flow-card { display: block; background: transparent; border: none; box-shadow: none; border-radius: 0; margin: 0; }
 .srv-flow-body { padding: 6px 16px 26px; }
+
+.d-brand-pill, .d-search-pill { display: none; }
+
+
+/* 移动端 Hero 行动按钮与引导语（桌面端在 desktop.css 中覆盖为 Netflix 风） */
+.vh-hero-shade { display: none; }
+.vh-hero-kicker { display: flex; align-items: center; justify-content: center; gap: 7px; margin-bottom: 8px;
+  color: #2fd6cc; font-size: 11.5px; font-weight: 700; letter-spacing: .1em; }
+.vh-hero-kicker::before { content: ''; width: 16px; height: 2px; border-radius: 2px; background: #2fd6cc; }
+.vh-hero-actions { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px; }
+.vh-hero-play, .vh-hero-more { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 42px; padding: 0 20px; border-radius: 999px; font-family: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.vh-hero-play { background: #fff; color: #111; border: none; }
+.vh-hero-more { background: rgba(255, 255, 255, .16); color: #fff; border: 1px solid rgba(255, 255, 255, .18);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }

@@ -22,7 +22,9 @@ import DiscoverPage from './DiscoverPage'
 import PopupMenu, { type MenuItem } from './PopupMenu'
 import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
-import { IconPanelLeft } from './uiIcons'
+import {
+  IconDiscover, IconFolder, IconHome, IconMore, IconPanelLeft, IconSearch, IconServer, IconSettings, IconUser,
+} from './uiIcons'
 import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
 
@@ -505,32 +507,37 @@ export default function App() {
     <div className="app-shell">
       {hero && <div className="ambient" style={{ backgroundImage: `url(${posterOf(hero)})` }} />}
       <header className="topbar" data-tab={tab} data-scrolled={scrolled ? '1' : '0'}>
+        <span className="d-brand-pill" aria-label="VidNest">
+          <span className="side-mark">V</span><span className="d-brand-name">VidNest</span>
+        </span>
+        <button className="d-search-pill" onClick={() => setSearchOpen(true)} aria-label="搜索媒体库">
+          <IconSearch size={16} /><span>搜索影片、剧集、演员…</span><kbd>Ctrl K</kbd>
+        </button>
         {tab === 'home' ? (
           <>
             <button className="vh-account" onClick={() => setMenu('account')}>
               <span className="vh-avatar lib">{activeLibrary
                 ? (activeLibrary.kind === 'plex' ? 'P' : activeLibrary.kind === 'jellyfin' ? 'J' : '▶')
-                : '▣'}</span>
+                : <IconFolder size={15} />}</span>
               <span>{activeName}</span>
             </button>
-            <button className="vh-desktop-search" onClick={() => setSearchOpen(true)}>⌕ 搜索</button>
             <span className="vh-spacer" />
-            <button className="vh-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-            <button className="vh-circle" onClick={() => setMenu('more')}>···</button>
+            <button className="vh-circle vh-search-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><IconSearch size={18} /></button>
+            <button className="vh-circle" onClick={() => setMenu('more')} aria-label="更多"><IconMore size={19} /></button>
           </>
         ) : tab === 'discover' ? (
           <>
             <span className="vh-logo">V</span>
             <span className="vh-title">发现</span>
             <span className="vh-spacer" />
-            <button className="vh-circle" onClick={() => setSearchOpen(true)} aria-label="搜索">⌕</button>
+            <button className="vh-circle vh-search-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><IconSearch size={18} /></button>
           </>
         ) : tab === 'sources' ? (
           <>
             <button className="vh-top-link" onClick={() => notify('使用教程：文件源 → 添加/修改文件源 → 添加存储')}>使用教程</button>
             <span className="vh-title">文件源</span>
             <span className="vh-spacer" />
-            <button className="vh-circle" onClick={() => setMenu('sources')}>···</button>
+            <button className="vh-circle" onClick={() => setMenu('sources')} aria-label="文件源菜单"><IconMore size={19} /></button>
           </>
         ) : tab === 'servers' ? (
           <>
@@ -539,28 +546,28 @@ export default function App() {
             </button>
             <span className="vh-title">影视服务器</span>
             <span className="vh-spacer" />
-            <button className="vh-circle" onClick={() => setMenu('servers')}>···</button>
+            <button className="vh-circle" onClick={() => setMenu('servers')} aria-label="服务器菜单"><IconMore size={19} /></button>
           </>
         ) : (
           <>
             <span className="vh-logo">V</span>
             <span className="vh-title">设置</span>
             <span className="vh-spacer" />
-            <button className="vh-circle" onClick={() => notify('扫码登录：请用 Windows / Android 客户端扫码')}>▦</button>
+            <button className="vh-circle" onClick={() => setMenu('account')} aria-label="账号与同步"><IconUser size={18} /></button>
           </>
         )}
       </header>
-      <nav className="tabbar">
+      <nav className="tabbar" aria-label="主导航">
         <div className="side-brand" aria-hidden="true">
           <span className="side-mark">V</span>
           <span className="side-brand-text">VidNest</span>
         </div>
         {([
-          ['home', '媒体库', '▶'], ['discover', '发现', '✦'], ['sources', '文件源', '▣'],
-          ['servers', '服务器', '⬡'], ['settings', '设置', '⚙'],
-        ] as [Tab, string, string][]).map(([id, label, icon]) => (
-          <button key={id} className={tab === id ? 'tab active' : 'tab'} title={label} onClick={() => switchTab(id)}>
-            <span className="tab-icon">{icon}</span><span>{label}</span>
+          ['home', '媒体库', IconHome], ['discover', '发现', IconDiscover], ['sources', '文件源', IconFolder],
+          ['servers', '服务器', IconServer], ['settings', '设置', IconSettings],
+        ] as [Tab, string, typeof IconHome][]).map(([id, label, Icon]) => (
+          <button key={id} className={tab === id ? 'tab active' : 'tab'} title={label} aria-label={label} data-label={label} onClick={() => switchTab(id)}>
+            <span className="tab-icon"><Icon size={19} /></span><span>{label}</span>
           </button>
         ))}
         <div className="vh-sidebar-servers">
@@ -845,10 +852,12 @@ function HomePage(props: {
   if (!all.length) {
     return (
       <div className="empty-hero">
-        <div className="empty-logo">▶</div>
-        <h1>打造你的私人影视库</h1>
-        <p>连接 NAS、网盘或影视服务器，自动识别影片并生成海报墙</p>
-        <button className="primary" onClick={onAdd}>添加存储</button>
+        <div className="empty-logo">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" /></svg>
+        </div>
+        <h1>欢迎使用 VidNest</h1>
+        <p>连接你的媒体服务器、网盘或 NAS 文件夹，自动整理成私人海报墙。<br />无需登录即可使用，登录后配置会在各设备间同步。</p>
+        <button className="primary empty-cta" onClick={onAdd}>＋ 前往添加媒体源</button>
         {servers.length > 0 && <div className="empty-hint vh-import-status">
           {importState?.phase === 'loading'
             ? <div className="vh-import-running"><span className="vh-spinner" /> 正在读取：{importState.step}（每步最多 9 秒，请稍候）</div>

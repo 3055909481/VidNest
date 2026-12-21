@@ -1035,3 +1035,301 @@
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row { margin-top: 20px; }
 :root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots { bottom: 38px; }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-info { padding-bottom: clamp(42px, 6vh, 64px); }
+
+/* ==========================================================================
+   悬浮顶栏 + 液态玻璃设计系统（AinanPlayer 布局参考，玻璃质感升级）
+   - 左：品牌胶囊 + 当前媒体库；中：图标导航胶囊；右：搜索胶囊 + 圆形动作键
+   - 玻璃配方：深色烟熏底 + 左上柔光反射 + 清晰 1px 高光内沿 + 饱和背景模糊
+   ========================================================================== */
+:root[data-platform="desktop"] {
+  --glass-bg: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, .085) 0%, rgba(255, 255, 255, .028) 52%, rgba(255, 255, 255, .015) 100%),
+    rgba(14, 18, 26, .56);
+  --glass-bg-hover: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .24) 0%, rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, .045) 52%, rgba(255, 255, 255, .025) 100%),
+    rgba(18, 23, 32, .6);
+  --glass-border: rgba(255, 255, 255, .13);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 0 1px rgba(255, 255, 255, .045),
+    inset 0 -1px 0 rgba(0, 0, 0, .32), 0 12px 32px rgba(0, 0, 0, .36);
+  --glass-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 0 0 1px rgba(255, 255, 255, .07),
+    inset 0 -1px 0 rgba(0, 0, 0, .32), 0 16px 38px rgba(0, 0, 0, .44);
+  --glass-blur: blur(28px) saturate(190%) brightness(1.05);
+}
+:root[data-platform="desktop"][data-theme="light"] {
+  --glass-bg: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .95) 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, .86) 0%, rgba(255, 255, 255, .64) 55%, rgba(255, 255, 255, .58) 100%),
+    rgba(255, 255, 255, .42);
+  --glass-bg-hover: radial-gradient(120% 160% at 18% -30%, #fff 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, .96) 0%, rgba(255, 255, 255, .78) 100%),
+    rgba(255, 255, 255, .5);
+  --glass-border: rgba(15, 23, 42, .09);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .98), inset 0 0 0 1px rgba(255, 255, 255, .5), 0 10px 26px rgba(15, 23, 42, .1);
+  --glass-shadow-hover: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(255, 255, 255, .7), 0 14px 32px rgba(15, 23, 42, .16);
+  --glass-blur: blur(26px) saturate(185%) brightness(1.02);
+}
+
+/* 背景：更柔和的氛围光 + 暗角 */
+:root[data-platform="desktop"] .app-shell {
+  background:
+    radial-gradient(1100px 640px at 82% -6%, rgba(16, 185, 176, .055), transparent 62%),
+    radial-gradient(900px 600px at 4% 100%, rgba(59, 130, 246, .045), transparent 64%),
+    var(--d-bg);
+}
+:root[data-platform="desktop"] .ambient { opacity: .17; filter: blur(130px) saturate(1.25); inset: -18%; }
+:root[data-platform="desktop"][data-theme="light"] .ambient { opacity: .07; }
+:root[data-platform="desktop"][data-player="mpv"] .app-shell { background: transparent !important; }
+
+/* ---------- 顶部固定条：透明容器，内部元素各自为玻璃胶囊 ---------- */
+:root[data-platform="desktop"] .topbar {
+  position: fixed; top: 0; left: 0 !important; right: 0 !important; z-index: 56;
+  height: 74px; padding: 14px 20px 0; gap: 10px;
+  display: flex; align-items: center;
+  background: transparent !important; border: none !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  pointer-events: none;
+}
+:root[data-platform="desktop"] .topbar > * { pointer-events: auto; }
+:root[data-platform="desktop"] .topbar .vh-desktop-search { display: none !important; }
+:root[data-platform="desktop"] .topbar .vh-title,
+:root[data-platform="desktop"] .topbar .vh-logo { display: none !important; }
+:root[data-platform="desktop"] .topbar .vh-spacer { order: 2; flex: 1 1 auto; }
+
+/* 品牌胶囊 */
+:root[data-platform="desktop"] .d-brand-pill {
+  display: inline-flex; align-items: center; gap: 9px; flex: none; order: 0;
+  height: 44px; padding: 0 17px 0 7px; border-radius: 999px;
+  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  color: var(--d-text); font-size: 14px; font-weight: 680; letter-spacing: -.01em; white-space: nowrap;
+}
+:root[data-platform="desktop"] .d-brand-pill .side-mark {
+  width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; flex: none;
+  background: radial-gradient(120% 120% at 28% 0%, rgba(255, 255, 255, .45), transparent 46%), linear-gradient(145deg, #1bd3c8, #0a8d89);
+  color: #04201d; font-size: 14px; font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 4px 12px rgba(16, 185, 176, .38);
+}
+
+/* 当前媒体库 / 账号胶囊 */
+:root[data-platform="desktop"] .topbar > .vh-account,
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] .vh-account {
+  order: 1; flex: none; display: inline-flex; align-items: center; gap: 8px;
+  height: 44px; max-width: 240px; padding: 0 16px 0 6px; border-radius: 999px;
+  background: var(--glass-bg) !important; border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow); color: var(--d-text) !important;
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  transition: box-shadow .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .topbar > .vh-account:hover {
+  background: var(--glass-bg-hover) !important; box-shadow: var(--glass-shadow-hover); transform: translateY(-1px);
+}
+:root[data-platform="desktop"] .topbar .vh-account .vh-avatar {
+  width: 32px; height: 32px; font-size: 13px; flex: none;
+  background: radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, .4), transparent 48%), linear-gradient(150deg, #16c9bf, #0c7d8f);
+  color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4);
+}
+:root[data-platform="desktop"] .topbar .vh-account > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+/* 搜索胶囊 */
+:root[data-platform="desktop"] .d-search-pill {
+  order: 3; flex: 0 1 250px; min-width: 132px; height: 44px; padding: 0 12px 0 14px;
+  display: inline-flex; align-items: center; gap: 9px; border-radius: 999px;
+  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  color: var(--d-muted); font-family: inherit; font-size: 12.5px; font-weight: 500;
+  cursor: pointer; transition: color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .d-search-pill > span {
+  flex: 1; min-width: 0; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+:root[data-platform="desktop"] .d-search-pill kbd {
+  flex: none; font-family: inherit; font-size: 10.5px; line-height: 1;
+  color: var(--d-muted); padding: 4px 6px; border-radius: 6px;
+  border: 1px solid var(--glass-border); background: rgba(255, 255, 255, .06);
+}
+:root[data-platform="desktop"][data-theme="light"] .d-search-pill kbd { background: rgba(15, 23, 42, .05); }
+:root[data-platform="desktop"] .d-search-pill:hover {
+  color: var(--d-text); background: var(--glass-bg-hover); box-shadow: var(--glass-shadow-hover); transform: translateY(-1px);
+}
+
+/* 顶栏文字/圆形动作键 */
+:root[data-platform="desktop"] .topbar > .vh-top-link {
+  order: 4; flex: none; display: inline-flex; align-items: center;
+  height: 40px; padding: 0 16px; border-radius: 999px;
+  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  color: var(--d-muted); font-size: 12.5px; font-weight: 550;
+}
+:root[data-platform="desktop"] .topbar > .vh-top-link:hover { color: var(--d-text); background: var(--glass-bg-hover); }
+:root[data-platform="desktop"] .topbar > .vh-circle,
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] .vh-circle {
+  order: 5; flex: none; width: 42px !important; height: 42px !important; border-radius: 50%;
+  display: grid; place-items: center; padding: 0;
+  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  color: var(--d-muted) !important; font-size: 0;
+  transition: color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .topbar > .vh-circle:hover {
+  color: var(--d-text) !important; background: var(--glass-bg-hover); box-shadow: var(--glass-shadow-hover); transform: translateY(-1px);
+}
+:root[data-platform="desktop"] .topbar .vh-circle svg { display: block; }
+:root[data-platform="desktop"] .topbar .vh-search-circle { display: none !important; }
+
+/* ---------- 中上悬浮导航胶囊（替代桌面侧栏） ---------- */
+:root[data-platform="desktop"] .tabbar {
+  position: fixed; top: 20px; left: 50%; right: auto; bottom: auto; transform: translateX(-50%);
+  width: auto; height: 48px; max-width: none; display: flex; flex-direction: row;
+  align-items: center; justify-content: center; gap: 4px; padding: 5px;
+  border-radius: 999px; overflow: visible !important;
+  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  z-index: 60; transition: none;
+}
+:root[data-platform="desktop"][data-theme="light"] .tabbar { background: var(--glass-bg); }
+:root[data-platform="desktop"] .tabbar .side-brand,
+:root[data-platform="desktop"] .tabbar .vh-sidebar-servers { display: none !important; }
+:root[data-platform="desktop"] .tabbar .tab {
+  position: relative; display: grid; place-items: center; flex: none;
+  width: 38px; height: 38px; min-height: 0; padding: 0; gap: 0; border: none;
+  border-radius: 50%; background: transparent; color: var(--d-muted);
+  transition: background .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .tabbar .tab .tab-icon { display: grid; place-items: center; width: auto; font-size: inherit; line-height: 1; }
+:root[data-platform="desktop"] .tabbar .tab .tab-icon svg { display: block; }
+:root[data-platform="desktop"] .tabbar .tab span:last-child { display: none; }
+:root[data-platform="desktop"] .tabbar .tab:hover { background: rgba(255, 255, 255, .09); color: var(--d-text); }
+:root[data-platform="desktop"][data-theme="light"] .tabbar .tab:hover { background: rgba(15, 23, 42, .06); color: var(--d-text); }
+:root[data-platform="desktop"] .tabbar .tab.active {
+  color: #04201d;
+  background: radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, 1) 0%, rgba(206, 250, 245, .92) 58%, rgba(16, 185, 176, .82) 100%);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(16, 185, 176, .38), 0 0 0 1px rgba(255, 255, 255, .5);
+}
+:root[data-platform="desktop"][data-theme="light"] .tabbar .tab.active {
+  color: #fff;
+  background: radial-gradient(120% 130% at 30% 0%, rgba(255, 255, 255, .5), transparent 46%), linear-gradient(180deg, #14bdb4, #0a938e);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 5px 14px rgba(16, 185, 176, .32);
+}
+/* 图标悬停名称气泡 */
+:root[data-platform="desktop"] .tabbar .tab::after {
+  content: attr(data-label); position: absolute; top: calc(100% + 12px); left: 50%;
+  transform: translateX(-50%) translateY(-4px); opacity: 0; pointer-events: none;
+  padding: 5px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 550; white-space: nowrap;
+  color: var(--d-text); background: var(--glass-bg); border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  transition: opacity .16s ease, transform .16s ease; z-index: 70;
+}
+:root[data-platform="desktop"] .tabbar .tab:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* 收起状态不再改变导航形态 */
+:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar {
+  width: auto; padding: 5px; align-items: center;
+}
+:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab {
+  width: 38px; height: 38px; padding: 0; justify-content: center;
+}
+:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab .tab-icon { width: auto; font-size: inherit; }
+:root[data-platform="desktop"] .vh-side-toggle { display: none !important; }
+
+/* 内容区：不再为侧栏留白；页面统一居中 */
+:root[data-platform="desktop"] .content {
+  margin-left: 0 !important; padding: 88px 0 56px; max-width: none; width: auto;
+}
+:root[data-platform="desktop"] .content.tab-home { padding-top: 0; }
+:root[data-platform="desktop"][data-sidebar="collapsed"] .content { margin-left: 0 !important; }
+:root[data-platform="desktop"] .vh-menu-mask { left: 0 !important; width: 100% !important; }
+:root[data-platform="desktop"] .vh-menu { top: 78px; right: 20px; }
+:root[data-platform="desktop"] .vh-menu.left { left: 20px; right: auto; }
+
+/* ---------- 精致液态玻璃：Hero 次按钮 / 快捷筛选 ---------- */
+:root[data-platform="desktop"] .home .vh-hero-more {
+  background: radial-gradient(110% 150% at 20% 0%, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, .1) 0%, rgba(255, 255, 255, .025) 100%),
+    rgba(16, 20, 28, .44);
+  border: 1px solid rgba(255, 255, 255, .2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -1px 0 rgba(0, 0, 0, .28), 0 10px 28px rgba(0, 0, 0, .28);
+  backdrop-filter: blur(26px) saturate(185%); -webkit-backdrop-filter: blur(26px) saturate(185%);
+}
+:root[data-platform="desktop"] .home .vh-hero-more:hover {
+  background: radial-gradient(110% 150% at 20% 0%, rgba(255, 255, 255, .32) 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, .05) 100%),
+    rgba(22, 27, 36, .52);
+}
+:root[data-platform="desktop"] .home .vh-hero-play {
+  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0, 0, 0, .1), 0 12px 30px rgba(0, 0, 0, .38);
+}
+:root[data-platform="desktop"] .home .vh-quick {
+  background: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, .02) 100%),
+    rgba(15, 19, 27, .38);
+  border: 1px solid rgba(255, 255, 255, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 4px 14px rgba(0, 0, 0, .18);
+  backdrop-filter: blur(18px) saturate(170%); -webkit-backdrop-filter: blur(18px) saturate(170%);
+}
+:root[data-platform="desktop"] .home .vh-quick:hover {
+  background: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .2) 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, .04) 100%),
+    rgba(20, 25, 34, .48);
+  border-color: rgba(255, 255, 255, .17);
+}
+:root[data-platform="desktop"][data-theme="light"] .home .vh-quick {
+  background: radial-gradient(120% 160% at 18% -30%, #fff 0%, rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, rgba(255, 255, 255, .92), rgba(255, 255, 255, .68));
+  border-color: rgba(15, 23, 42, .08); color: #334155;
+  box-shadow: inset 0 1px 0 #fff, 0 3px 10px rgba(15, 23, 42, .06);
+}
+
+/* ---------- 欢迎空状态（AinanPlayer 居中构图） ---------- */
+:root[data-platform="desktop"] .content.tab-home > .empty-hero {
+  min-height: 100vh; margin: 0; padding: 132px 24px 72px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  background:
+    radial-gradient(900px 520px at 50% 34%, rgba(16, 185, 176, .13), transparent 62%),
+    radial-gradient(780px 520px at 78% 80%, rgba(59, 130, 246, .08), transparent 64%),
+    radial-gradient(700px 460px at 16% 74%, rgba(139, 92, 246, .06), transparent 66%);
+}
+:root[data-platform="desktop"] .content.tab-home > .empty-hero .empty-logo {
+  width: 86px; height: 86px; margin: 0 0 26px; border-radius: 26px;
+  display: grid; place-items: center; color: #eafffd;
+  background: radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, .3), transparent 50%),
+    linear-gradient(150deg, rgba(24, 205, 194, .5), rgba(10, 74, 112, .38)), rgba(14, 22, 30, .52);
+  border: 1px solid rgba(255, 255, 255, .18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 20px 50px rgba(16, 185, 176, .26), 0 0 0 9px rgba(16, 185, 176, .055);
+  backdrop-filter: blur(22px) saturate(175%); -webkit-backdrop-filter: blur(22px) saturate(175%);
+}
+:root[data-platform="desktop"] .content.tab-home > .empty-hero h1 {
+  margin: 0 0 14px; font-size: clamp(26px, 2.5vw, 34px); font-weight: 720; letter-spacing: -.025em; color: var(--d-text);
+}
+:root[data-platform="desktop"] .content.tab-home > .empty-hero p {
+  max-width: 540px; margin: 0 0 28px; color: var(--d-muted); font-size: 14px; line-height: 1.85;
+}
+:root[data-platform="desktop"] .empty-hero .empty-cta {
+  height: 44px; padding: 0 28px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .18);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 14px; font-weight: 650; color: #fff;
+  background: radial-gradient(100% 140% at 30% 0%, rgba(255, 255, 255, .38), transparent 52%), linear-gradient(180deg, #1fc7bd, #0c9a93);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 12px 28px rgba(16, 185, 176, .3);
+}
+:root[data-platform="desktop"] .empty-hero .empty-cta:hover { filter: brightness(1.07); transform: translateY(-1px); }
+:root[data-platform="desktop"] .empty-hero .empty-hint { max-width: 580px; margin-top: 28px; font-size: 12px; line-height: 1.7; color: var(--d-muted); }
+:root[data-platform="desktop"] .empty-hero .vh-import-status { max-width: 580px; margin: 24px auto 0; text-align: left; }
+:root[data-platform="desktop"][data-theme="light"] .content.tab-home > .empty-hero {
+  background:
+    radial-gradient(900px 520px at 50% 34%, rgba(16, 185, 176, .12), transparent 62%),
+    radial-gradient(780px 520px at 78% 80%, rgba(59, 130, 246, .07), transparent 64%);
+}
+:root[data-platform="desktop"][data-theme="light"] .content.tab-home > .empty-hero .empty-logo {
+  color: #fff;
+  background: radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, .65), transparent 50%), linear-gradient(150deg, #1bcfc4, #0d7f9e);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 18px 44px rgba(16, 185, 176, .28);
+}
+
+/* 窄桌面窗口：压缩搜索胶囊，避免与品牌/导航重叠 */
+@media (max-width: 1240px) {
+  :root[data-platform="desktop"] .d-search-pill { flex: 0 1 190px; }
+  :root[data-platform="desktop"] .d-search-pill kbd { display: none; }
+}
+@media (max-width: 1080px) {
+  :root[data-platform="desktop"] .d-brand-pill { padding: 0 6px; }
+  :root[data-platform="desktop"] .d-brand-pill .d-brand-name { display: none; }
+  :root[data-platform="desktop"] .d-search-pill { flex-basis: 160px; }
+}
