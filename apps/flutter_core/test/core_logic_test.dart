@@ -371,4 +371,121 @@ void main() {
       expect(normalizeServerBase('192.168.1.10:8080/'), 'http://192.168.1.10:8080');
     });
   });
+
+  group('home_sections 分类聚合', () {
+    LibraryItem mk(String id,
+        {List<String>? genres, String kind = 'movie', String? showId, String? title, int season = 1, int episode = 0, double rating = 7, String? poster}) =>
+        LibraryItem(
+          id: id, sourceId: 'server:ms1', path: id, name: '$id.mkv', title: title ?? id, kind: kind,
+          genres: genres, showId: showId,
+          season: kind == 'episode' ? season : null, episode: kind == 'episode' ? episode : null,
+          rating: rating, addedAt: 1, poster: poster ?? 'p$id',
+        );
+
+    test('dedupeBrowseItems：剧集按 showId 合并为一剧一卡，优先第一集', () {
+      final eps = [
+        mk('e2', genres: ['国产剧'], kind: 'episode', showId: 'server:ms1:tv1', title: '庆余年', episode: 2, rating: 8),
+        mk('e1', genres: ['国产剧'], kind: 'episode', showId: 'server:ms1:tv1', title: '庆余年', episode: 1, rating: 8),
+        mk('m1', genres: ['国产剧'], rating: 6),
+      ];
+      final out = dedupeBrowseItems(eps);
+      expect(out.length, 2);
+      expect(out.any((e) => e.id == 'e1'), isTrue);
+      expect(out.any((e) => e.id == 'e2'), isFalse);
+      expect(dedupeBrowseItems(eps, limit: 1).length, 1);
+      expect(dedupeBrowseItems(const []), isEmpty);
+    });
+
+    test('buildGenreRows：按真实 genres 聚合，剧集跨集合并分类，普通类型也识别', () {
+      final items = [
+        mk('m1', genres: ['华语电影', '剧情'], rating: 8.5),
+        mk('m2', genres: ['外语电影', '科幻'], rating: 9),
+        mk('m3', genres: ['华语电影', '剧情'], rating: 7.5),
+        mk('s1', kind: 'episode', showId: 'server:ms1:tv1', title: '国产剧A', episode: 1, rating: 8),
+        mk('s2', genres: ['国产剧'], kind: 'episode', showId: 'server:ms1:tv1', title: '国产剧A', episode: 2, rating: 8),
+        mk('s3', genres: ['国产剧'], kind: 'episode', showId: 'server:ms1:tv1', title: '国产剧A', episode: 3, rating: 8),
+      ];
+      final rows = buildGenreRows(items);
+      final by = {for (final r in rows) r.name: r.items};
+      expect(rows.first.name, '华语电影');
+      expect(by['华语电影']!.length, 2);
+      expect(by['国产剧']!.length, 1); // 同剧 3 集合并为一卡（s1 无 genres 但通过同剧 genre 并集归入）
+      expect(by['国产剧']!.first.id, 's1');
+      expect(by['剧情']!.length, 2);
+      expect(by['科幻']!.length, 1);
+      final rank = (String n) => rows.indexWhere((r) => r.name == n);
+      expect(rank('华语电影') < rank('剧情'), isTrue);
+      expect(buildGenreRows(items, maxRows: 2).length, 2);
+      // 分类全量页
+      expect(genreBrowseItems(items, '国产剧').length, 1);
+      expect(genreBrowseItems(items, '华语电影').length, 2);
+      expect(genreBrowseItems(items, '不存在'), isEmpty);
+    });
+
+    test('buildGenreRows：无任何 genres 时回退 电影 / 电视剧', () {
+      final rows = buildGenreRows([
+        mk('a'),
+        mk('b', kind: 'episode', showId: 'server:ms1:s', title: '某剧', episode: 1),
+        mk('c', kind: 'episode', showId: 'server:ms1:s', title: '某剧', episode: 2),
+      ]);
+      expect(rows.map((r) => r.name).toList(), ['电影', '电视剧']);
+      expect(rows[1].items.length, 1);
+      expect(buildGenreRows(const []), isEmpty);
+    });
+
+    test('pickHeroItems：按分类+类型轮转，剧集不重复占位', () {
+      final items = [
+        mk('a1', genres: ['动画', '奇幻'], rating: 9.2),
+        mk('a2', genres: ['动画', '奇幻'], rating: 8.1),
+        mk('b1', genres: ['剧情'], rating: 8.8),
+        mk('s1', genres: ['国产剧'], kind: 'episode', showId: 'server:ms1:tv', title: '某剧', episode: 1, rating: 8.5),
+        mk('s2', genres: ['国产剧'], kind: 'episode', showId: 'server:ms1:tv', title: '某剧', episode: 2, rating: 8.5),
+      ];
+      final heroes = pickHeroItems(items, limit: 4);
+      expect(heroes.length, 4);
+      expect(heroes.where((e) => e.showId == 'server:ms1:tv').length, 1);
+      expect(heroes.first.id, 'a1');
+    });
+  });
+
+  group('服务器名称：特殊字符 / emoji / 旧自动名清理', () {
+    test('decodeXmlEntities 还原 emoji 实体与常见转义', () {
+      expect(decodeXmlEntities('&#x1F3E0; 客厅 Emby'), '🏠 客厅 Emby');
+      expect(decodeXmlEntities('&#127968; 客厅 &amp; Emby &lt;4K&gt;'), '🏠 客厅 & Emby <4K>');
+      expect(decodeXmlEntities('客厅 Emby 🎬'), '客厅 Emby 🎬');
+      expect(decodeXmlEntities(''), '');
+    });
+
+    test('cleanServerName 保留 emoji / 特殊字符，仅清理旧自动名尾巴', () {
+      expect(cleanServerName('🏠 客厅 Emby'), '🏠 客厅 Emby');
+      expect(cleanServerName('客厅 · Emby'), '客厅 · Emby');
+      expect(cleanServerName('Emby · https://eb.zzm.li'), 'Emby');
+      expect(cleanServerName('Emby · eb.zzm.li:8096'), 'Emby');
+      expect(cleanServerName('https://eb.zzm.li'), '');
+      final ms = MediaServer(
+        id: 'x', name: 'Emby · https://eb.zzm.li', kind: ServerKind.emby,
+        host: 'eb.zzm.li', port: 8096, scheme: 'https', addedAt: 0,
+      );
+      expect(serverDisplayName(ms), 'Emby');
+      expect(serverDisplayName(ms.copyWith(name: '🎬 家庭影院 · NAS')), '🎬 家庭影院 · NAS');
+    });
+
+    test('Emby Episode：优先使用 Series 海报与 SeriesId showId，并合并剧集分类', () {
+      final ms = MediaServer(
+        id: 'ms1', name: 'Emby', kind: ServerKind.emby,
+        host: '192.168.1.10', port: 8096, scheme: 'http', addedAt: 0,
+      );
+      final out = MediaServerUrls.embyItemToLibraryItem(ms, 'tk', {
+        'Id': 'ep1', 'Name': '第1集', 'Type': 'Episode', 'SeriesId': 's1', 'SeriesName': '测试剧',
+        'SeriesPrimaryImageTag': 'tag1', 'ParentIndexNumber': 2, 'IndexNumber': 3, 'Genres': ['悬疑'],
+      }, seriesGenres: ['国产剧', '悬疑'])!;
+      expect(out.showId, 'server:ms1:s1');
+      expect(out.title, '测试剧');
+      expect(out.season, 2);
+      expect(out.episode, 3);
+      expect(out.poster, contains('/Items/s1/Images/Primary'));
+      expect(out.poster, contains('tag=tag1'));
+      expect(out.genres, containsAll(['悬疑', '国产剧']));
+    });
+  });
 }

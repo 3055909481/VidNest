@@ -216,7 +216,7 @@ class VidNestAppState extends ChangeNotifier {
       notifyListeners();
       final imported = await servers.importLibrary(withId);
       final saved = imported.server.copyWith(
-        name: _nameIfAuto(withId),
+        name: _nameIfAuto(imported.server),
         enabled: cfg.mediaServers.any((m) => m.id == id)
             ? cfg.mediaServers.firstWhere((m) => m.id == id).enabled
             : true,
@@ -243,10 +243,13 @@ class VidNestAppState extends ChangeNotifier {
     }
   }
 
-  /// 用户没有自定义名称时，优先用服务器返回的名字（如 Emby 的 ServerName）
+  /// 用户没有自定义名称时，优先用服务器返回的真实名称（如 Emby 的 ServerName，可含中文 / emoji / 特殊字符）
   String _nameIfAuto(MediaServer ms) {
-    final auto = ms.name.isEmpty || ms.name.startsWith('${serverSpecOf(ms.kind).label} · ');
-    if (auto && (ms.serverName ?? '').isNotEmpty) return ms.serverName!;
+    final raw = ms.name.trim();
+    final label = serverSpecOf(ms.kind).label;
+    final auto = raw.isEmpty || raw == label || raw.startsWith('$label · ') || cleanServerName(raw) != raw;
+    final serverName = (ms.serverName ?? '').trim();
+    if (auto && serverName.isNotEmpty) return serverName;
     return ms.name;
   }
 

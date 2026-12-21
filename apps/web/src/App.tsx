@@ -17,7 +17,7 @@ import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta
 import { cleanServerName, serverDisplayName, serverSpecOf } from './storageCatalog'
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
-import { homeRowItems, pickHeroes } from './homeMix'
+import { buildGenreRows, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
@@ -233,10 +233,14 @@ export default function App() {
   const playback = cfg.playback
 
   const sectionItems = (id: string): LibraryItem[] => {
+    if (id.startsWith('genre:')) {
+      const name = id.slice('genre:'.length)
+      return dedupeBrowseItems(items.filter((i) => (i.genres || []).some((g) => typeof g === 'string' && g.trim() === name)))
+    }
     switch (id) {
       case 'recent': return [...items].sort((a, b) => b.addedAt - a.addedAt)
-      case 'movies': return items.filter((i) => i.kind === 'movie')
-      case 'shows': return items.filter((i) => i.kind === 'episode')
+      case 'movies': return dedupeBrowseItems(items.filter((i) => i.kind === 'movie'))
+      case 'shows': return dedupeBrowseItems(items.filter((i) => i.kind === 'episode'))
       case 'unwatched': return items.filter((i) => !playback[i.id]?.played)
       case 'animation':
       case 'documentary':
@@ -639,7 +643,8 @@ export default function App() {
             onToggleServer={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
             onOpen={openDetail} onClose={() => setSearchOpen(false)} />
         ) : section ? (
-          <SectionGrid label={sections.find((s) => s.id === section)?.label || '全部影片'}
+          <SectionGrid label={sections.find((s) => s.id === section)?.label
+            || (section && section.startsWith('genre:') ? section.slice('genre:'.length) : '全部影片')}
             items={sectionItems(section)} onBack={() => setSection(null)} onOpen={openDetail} playback={playback} />
         ) : tab === 'discover' ? (
           <DiscoverPage items={items} playback={playback} onOpen={openDetail} onPlay={startPlay}
@@ -873,6 +878,8 @@ function HomePage(props: {
     (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
   const resume = continuing.length ? continuing : all.slice(0, 4)
   const visible = sections.filter((s) => s.visible)
+  const genreRows = buildGenreRows(all)
+  const genreNames = new Set(genreRows.map((r) => r.name))
 
   // Netflix 式自动轮播：悬停暂停，7 秒切换；单张或手动切换后重新计时
   const [heroPaused, setHeroPaused] = useState(false)
@@ -979,6 +986,13 @@ function HomePage(props: {
         </div>
       </section>}
 
+      {genreRows.map((row) => (
+        <section className="vh-row" key={`genre-${row.name}`}>
+          <div className="vh-row-head"><h2>{row.name}</h2><button className="link" onClick={() => onSection('genre:' + row.name)}>查看全部 ›</button></div>
+          <div className="row-scroll">{row.items.slice(0, 14).map(poster)}</div>
+        </section>
+      ))}
+
       <div className="vh-quick-row">
         {([
           ['recent', '最近添加', IconSparkle], ['movies', '电影', IconFilm],
@@ -993,12 +1007,14 @@ function HomePage(props: {
 
       <section className="vh-row">
         <div className="vh-row-head"><h2>我的媒体</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>
-        <div className="row-scroll">{homeRowItems(all, 14).map(poster)}</div>
+        <div className="row-scroll">{homeRowItems(dedupeBrowseItems(all), 14).map(poster)}</div>
       </section>
 
       {visible.map((sec) => {
+        // 分类行由真实 genres 动态生成；内置的电影/电视剧/动画等仅在无对应动态分类时补充，避免重复
+        if (sec.id === 'recent' || sec.id === 'movies' || sec.id === 'shows' || genreNames.has(sec.label)) return null
         const list = homeRowItems(sectionItems(sec.id), 14)
-        if (!list.length || sec.id === 'recent') return null
+        if (!list.length) return null
         return (
           <section className="vh-row" key={sec.id}>
             <div className="vh-row-head"><h2>{sec.label}</h2><button className="link" onClick={() => onSection(sec.id)}>查看全部 ›</button></div>

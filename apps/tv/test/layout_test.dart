@@ -31,4 +31,34 @@ void main() {
       expect(tester.takeException(), isNull, reason: '设置 @ $label');
     });
   }
+
+  testWidgets('TV 首页分类行：真实 genres 展示且不溢出', (WidgetTester tester) async {
+    for (final size in const [Size(960, 540), Size(1280, 720), Size(1920, 1080)]) {
+      await _freshTv(tester, size);
+      final st = tester.widget<VidNestTvApp>(find.byType(VidNestTvApp)).state;
+      st.cfg.mediaServers.add(MediaServer(
+        id: 'ms1', name: 'Emby · h', serverName: '🏠 客厅 Emby', kind: ServerKind.emby,
+        host: 'h', port: 8096, scheme: 'http', addedAt: 1, enabled: true,
+      ));
+      st.cfg.libraryIndex.addAll([
+        for (var i = 0; i < 3; i++)
+          LibraryItem(id: 'mv$i', sourceId: 'server:ms1', path: 'mv$i', name: 'mv$i.mkv',
+              title: '华语电影$i', kind: 'movie', genres: ['华语电影', '剧情'], rating: 8.0, addedAt: i + 1),
+        for (var i = 1; i <= 3; i++)
+          LibraryItem(id: 'ep$i', sourceId: 'server:ms1', path: 'ep$i', name: 'ep$i.mkv',
+              title: '庆余年', kind: 'episode', showId: 'server:ms1:tv1', season: 1, episode: i,
+              genres: i == 1 ? null : ['国产剧'], rating: 8.5, addedAt: 10 + i),
+      ]);
+      st.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'TV 分类行 @ $size');
+      expect(find.text('华语电影'), findsWidgets);
+      for (var k = 0; k < 5 && find.text('国产剧').evaluate().isEmpty; k++) {
+        await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -360));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull, reason: 'TV 滚动分类行 @ $size');
+      expect(find.text('国产剧'), findsWidgets);
+    }
+  });
 }

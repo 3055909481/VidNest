@@ -29,8 +29,23 @@ function serverMeta(v: VideoFile): MetaResult | null {
 /** 从服务器元数据生成 LibraryItem（无 TMDB Key 也能有海报/评分/简介） */
 export function serverItemToLibraryItem(ms: MediaServer, v: VideoFile): LibraryItem {
   const parsed = parseName(v.name)
-  // 服务器自带 Type 的剧集信息优先（Emby Episode / Plex episode）
-  const item = makeItem(serverSourceId(ms), v, parsed, serverMeta(v))
+  // 服务器自带类型 / 剧集归属 / 季集号优先于文件名解析结果
+  const metaParsed = v.kind
+    ? {
+        ...parsed,
+        kind: v.kind,
+        title: v.title || parsed.title,
+        season: v.season ?? parsed.season,
+        episode: v.episode ?? parsed.episode,
+      }
+    : parsed
+  const item = makeItem(serverSourceId(ms), v, metaParsed, serverMeta(v))
+  if (v.kind === 'episode') {
+    const showKey = (v.showId || v.title || '').trim()
+    if (showKey) item.showId = `${serverSourceId(ms)}:${showKey}`
+  }
+  if (v.kind && v.episode != null) item.episode = v.episode
+  if (v.kind === 'episode' && v.season != null) item.season = v.season
   if (v.chapters?.length) item.chapters = v.chapters
   if (v.subtitles?.length) item.subtitles = v.subtitles
   if (v.mediaSourceId) item.mediaSourceId = v.mediaSourceId

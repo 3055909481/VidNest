@@ -314,7 +314,12 @@ class _HomeTab extends StatelessWidget {
     final continueList = continueWatching(state.cfg);
     final width = MediaQuery.of(context).size.width;
     final cols = width >= 600 ? 4 : (width >= 420 ? 3 : 2);
-    final featured = [...visibleItems]..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    final browseItems = dedupeBrowseItems(visibleItems);
+    final picked = pickHeroItems(visibleItems, limit: 5);
+    final heroItems = picked.isNotEmpty
+        ? picked
+        : ([...visibleItems]..sort((a, b) => b.addedAt.compareTo(a.addedAt))).take(5).toList();
+    final genreRows = buildGenreRows(visibleItems, maxRows: 24);
 
     final header = Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
@@ -385,10 +390,10 @@ class _HomeTab extends StatelessWidget {
             SliverToBoxAdapter(
               child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _ImportBanner(state: state)),
             ),
-          if (featured.isNotEmpty)
+          if (heroItems.isNotEmpty)
             SliverToBoxAdapter(
               child: _HeroCarousel(
-                items: featured.take(5).toList(),
+                items: heroItems,
                 onTap: onOpenDetail,
               ),
             ),
@@ -412,12 +417,16 @@ class _HomeTab extends StatelessWidget {
               ),
             ),
           ],
+          for (final row in genreRows)
+            SliverToBoxAdapter(
+              child: _GenreRail(state: state, row: row, onOpenDetail: onOpenDetail),
+            ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: VinSectionTitle(
                 continueList.isNotEmpty ? '全部影片' : '最近添加',
-                subtitle: '共 ${visibleItems.length} 部',
+                subtitle: '共 ${browseItems.length} 部',
                 actionLabel: '搜索',
                 onAction: onGoDiscover,
               ),
@@ -434,7 +443,7 @@ class _HomeTab extends StatelessWidget {
               ),
               delegate: SliverChildBuilderDelegate(
                 (context, i) {
-                  final it = visibleItems[i];
+                  final it = browseItems[i];
                   final pb = state.cfg.playback[it.id];
                   return PosterCard(
                     item: it,
@@ -443,12 +452,161 @@ class _HomeTab extends StatelessWidget {
                     onTap: () => onOpenDetail(it),
                   );
                 },
-                childCount: visibleItems.length,
+                childCount: browseItems.length,
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 首页分类行：标题 + 横向海报（剧集一剧一卡）；点「全部」进入该分类全量网格
+class _GenreRail extends StatelessWidget {
+  final VidNestAppState state;
+  final GenreRow row;
+  final Future<void> Function(LibraryItem) onOpenDetail;
+  const _GenreRail({required this.state, required this.row, required this.onOpenDetail});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = VidPalette.of(context);
+    final width = MediaQuery.of(context).size.width;
+    final cols = width >= 600 ? 4 : 3;
+    final cardW = ((width - 32 - (cols - 1) * 12) / cols).clamp(84.0, 160.0);
+    final railH = cardW / 0.56 + 4;
+    final items = row.items;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 6, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  row.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.text, fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.3),
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.of(context).push(
+                  fadeRoute(_GenreItemsPage(state: state, genre: row.name)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(children: [
+                    Text('全部', style: TextStyle(color: p.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    Icon(Icons.chevron_right_rounded, color: p.muted, size: 17),
+                  ]),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: railH,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            physics: const BouncingScrollPhysics(),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, i) {
+              final it = items[i];
+              return SizedBox(
+                width: cardW,
+                child: PosterCard(
+                  item: it,
+                  heroTag: 'genre-${row.name}-${it.id}',
+                  onTap: () => onOpenDetail(it),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 分类全量页：按真实分类展示全部影片 / 剧集（已去重）
+class _GenreItemsPage extends StatelessWidget {
+  final VidNestAppState state;
+  final String genre;
+  const _GenreItemsPage({required this.state, required this.genre});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: state,
+      builder: (context, _) {
+        final p = VidPalette.of(context);
+        final width = MediaQuery.of(context).size.width;
+        final cols = width >= 600 ? 5 : (width >= 420 ? 4 : 3);
+        final items = genreBrowseItems(state.cfg.libraryIndex, genre);
+        return Scaffold(
+          backgroundColor: p.bg,
+          body: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 16, 8),
+                  child: Row(children: [
+                    VinCircleButton(
+                      icon: Icons.arrow_back_ios_new_rounded,
+                      onTap: () => Navigator.of(context).maybePop(),
+                      tooltip: '返回',
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(genre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.text, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+                        Text('共 ${items.length} 部', style: TextStyle(color: p.muted, fontSize: 12.5)),
+                      ]),
+                    ),
+                  ]),
+                ),
+                Expanded(
+                  child: items.isEmpty
+                      ? const VinEmptyState(
+                          icon: Icons.movie_filter_rounded,
+                          title: '这个分类还没有影片',
+                          message: '刷新媒体库后再试一次',
+                        )
+                      : GridView.builder(
+                          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 40),
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: cols,
+                            mainAxisSpacing: 18,
+                            crossAxisSpacing: 12,
+                            childAspectRatio: 0.56,
+                          ),
+                          itemCount: items.length,
+                          itemBuilder: (context, i) {
+                            final it = items[i];
+                            return PosterCard(
+                              item: it,
+                              heroTag: 'genre-all-${it.id}',
+                              onTap: () => Navigator.of(context).push(fadeRoute(DetailScreen(state: state, item: it))),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

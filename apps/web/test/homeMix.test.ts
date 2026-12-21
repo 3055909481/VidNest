@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { homeRowItems, pickHeroes, primaryGenre } from '../src/homeMix.ts'
+import { buildGenreRows, dedupeBrowseItems, homeRowItems, pickHeroes, primaryGenre } from '../src/homeMix.ts'
 import type { LibraryItem } from '../src/config.ts'
 
 function mk(id: string, genres: string[] | undefined, opts: Partial<LibraryItem> = {}): LibraryItem {
@@ -71,4 +71,58 @@ test('pickHeroes：无海报回落全集、空列表安全', () => {
   assert.equal(heroes.length, 2)
   assert.equal(heroes[0].id, 'y')
   assert.deepEqual(pickHeroes([], 5), [])
+})
+
+
+test('dedupeBrowseItems：剧集按 showId 合并为一剧一卡，优先有海报/第一集', () => {
+  const eps = [
+    mk('e2', ['国产剧'], { kind: 'episode', showId: 'server:ms1:tv1', title: '庆余年', season: 1, episode: 2, rating: 8 }),
+    mk('e1', ['国产剧'], { kind: 'episode', showId: 'server:ms1:tv1', title: '庆余年', season: 1, episode: 1, rating: 8 }),
+    mk('e3', ['国产剧'], { kind: 'episode', showId: 'server:ms1:tv2', title: '繁花', season: 1, episode: 1, rating: 9, poster: undefined }),
+    mk('m1', ['国产剧'], { kind: 'movie', rating: 6 }),
+  ]
+  const out = dedupeBrowseItems(eps)
+  assert.equal(out.length, 3)
+  assert.ok(out.some((x) => x.id === 'e1'))
+  assert.ok(!out.some((x) => x.id === 'e2'))
+  assert.ok(out.some((x) => x.id === 'e3'))
+  assert.equal(dedupeBrowseItems(eps, 2).length, 2)
+  assert.deepEqual(dedupeBrowseItems([]), [])
+})
+
+test('buildGenreRows：按真实 genres 聚合，剧集跨集合并分类，普通类型也识别', () => {
+  const items = [
+    mk('m1', ['华语电影', '剧情'], { rating: 8.5 }),
+    mk('m2', ['外语电影', '科幻'], { rating: 9 }),
+    mk('m3', ['华语电影', '剧情'], { rating: 7.5 }),
+    mk('s1', undefined, { kind: 'episode', showId: 'server:ms1:tv1', title: '国产剧A', season: 1, episode: 1, rating: 8 }),
+    mk('s2', ['国产剧'], { kind: 'episode', showId: 'server:ms1:tv1', title: '国产剧A', season: 1, episode: 2, rating: 8 }),
+    mk('s3', ['国产剧'], { kind: 'episode', showId: 'server:ms1:tv1', title: '国产剧A', season: 1, episode: 3, rating: 8 }),
+  ]
+  const rows = buildGenreRows(items)
+  const by = new Map(rows.map((r) => [r.name, r.items]))
+  // 电影/剧大类优先靠前，组内按数量降序
+  assert.equal(rows[0].name, '华语电影')
+  assert.equal(by.get('华语电影')!.length, 2)
+  assert.equal(by.get('国产剧')!.length, 1) // 同剧 3 集合并为一卡
+  assert.equal(by.get('国产剧')![0].id, 's1')
+  assert.equal(by.get('剧情')!.length, 2) // 普通类型同样生成分类行
+  assert.equal(by.get('科幻')!.length, 1)
+  // 大类（含 电影/剧）排在普通类型（剧情/科幻）之前
+  const rank = (n: string) => rows.findIndex((r) => r.name === n)
+  assert.ok(rank('华语电影') < rank('剧情'))
+  assert.ok(rank('国产剧') < rank('科幻'))
+  // 数量上限
+  assert.equal(buildGenreRows(items, 2).length, 2)
+})
+
+test('buildGenreRows：无任何 genres 时回退 电影 / 电视剧，空列表安全', () => {
+  const rows = buildGenreRows([
+    mk('a', undefined),
+    mk('b', undefined, { kind: 'episode', showId: 'server:ms1:s', title: '某剧', season: 1, episode: 1 }),
+    mk('c', undefined, { kind: 'episode', showId: 'server:ms1:s', title: '某剧', season: 1, episode: 2 }),
+  ])
+  assert.deepEqual(rows.map((r) => r.name), ['电影', '电视剧'])
+  assert.equal(rows[1].items.length, 1)
+  assert.deepEqual(buildGenreRows([]), [])
 })

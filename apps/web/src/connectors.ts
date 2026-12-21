@@ -10,7 +10,7 @@ import {
   serverBaseCandidates, serviceReachable, mapLimit, candidateConfig, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
 import type { FileSource, MediaChapter, MediaServer, SubtitleTrack } from './config'
-import { embyChapters, embyGenres, embySubtitles, embySubtitleUrl, type EmbyItem } from './embyMeta'
+import { decodeXmlEntities, embyChapters, embyGenres, embySubtitles, embySubtitleUrl, type EmbyItem } from './embyMeta'
 import {
   detectProtocol, parseRetryAfter, cooldownRemaining, rateLimitMessage, privateProtocolHint,
   probePaths, protocolLabel, type ServerProtocol,
@@ -24,7 +24,10 @@ export interface DirEntry { path: string; name: string; isDir: boolean; size?: n
 export interface VideoFile {
   path: string; name: string; size: number
   poster?: string; title?: string; year?: number; rating?: number; overview?: string
-  /** 影视服务器自带的分类标签（用于首页「动画 / 纪录片 / 综艺」等分类筛选） */
+  /** 影视服务器自带的类型与剧集归属（Emby Episode / Plex episode） */
+  kind?: 'movie' | 'episode'
+  showId?: string; season?: number; episode?: number
+  /** 影视服务器自带的分类标签（用于首页分类行） */
   genres?: string[]
   chapters?: MediaChapter[]
   subtitles?: SubtitleTrack[]
@@ -643,15 +646,15 @@ export async function fetchServerName(ms: MediaServer, token: string): Promise<s
     if (isCustomAdapter(ms)) return ''
     if (isPlex(ms)) {
       const j = (await serverCall(ms, '/identity', token)).json()
-      return String(j?.MediaContainer?.friendlyName || j?.MediaContainer?.machineIdentifier || '').trim()
+      return decodeXmlEntities(String(j?.MediaContainer?.friendlyName || j?.MediaContainer?.machineIdentifier || '')).trim()
     }
     try {
       const j = (await serverCall(ms, '/System/Info/Public', token)).json()
-      const n = String(j?.ServerName || '').trim()
+      const n = decodeXmlEntities(String(j?.ServerName || '')).trim()
       if (n) return n
     } catch { /* 继续尝试带鉴权的系统信息 */ }
     const j = (await serverCall(ms, '/System/Info', token)).json()
-    return String(j?.ServerName || j?.FriendlyName || '').trim()
+    return decodeXmlEntities(String(j?.ServerName || j?.FriendlyName || '')).trim()
   } catch {
     return ''
   }
@@ -711,22 +714,30 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     const r = await serverCall(ms, `/library/sections/${encodeURIComponent(folderId)}/all`, token)
     const list = r.json().MediaContainer?.Metadata ?? []
     return list.flatMap((x: {
-      title?: string; year?: number; rating?: number; summary?: string; thumb?: string
+      title?: string; year?: number; rating?: number; summary?: string; thumb?: string; art?: string
+      type?: string; grandparentThumb?: string; grandparentArt?: string; grandparentRatingKey?: string; grandparentTitle?: string
+      parentIndex?: number; index?: number
       Genre?: { tag?: string }[]
       Media?: { Part?: { key?: string; size?: number; file?: string }[] }[]
-    }) => {
+    }): VideoFile[] => {
       const part = x.Media?.[0]?.Part?.[0]
       if (!part?.key) return []
       const genres = (x.Genre ?? []).map((g) => (g?.tag || '').trim()).filter((g, i, arr) => !!g && arr.indexOf(g) === i)
+      const isEp = x.type === 'episode'
+      const posterPath = isEp && x.grandparentThumb ? x.grandparentThumb : x.thumb
       return [{
         path: part.key, name: x.title || part.key.split('/').pop() || '', size: part.size ?? 0,
         title: x.title, year: x.year, rating: x.rating, overview: x.summary, genres,
-        poster: x.thumb ? `${serverBase(ms)}${x.thumb}?X-Plex-Token=${encodeURIComponent(token)}` : '',
+        poster: posterPath ? `${serverBase(ms)}${posterPath}?X-Plex-Token=${encodeURIComponent(token)}` : '',
+        kind: isEp ? 'episode' : 'movie',
+        showId: isEp ? (x.grandparentRatingKey || x.grandparentTitle || undefined) : undefined,
+        season: isEp ? (x.parentIndex ?? 1) : undefined,
+        episode: isEp ? (x.index ?? undefined) : undefined,
       }]
     })
   }
   // 分页读取（每页 500，最多 4 页 / 2000 条），避免大库只拿到第一页
-  const items: EmbyItem[] = []
+  const rawItems: EmbyItem[] = []
   for (let page = 0, start = 0; page < 4; page++) {
     const q = new URLSearchParams({
       Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
@@ -735,20 +746,56 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     if (folderId) q.set('ParentId', folderId)
     const r = await serverCall(ms, '/Items?' + q.toString(), token)
     const pageItems = (r.json().Items ?? []) as EmbyItem[]
-    items.push(...pageItems)
+    rawItems.push(...pageItems)
     if (pageItems.length < 500) break
     start += pageItems.length
   }
-  return items.map((x: EmbyItem) => ({
-    path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
-    size: x.MediaSources?.[0]?.Size ?? 0,
-    title: x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
-    genres: embyGenres(x),
-    poster: `${serverBase(ms)}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440`,
-    chapters: embyChapters(x),
-    subtitles: embySubtitles(x),
-    mediaSourceId: x.MediaSources?.[0]?.Id,
-  }))
+  // Emby 的 Episode 往往不自带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填
+  const needSeries = rawItems.some((x) => x.Type === 'Episode' && !embyGenres(x).length)
+  const seriesGenres = new Map<string, string[]>()
+  if (needSeries) {
+    try {
+      for (let page = 0, start = 0; page < 4; page++) {
+        const q = new URLSearchParams({
+          Recursive: 'true', IncludeItemTypes: 'Series', Fields: 'Genres',
+          Limit: '500', StartIndex: String(start),
+        })
+        if (folderId) q.set('ParentId', folderId)
+        const r = await serverCall(ms, '/Items?' + q.toString(), token)
+        const list = (r.json().Items ?? []) as EmbyItem[]
+        for (const s of list) {
+          const gs = embyGenres(s)
+          if (s.Id && gs.length) seriesGenres.set(s.Id, gs)
+        }
+        if (list.length < 500) break
+        start += list.length
+      }
+    } catch { /* 分类补全失败不影响剧集导入 */ }
+  }
+  return rawItems.map((x): VideoFile => {
+    const isEp = x.Type === 'Episode'
+    const seriesId = x.SeriesId || ''
+    const seriesName = x.SeriesName || ''
+    const inherited = isEp && seriesId ? (seriesGenres.get(seriesId) ?? []) : []
+    const genres = [...new Set([...embyGenres(x), ...inherited])]
+    const posterId = isEp && seriesId ? seriesId : x.Id
+    const tag = isEp && seriesId && x.SeriesPrimaryImageTag
+      ? `&tag=${encodeURIComponent(x.SeriesPrimaryImageTag)}` : ''
+    return {
+      path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
+      size: x.MediaSources?.[0]?.Size ?? 0,
+      title: isEp && seriesName ? seriesName : x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
+      genres,
+      poster: `${serverBase(ms)}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440${tag}`,
+      chapters: embyChapters(x),
+      subtitles: embySubtitles(x),
+      mediaSourceId: x.MediaSources?.[0]?.Id,
+      kind: isEp ? 'episode' : 'movie',
+      showId: isEp ? (seriesId || seriesName || undefined) : undefined,
+      season: isEp ? (x.ParentIndexNumber ?? 1) : undefined,
+      episode: isEp ? (x.IndexNumber ?? undefined) : undefined,
+    }
+  })
 }
 
 export function serverPlayUrl(ms: MediaServer, token: string, itemId: string): string {

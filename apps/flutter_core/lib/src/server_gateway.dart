@@ -7,6 +7,38 @@ import 'catalog.dart';
 import 'media_utils.dart';
 import 'models.dart';
 
+/// 解码 XML / HTML 实体（含十进制与十六进制数字实体，可还原 emoji 如 &#x1F3E0;）
+String decodeXmlEntities(String raw) {
+  if (!raw.contains('&')) return raw;
+  var out = raw.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]{1,6});'), (m) {
+    final v = int.tryParse(m.group(1)!, radix: 16);
+    return v == null || v > 0x10FFFF ? m.group(0)! : String.fromCharCode(v);
+  });
+  out = out.replaceAllMapped(RegExp(r'&#(\d{1,7});'), (m) {
+    final v = int.tryParse(m.group(1)!);
+    return v == null || v > 0x10FFFF ? m.group(0)! : String.fromCharCode(v);
+  });
+  return out
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&amp;', '&');
+}
+
+/// 读取条目自带的 Genres 字段（去空去重）
+List<String> _rawGenreList(Map<String, dynamic> x) {
+  final raw = x['Genres'] ?? x['genres'];
+  if (raw is! List) return const [];
+  final seen = <String>{};
+  final out = <String>[];
+  for (final e in raw) {
+    final name = str(e).trim();
+    if (name.isNotEmpty && seen.add(name)) out.add(name);
+  }
+  return out;
+}
+
 class ServerException implements Exception {
   final String message;
   const ServerException(this.message);
@@ -130,14 +162,19 @@ class MediaServerUrls {
   }
 
   /// 从 Emby/Jellyfin Item JSON 映射为统一 LibraryItem（纯函数，可单测）
-  static LibraryItem? embyItemToLibraryItem(MediaServer ms, String token, Map<String, dynamic> x) {
+  /// [seriesGenres]：Episode 自身未带 Genres 时，用所属 Series 的分类补全（Emby 常见行为）
+  static LibraryItem? embyItemToLibraryItem(MediaServer ms, String token, Map<String, dynamic> x,
+      {List<String>? seriesGenres}) {
     final id = str(x['Id'] ?? x['id']);
     if (id.isEmpty) return null;
     final type = str(x['Type'] ?? x['type']);
+    final isEpisode = type == 'Episode';
     final name = str(x['Name'] ?? x['name']);
     final seriesName = str(x['SeriesName'] ?? x['seriesName']);
-    final episodeNo = type == 'Episode' ? asInt(x['IndexNumber']) : 0;
-    final int? seasonNo = type == 'Episode' ? asInt(x['ParentIndexNumber'], 1) : null;
+    final seriesId = str(x['SeriesId'] ?? x['seriesId']);
+    final seriesTag = str(x['SeriesPrimaryImageTag'] ?? x['seriesPrimaryImageTag']);
+    final episodeNo = isEpisode ? asInt(x['IndexNumber']) : 0;
+    final int? seasonNo = isEpisode ? asInt(x['ParentIndexNumber'], 1) : null;
     final mediaSources = x['MediaSources'] ?? x['MediaSource'];
     String? mediaSourceId;
     if (mediaSources is List && mediaSources.isNotEmpty && mediaSources.first is Map) {
@@ -146,16 +183,26 @@ class MediaServerUrls {
     final backdropTags = x['BackdropImageTags'];
     final hasBackdrop = backdropTags is List && backdropTags.isNotEmpty;
     final root = base(ms);
-    final poster = '$root/Items/${Uri.encodeComponent(id)}/Images/Primary'
-        '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=440';
+    // 剧集优先用所属 Series 的竖版海报，而不是单集截图
+    final posterId = isEpisode && seriesId.isNotEmpty ? seriesId : id;
+    final posterTag = isEpisode && seriesId.isNotEmpty && seriesTag.isNotEmpty
+        ? '&tag=${Uri.encodeQueryComponent(seriesTag)}'
+        : '';
+    final poster = '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
+        '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=440$posterTag';
     final overview = str(x['Overview'] ?? x['overview']).trim();
     final rawGenres = x['Genres'] ?? x['genres'];
-    final genres = rawGenres is List
-        ? rawGenres.map((e) => str(e).trim()).where((e) => e.isNotEmpty).toSet().toList()
-        : <String>[];
-    final title = type == 'Episode' && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
-    final kind = type == 'Episode' ? 'episode' : 'movie';
+    final ownGenres = rawGenres is List
+        ? rawGenres.map((e) => str(e).trim()).where((e) => e.isNotEmpty)
+        : const Iterable<String>.empty();
+    final genres = <String>{
+      ...ownGenres,
+      if (seriesGenres != null) ...seriesGenres.map((e) => e.trim()).where((e) => e.isNotEmpty),
+    }.toList();
+    final title = isEpisode && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
+    final kind = isEpisode ? 'episode' : 'movie';
     final parsed = parseVideoName(name.isEmpty ? title : name);
+    final showKey = seriesId.isNotEmpty ? seriesId : seriesName;
     return LibraryItem(
       id: 'server:${ms.id}:$id',
       sourceId: 'server:${ms.id}',
@@ -167,7 +214,7 @@ class MediaServerUrls {
       year: x['ProductionYear'] == null ? null : asInt(x['ProductionYear']),
       season: kind == 'episode' ? (seasonNo ?? parsed.season ?? 1) : null,
       episode: kind == 'episode' ? (episodeNo > 0 ? episodeNo : parsed.episode) : null,
-      showId: kind == 'episode' && seriesName.isNotEmpty ? 'server:${ms.id}:$seriesName' : null,
+      showId: kind == 'episode' && showKey.isNotEmpty ? 'server:${ms.id}:$showKey' : null,
       poster: poster,
       backdrop: hasBackdrop
           ? '$root/Items/${Uri.encodeComponent(id)}/Images/Backdrop?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280'
@@ -196,8 +243,13 @@ class MediaServerUrls {
     if (ratingKey.isEmpty || partKey == null || partKey.isEmpty) return null;
     final title = str(x['title'] ?? x['titleSort']);
     final type = str(x['type']);
+    final isEpisode = type == 'episode';
     final thumb = str(x['thumb']);
+    final grandThumb = str(x['grandparentThumb']);
+    final posterThumb = isEpisode && grandThumb.isNotEmpty ? grandThumb : thumb;
     final art = str(x['art']);
+    final grandArt = str(x['grandparentArt']);
+    final backdropArt = art.isNotEmpty ? art : grandArt;
     final rawGenre = x['Genre'] ?? x['genre'];
     final pGenres = rawGenre is List
         ? rawGenre
@@ -208,19 +260,23 @@ class MediaServerUrls {
         : <String>[];
     final root = base(ms);
     final parsed = parseVideoName(title);
+    final showKey = str(x['grandparentRatingKey']).isNotEmpty
+        ? str(x['grandparentRatingKey'])
+        : str(x['grandparentTitle']);
     return LibraryItem(
       id: 'server:${ms.id}:$ratingKey',
       sourceId: 'server:${ms.id}',
       path: partKey,
       name: title,
       size: size,
-      kind: type == 'episode' ? 'episode' : 'movie',
+      kind: isEpisode ? 'episode' : 'movie',
       title: title.isNotEmpty ? title : parsed.title,
       year: x['year'] == null ? parsed.year : asInt(x['year']),
-      season: type == 'episode' ? parsed.season : null,
-      episode: type == 'episode' ? parsed.episode : null,
-      poster: thumb.isNotEmpty ? '$root$thumb?X-Plex-Token=${Uri.encodeQueryComponent(token)}' : null,
-      backdrop: art.isNotEmpty ? '$root$art?X-Plex-Token=${Uri.encodeQueryComponent(token)}' : null,
+      season: isEpisode ? (asInt(x['parentIndex'], 1)) : null,
+      episode: isEpisode ? (asInt(x['index']) > 0 ? asInt(x['index']) : parsed.episode) : null,
+      showId: isEpisode && showKey.isNotEmpty ? 'server:${ms.id}:$showKey' : null,
+      poster: posterThumb.isNotEmpty ? '$root$posterThumb?X-Plex-Token=${Uri.encodeQueryComponent(token)}' : null,
+      backdrop: backdropArt.isNotEmpty ? '$root$backdropArt?X-Plex-Token=${Uri.encodeQueryComponent(token)}' : null,
       overview: str(x['summary']).trim().isEmpty ? null : str(x['summary']).trim(),
       rating: asDouble(x['rating']),
       genres: pGenres.isEmpty ? null : pGenres,
@@ -281,7 +337,11 @@ class HttpMediaServerGateway implements MediaServerGateway {
     if (items.isEmpty && errors.isNotEmpty) {
       throw ServerException('所有媒体库读取失败：${errors.first}');
     }
-    final updated = ctx.server.copyWith(token: ctx.token, userId: ctx.userId);
+    final updated = ctx.server.copyWith(
+      token: ctx.token,
+      userId: ctx.userId,
+      serverName: ctx.serverName.isNotEmpty ? ctx.serverName : ctx.server.serverName,
+    );
     return LibraryImport(server: updated, items: items, errors: errors);
   }
 
@@ -376,7 +436,7 @@ class HttpMediaServerGateway implements MediaServerGateway {
         final j = await _json(r, '探测服务器');
         product = str(j['ProductName'], product);
         version = str(j['Version'], version);
-        serverName = str(j['ServerName'], serverName);
+        serverName = decodeXmlEntities(str(j['ServerName'], serverName)).trim();
       }
     } catch (_) {
       // 部分私有兼容层没有 Public 接口，继续用登录结果判断
@@ -407,7 +467,8 @@ class HttpMediaServerGateway implements MediaServerGateway {
       final r = await _send('$base/System/Info', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
       if (r.statusCode >= 200 && r.statusCode < 300) {
         final j = await _json(r, '读取服务器信息');
-        serverName = serverName.isNotEmpty ? serverName : str(j['ServerName']);
+        final infoName = decodeXmlEntities(str(j['ServerName'], str(j['FriendlyName']))).trim();
+        serverName = serverName.isNotEmpty ? serverName : infoName;
         version = version.isNotEmpty ? version : str(j['Version']);
         product = str(j['ProductName'], product);
       } else if (r.statusCode == 401) {
@@ -484,7 +545,7 @@ class HttpMediaServerGateway implements MediaServerGateway {
         final body = r.body;
         final name = RegExp(r'friendlyName="([^"]*)"').firstMatch(body)?.group(1);
         final ver = RegExp(r'version="([^"]*)"').firstMatch(body)?.group(1);
-        serverName = name ?? '';
+        serverName = decodeXmlEntities(name ?? '').trim();
         version = ver ?? '';
       } else if (r.statusCode == 401) {
         _fail(r, '验证 X-Plex-Token');
@@ -523,7 +584,7 @@ class HttpMediaServerGateway implements MediaServerGateway {
     final ms = ctx.server;
     final base = MediaServerUrls.base(ms);
     final headers = MediaServerUrls.headers(ms, token: ctx.token, deviceId: deviceId);
-    final out = <LibraryItem>[];
+    final rawItems = <Map<String, dynamic>>[];
     const pageSize = 500;
     for (var page = 0; page < 3; page++) {
       final path = MediaServerUrls.itemsPath(parentId: folder.id, start: page * pageSize, limit: pageSize);
@@ -532,10 +593,49 @@ class HttpMediaServerGateway implements MediaServerGateway {
       final items = j['Items'];
       if (items is! List) break;
       for (final e in items.whereType<Map>()) {
-        final it = MediaServerUrls.embyItemToLibraryItem(ms, ctx.token, Map<String, dynamic>.from(e));
-        if (it != null) out.add(it);
+        rawItems.add(Map<String, dynamic>.from(e));
       }
       if (items.length < pageSize) break;
+    }
+    // Emby 的 Episode 往往不带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填
+    final seriesGenres = <String, List<String>>{};
+    final needSeries = rawItems.any((x) =>
+        str(x['Type'] ?? x['type']) == 'Episode' && _rawGenreList(x).isEmpty);
+    if (needSeries) {
+      try {
+        for (var page = 0; page < 4; page++) {
+          final q = <String, String>{
+            'Recursive': 'true',
+            'IncludeItemTypes': 'Series',
+            'Fields': 'Genres',
+            'Limit': '$pageSize',
+            'StartIndex': '${page * pageSize}',
+            if (folder.id.isNotEmpty) 'ParentId': folder.id,
+          };
+          final r = await _send(
+              '$base/Items?${q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}',
+              headers: headers);
+          if (r.statusCode < 200 || r.statusCode >= 300) break;
+          final j = await _json(r, '读取剧集分类');
+          final list = j['Items'];
+          if (list is! List) break;
+          for (final e in list.whereType<Map>()) {
+            final sid = str(e['Id'] ?? e['id']);
+            final gs = _rawGenreList(Map<String, dynamic>.from(e));
+            if (sid.isNotEmpty && gs.isNotEmpty) seriesGenres[sid] = gs;
+          }
+          if (list.length < pageSize) break;
+        }
+      } catch (_) {
+        // 分类补全失败不影响剧集导入
+      }
+    }
+    final out = <LibraryItem>[];
+    for (final x in rawItems) {
+      final sid = str(x['SeriesId'] ?? x['seriesId']);
+      final it = MediaServerUrls.embyItemToLibraryItem(ms, ctx.token, x,
+          seriesGenres: sid.isNotEmpty ? seriesGenres[sid] : null);
+      if (it != null) out.add(it);
     }
     return out;
   }

@@ -531,6 +531,8 @@ class _TvHomeTab extends StatelessWidget {
     final continueList = continueWatching(cfg);
     final width = MediaQuery.of(context).size.width;
     final cols = width >= 1700 ? 6 : (width >= 1200 ? 5 : 4);
+    final genreRows = buildGenreRows(items, maxRows: 14);
+    final deduped = dedupeBrowseItems(items);
 
     if (items.isEmpty) {
       return SingleChildScrollView(
@@ -634,14 +636,36 @@ class _TvHomeTab extends StatelessWidget {
             ),
           ),
         ],
+        for (final row in genreRows) ...[
+          SliverToBoxAdapter(child: _TvSectionTitle(row.name)),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 292,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 52),
+                physics: const BouncingScrollPhysics(),
+                itemCount: row.items.length > 14 ? 14 : row.items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 20),
+                itemBuilder: (context, i) {
+                  final it = row.items[i];
+                  return SizedBox(
+                    width: 168,
+                    child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
         const SliverToBoxAdapter(child: _TvSectionTitle('全部影片')),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(52, 0, 52, 46),
           sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 26, crossAxisSpacing: 20, childAspectRatio: 0.56),
             delegate: SliverChildBuilderDelegate(
-              (context, i) => TvPosterCard(item: items[i], onTap: () => onOpenDetail(items[i]), onFocusImage: onAmbient),
-              childCount: items.length,
+              (context, i) => TvPosterCard(item: deduped[i], onTap: () => onOpenDetail(deduped[i]), onFocusImage: onAmbient),
+              childCount: deduped.length,
             ),
           ),
         ),

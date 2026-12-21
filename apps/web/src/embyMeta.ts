@@ -4,6 +4,11 @@ import type { MediaChapter, SubtitleTrack } from './config'
 export interface EmbyItem {
   Id: string; Name: string; Path?: string; ProductionYear?: number
   CommunityRating?: number; Overview?: string
+  /** 条目类型：Movie / Episode / Series */
+  Type?: string
+  /** Episode 所属剧集（Series）与单集序号 */
+  SeriesId?: string; SeriesName?: string; SeriesPrimaryImageTag?: string
+  ParentIndexNumber?: number; IndexNumber?: number
   /** 服务器返回的类型标签（中文库为「动画/纪录片」，英文库为 Animation/Documentary） */
   Genres?: string[]
   GenreItems?: { Name?: string }[]
@@ -53,6 +58,22 @@ export function embySubtitles(x: Pick<EmbyItem, 'MediaSources' | 'MediaStreams'>
       lang: s.Language,
       external: !!s.IsExternal,
     }))
+}
+
+/** 解码 XML / HTML 实体（含十进制与十六进制数字实体，可还原 emoji 如 &#x1F3E0;） */
+export function decodeXmlEntities(raw: string): string {
+  if (!raw || !raw.includes('&')) return raw || ''
+  return raw
+    .replace(/&#x([0-9a-f]{1,6});/gi, (m, h: string) => {
+      const v = parseInt(h, 16)
+      return Number.isFinite(v) && v <= 0x10ffff ? String.fromCodePoint(v) : m
+    })
+    .replace(/&#(\d{1,7});/g, (m, d: string) => {
+      const v = Number(d)
+      return Number.isFinite(v) && v <= 0x10ffff ? String.fromCodePoint(v) : m
+    })
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 }
 
 /** Emby 字幕转码为 VTT 的接口地址 */

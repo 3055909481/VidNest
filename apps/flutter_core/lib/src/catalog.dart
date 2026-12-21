@@ -389,8 +389,21 @@ const serverPickGroups = <String, List<ServerKind>>{
 ServerSpec serverSpecOf(ServerKind kind) =>
     serverSpecs.firstWhere((s) => s.kind == kind, orElse: () => serverSpecs[1]);
 
+/// 清理自动命名残留：去掉「名称 · https://...」或「名称 · host」尾巴、纯 URL 置空（与 Web cleanServerName 一致）。
+/// 保留中文、emoji 与特殊字符，不按字节截断。
+String cleanServerName(String name) {
+  var out = name.trim();
+  if (out.isEmpty) return '';
+  if (RegExp(r'^https?://', caseSensitive: false).hasMatch(out)) return '';
+  out = out.replaceFirst(RegExp(r'\s*[·\-–—|]\s*https?://\S+.*$', caseSensitive: false), '').trim();
+  out = out.replaceFirst(
+      RegExp(r'\s*[·\-–—|]\s*(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/\S*)?$', caseSensitive: false), '').trim();
+  out = out.replaceFirst(RegExp(r'[·\-–—|]\s*$'), '').trim();
+  return out;
+}
+
 String serverDisplayName(MediaServer ms) {
-  final clean = ms.name.trim().replaceAll(RegExp(r'\s*[·\-–—]\s*https?://\S+.*$'), '').trim();
+  final clean = cleanServerName(ms.name);
   return clean.isNotEmpty ? clean : serverSpecOf(ms.kind).label;
 }
 

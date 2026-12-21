@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { embyChapters, embySubtitles, embySubtitleUrl } from '../src/embyMeta.ts'
+import { decodeXmlEntities, embyChapters, embySubtitles, embySubtitleUrl } from '../src/embyMeta.ts'
 
 test('章节：ticks 换算为秒、排序、空名回落', () => {
   const list = embyChapters({
@@ -51,4 +51,13 @@ test('字幕 URL：编码、source 缺省、去尾斜杠', () => {
   assert.equal(u, 'http://192.168.1.10:8096/Videos/item%201/item%201/Subtitles/2/Stream.vtt?api_key=tok%2Fen')
   const u2 = embySubtitleUrl('https://emby.example.com/emby', 'm1', 5, 'src1', 't')
   assert.equal(u2, 'https://emby.example.com/emby/Videos/m1/src1/Subtitles/5/Stream.vtt?api_key=t')
+})
+
+
+test('decodeXmlEntities：还原 emoji 数字实体与常见转义，普通文本与空值安全', () => {
+  assert.equal(decodeXmlEntities('&#x1F3E0; 客厅 Emby'), '🏠 客厅 Emby')
+  assert.equal(decodeXmlEntities('&#127968; 客厅 &amp; Emby &lt;4K&gt;'), '🏠 客厅 & Emby <4K>')
+  assert.equal(decodeXmlEntities('客厅 Emby 🎬'), '客厅 Emby 🎬')
+  assert.equal(decodeXmlEntities(''), '')
+  assert.equal(decodeXmlEntities('&#x110000;bad'), '&#x110000;bad')
 })
