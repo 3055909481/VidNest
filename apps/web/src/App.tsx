@@ -85,6 +85,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem('vidnest-sidebar-collapsed') === '1' } catch { return false }
   })
+  const [scrolled, setScrolled] = useState(false)
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -104,6 +105,17 @@ export default function App() {
   }, [notify])
 
   useEffect(() => { cfgRef.current = cfg }, [cfg])
+
+  // 首页顶栏在 hero 上方时透明渐隐，滚动后恢复毛玻璃底色
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY || document.documentElement.scrollTop || 0
+      setScrolled(y > 16)
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.sidebar = sidebarCollapsed ? 'collapsed' : 'expanded'
@@ -492,7 +504,7 @@ export default function App() {
   return (
     <div className="app-shell">
       {hero && <div className="ambient" style={{ backgroundImage: `url(${posterOf(hero)})` }} />}
-      <header className="topbar">
+      <header className="topbar" data-tab={tab} data-scrolled={scrolled ? '1' : '0'}>
         {tab === 'home' ? (
           <>
             <button className="vh-account" onClick={() => setMenu('account')}>
@@ -556,7 +568,7 @@ export default function App() {
           {cfg.media_servers.map((ms) => {
             const n = cfg.library_index.filter((i) => i.sourceId === `server:${ms.id}`).length
             return (
-              <button key={ms.id} className={`vh-side-server ${ms.enabled !== false ? 'active' : ''}`}
+              <button key={ms.id} className={`vh-side-server ${activeLibrary?.id === ms.id ? 'active' : ''}`}
                 onClick={() => selectServer(ms)}>
                 <span className="vh-side-icon">{ms.kind === 'plex' ? 'P' : ms.kind === 'jellyfin' ? 'J' : '▶'}</span>
                 <span className="vh-side-name">{serverDisplayName(ms)}<small>{n} 部影片</small></span>
@@ -570,7 +582,7 @@ export default function App() {
       <button className="vh-side-toggle" title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
         onClick={() => setSidebarCollapsed((v) => !v)}><IconPanelLeft size={16} /></button>
 
-      <main className="content">
+      <main className={`content tab-${tab}`}>
         {searchOpen ? (
           <SearchPage query={search} onQuery={doSearch} items={items} history={history}
             servers={cfg.media_servers} excluded={excludedServers}
@@ -811,6 +823,14 @@ function HomePage(props: {
   const resume = continuing.length ? continuing : all.slice(0, 4)
   const visible = sections.filter((s) => s.visible)
 
+  // Netflix 式自动轮播：悬停暂停，7 秒切换；单张或手动切换后重新计时
+  const [heroPaused, setHeroPaused] = useState(false)
+  useEffect(() => {
+    if (heroes.length < 2 || heroPaused) return
+    const timer = window.setInterval(() => setHeroIndex((heroIndex + 1) % heroes.length), 7000)
+    return () => window.clearInterval(timer)
+  }, [heroes.length, heroIndex, heroPaused, setHeroIndex])
+
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
@@ -850,24 +870,39 @@ function HomePage(props: {
 
   return (
     <div className="home">
-      {hero && <section className="vh-hero" onClick={() => onOpen(hero)}>
-        <div className="vh-hero-bg" style={{ backgroundImage: `url(${posterOf(hero)})` }} />
+      {hero && <section className="vh-hero" onClick={() => onOpen(hero)}
+        onMouseEnter={() => setHeroPaused(true)} onMouseLeave={() => setHeroPaused(false)}>
+        <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${posterOf(hero)})` }} />
+        <div className="vh-hero-shade" aria-hidden="true" />
         <div className="vh-hero-info">
+          <div className="vh-hero-kicker">{heroes.length > 1 ? '本周热门 · 精选推荐' : '精选推荐'}</div>
           <h1 className="vh-hero-title">{hero.title}</h1>
           <div className="vh-hero-meta">
             {hero.rating ? <span>★ {Number(hero.rating).toFixed(1)}</span> : null}
             {hero.year ? <span>{hero.year}</span> : null}
             <span>{hero.kind === 'episode' ? '电视剧' : '电影'}</span>
-            {hero.genres?.[0] && <span className="pill">{hero.genres[0]}</span>}
+            {hero.genres?.slice(0, 2).map((g) => <span className="pill" key={g}>{g}</span>)}
           </div>
           <p className="vh-hero-overview">{hero.overview || '点击海报查看详情与播放。'}</p>
+          <div className="vh-hero-actions">
+            <button className="vh-hero-play" onClick={(e) => { e.stopPropagation(); onPlay(hero) }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8v14.4L19.2 12z" /></svg>
+              <span>播放</span>
+            </button>
+            <button className="vh-hero-more" onClick={(e) => { e.stopPropagation(); onOpen(hero) }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" /><path d="M12 10.6v5.4M12 7.6v.2" />
+              </svg>
+              <span>更多信息</span>
+            </button>
+          </div>
         </div>
-        <div className="hero-dots">
+        {heroes.length > 1 && <div className="hero-dots">
           {heroes.map((h, i) => (
             <button key={h.id} className={i === heroIndex % heroes.length ? 'dot active' : 'dot'}
-              onClick={() => setHeroIndex(i)} aria-label={`第${i + 1}张`} />
+              onClick={(e) => { e.stopPropagation(); setHeroIndex(i) }} aria-label={`第${i + 1}张`} />
           ))}
-        </div>
+        </div>}
       </section>}
 
       {resume.length > 0 && <section className="vh-row">
