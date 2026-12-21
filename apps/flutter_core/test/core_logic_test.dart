@@ -374,12 +374,13 @@ void main() {
 
   group('home_sections 分类聚合', () {
     LibraryItem mk(String id,
-        {List<String>? genres, String kind = 'movie', String? showId, String? title, int season = 1, int episode = 0, double rating = 7, String? poster}) =>
+        {List<String>? genres, String kind = 'movie', String? showId, String? title, int season = 1, int episode = 0, double rating = 7, String? poster, String? libraryName, int? libraryOrder, List<String>? tags}) =>
         LibraryItem(
           id: id, sourceId: 'server:ms1', path: id, name: '$id.mkv', title: title ?? id, kind: kind,
           genres: genres, showId: showId,
           season: kind == 'episode' ? season : null, episode: kind == 'episode' ? episode : null,
           rating: rating, addedAt: 1, poster: poster ?? 'p$id',
+          libraryName: libraryName, libraryOrder: libraryOrder, tags: tags,
         );
 
     test('dedupeBrowseItems：剧集按 showId 合并为一剧一卡，优先第一集', () {
@@ -446,6 +447,53 @@ void main() {
       expect(heroes.where((e) => e.showId == 'server:ms1:tv').length, 1);
       expect(heroes.first.id, 'a1');
     });
+
+    test('buildCategoryRows：多媒体库优先按库名分行（VidHub 效果），不展示电影细分类型', () {
+      final items = [
+        mk('m1', genres: ['喜剧', '动作'], libraryName: '动画电影', libraryOrder: 0),
+        mk('m2', genres: ['动作'], libraryName: '动画电影', libraryOrder: 0),
+        mk('m3', genres: ['剧情'], libraryName: '华语电影', libraryOrder: 1),
+        mk('s1', genres: ['悬疑'], kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', episode: 1, libraryName: '国产剧', libraryOrder: 2),
+        mk('s2', genres: ['悬疑'], kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', episode: 2, libraryName: '国产剧', libraryOrder: 2),
+      ];
+      final rows = buildCategoryRows(items);
+      expect(rows.map((r) => r.name).toList(), ['动画电影', '华语电影', '国产剧']);
+      expect(rows.every((r) => r.source == 'library'), isTrue);
+      expect(rows[2].items.length, 1);
+      expect(rows.any((r) => ['喜剧', '动作', '剧情', '悬疑'].contains(r.name)), isFalse);
+      expect(categoryBrowseItems(items, '华语电影', source: 'library').length, 1);
+      expect(categoryBrowseItems(items, '国产剧', source: 'library').length, 1);
+      expect(buildCategoryRows(items, maxRows: 2).length, 2);
+    });
+
+    test('buildCategoryRows：单库 / 无库先回退标签（过滤技术标签）再回退 genres', () {
+      final tagged = [
+        mk('a', genres: ['剧情'], libraryName: '电影', tags: ['华语电影', '4K']),
+        mk('b', genres: ['动作'], libraryName: '电影', tags: ['华语电影', '4K']),
+        mk('c', genres: ['动画'], libraryName: '电影', tags: ['动画电影', '杜比']),
+        mk('d', genres: ['动画'], libraryName: '电影', tags: ['动画电影']),
+      ];
+      final rows = buildCategoryRows(tagged);
+      expect(rows.map((r) => r.name).toList()..sort(), ['动画电影', '华语电影']);
+      expect(rows.every((r) => r.source == 'tag'), isTrue);
+      expect(categoryBrowseItems(tagged, '动画电影', source: 'tag').length, 2);
+      final plain = [mk('x', genres: ['动画'], libraryName: '电影'), mk('y', genres: ['纪录片'], libraryName: '电影')];
+      final genreRows = buildCategoryRows(plain);
+      expect(genreRows.map((r) => r.name).toList(), ['动画', '纪录片']);
+      expect(genreRows.every((r) => r.source == 'genre'), isTrue);
+    });
+
+    test('categoryBrowseItems：按来源区分同名分类（媒体库 / 标签 / 类型）', () {
+      final items = [
+        mk('a', genres: ['动画'], libraryName: '电影', tags: ['动画']),
+        mk('b', genres: ['动画'], libraryName: '动画', tags: ['动画']),
+        mk('c', genres: ['剧情'], libraryName: '电影', tags: ['收藏']),
+      ];
+      expect(categoryBrowseItems(items, '动画', source: 'library').map((x) => x.id).toList(), ['b']);
+      expect(categoryBrowseItems(items, '动画', source: 'tag').map((x) => x.id).toSet(), {'a', 'b'});
+      expect(categoryBrowseItems(items, '动画', source: 'genre').map((x) => x.id).toSet(), {'a', 'b'});
+      expect(categoryBrowseItems(items, '不存在', source: 'library'), isEmpty);
+    });
   });
 
   group('服务器名称：特殊字符 / emoji / 旧自动名清理', () {
@@ -470,6 +518,39 @@ void main() {
       expect(serverDisplayName(ms.copyWith(name: '🎬 家庭影院 · NAS')), '🎬 家庭影院 · NAS');
     });
 
+    test('isStaleServerName / resolveServerName：emoji 与大小写差异更新，自定义名保留', () {
+      expect(normalizeServerNameKey('这只猫🐱Emby'), '这只猫emby');
+      expect(isStaleServerName('这只猫emby', '这只猫🐱Emby'), isTrue);
+      expect(isStaleServerName('我的影院', '这只猫🐱Emby'), isFalse);
+      expect(
+        resolveServerName(currentName: '这只猫emby', kind: ServerKind.emby, latestServerName: '这只猫🐱Emby'),
+        '这只猫🐱Emby',
+      );
+      expect(
+        resolveServerName(currentName: 'Emby · eb.zzm.li', kind: ServerKind.emby, latestServerName: '客厅 Emby'),
+        '客厅 Emby',
+      );
+      expect(
+        resolveServerName(
+            currentName: '旧服务器名', kind: ServerKind.emby, previousServerName: '旧服务器名', latestServerName: '新服务器名'),
+        '新服务器名',
+      );
+      expect(
+        resolveServerName(
+            currentName: '我的私人影院', kind: ServerKind.emby, previousServerName: '旧服务器名', latestServerName: '新服务器名'),
+        '我的私人影院',
+      );
+    });
+
+    test('serverDisplayName：已保存的 serverName 可纠正旧缓存名 / 空名，自定义名仍优先', () {
+      final base = MediaServer(
+          id: 'x', name: '这只猫emby', kind: ServerKind.emby, host: 'h', port: 8096, scheme: 'http',
+          serverName: '这只猫🐱Emby');
+      expect(serverDisplayName(base), '这只猫🐱Emby');
+      expect(serverDisplayName(base.copyWith(name: '')), '这只猫🐱Emby');
+      expect(serverDisplayName(base.copyWith(name: '我的影院')), '我的影院');
+    });
+
     test('Emby Episode：优先使用 Series 海报与 SeriesId showId，并合并剧集分类', () {
       final ms = MediaServer(
         id: 'ms1', name: 'Emby', kind: ServerKind.emby,
@@ -478,6 +559,7 @@ void main() {
       final out = MediaServerUrls.embyItemToLibraryItem(ms, 'tk', {
         'Id': 'ep1', 'Name': '第1集', 'Type': 'Episode', 'SeriesId': 's1', 'SeriesName': '测试剧',
         'SeriesPrimaryImageTag': 'tag1', 'ParentIndexNumber': 2, 'IndexNumber': 3, 'Genres': ['悬疑'],
+        'Tags': ['4K', '家庭影院'],
       }, seriesGenres: ['国产剧', '悬疑'])!;
       expect(out.showId, 'server:ms1:s1');
       expect(out.title, '测试剧');
@@ -486,6 +568,7 @@ void main() {
       expect(out.poster, contains('/Items/s1/Images/Primary'));
       expect(out.poster, contains('tag=tag1'));
       expect(out.genres, containsAll(['悬疑', '国产剧']));
+      expect(out.tags, ['4K', '家庭影院']);
     });
   });
 }

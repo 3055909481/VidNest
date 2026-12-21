@@ -8,16 +8,16 @@ import {
 } from './config'
 import {
   listVideos, playUrl, serverLogin, serverPlayUrl, setDiagSink,
-  fetchServerSubtitle, isNativeSource, nativeFullPath, CORS_NOTE,
+  fetchServerSubtitle, fetchServerName, isNativeSource, nativeFullPath, CORS_NOTE,
 } from './connectors'
 import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
 import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
-import { cleanServerName, serverDisplayName, serverSpecOf } from './storageCatalog'
+import { applyServerName, serverDisplayName } from './storageCatalog'
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
-import { buildGenreRows, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
+import { buildCategoryRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
@@ -83,6 +83,7 @@ export default function App() {
   const [localBusy, setLocalBusy] = useState(false)
   const [localErr, setLocalErr] = useState('')
   const autoImported = useRef<Set<string>>(new Set())
+  const nameSynced = useRef<Set<string>>(new Set())
   const importing = useRef(false)
   const cfgRef = useRef(cfg)
   const [serverError, setServerError] = useState('')
@@ -233,6 +234,13 @@ export default function App() {
   const playback = cfg.playback
 
   const sectionItems = (id: string): LibraryItem[] => {
+    if (id.startsWith('cat:')) {
+      const rest = id.slice(4)
+      const cut = rest.indexOf(':')
+      const source = (cut > 0 ? rest.slice(0, cut) : 'genre') as 'library' | 'tag' | 'genre'
+      const name = cut > 0 ? rest.slice(cut + 1) : rest
+      return categoryBrowseItems(items, name, source)
+    }
     if (id.startsWith('genre:')) {
       const name = id.slice('genre:'.length)
       return dedupeBrowseItems(items.filter((i) => (i.genres || []).some((g) => typeof g === 'string' && g.trim() === name)))
@@ -346,10 +354,8 @@ export default function App() {
               x.token = info.token
               if (x.enabled === undefined) x.enabled = true
               if (info.fixed) Object.assign(x, info.fixed)
-              // 未命名 / 旧版「Emby · https://...」自动名 → 用服务器真实名称（ServerName / friendlyName）
-              const curName = (x.name || '').trim()
-              const autoOrLegacy = !curName || curName === serverSpecOf(x.kind).label || cleanServerName(curName) !== curName
-              if (info.serverName && autoOrLegacy) x.name = info.serverName
+              // 记录服务器真实名称（含 emoji / 特殊字符）：未命名 / 旧自动名 / 旧缓存名 / 仅表情大小写差异 → 更新 name
+              if (info.serverName) applyServerName(x, info.serverName)
             }
           }, ['media_servers'])
           if (info.fixed) setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '地址修正', detail: info.base }]))
@@ -391,6 +397,29 @@ export default function App() {
     }
   }
 
+  // 启动时轻量同步服务器真实名称（Emby/Jellyfin Public、Plex identity）：
+  // 修正旧缓存名 / 表情与大小写差异，不重读媒体库、不阻塞界面
+  useEffect(() => {
+    for (const ms of cfg.media_servers) {
+      if (ms.enabled === false || nameSynced.current.has(ms.id)) continue
+      nameSynced.current.add(ms.id)
+      void (async () => {
+        try {
+          const latest = (await fetchServerName(ms, ms.token || '')).trim()
+          if (!latest) return
+          const cur = cfgRef.current.media_servers.find((m) => m.id === ms.id)
+          if (!cur) return
+          const probe = { ...cur }
+          if (!applyServerName(probe, latest)) return
+          update((d) => {
+            const x = d.media_servers.find((m) => m.id === ms.id)
+            if (x) applyServerName(x, latest)
+          }, ['media_servers'])
+        } catch { /* 离线或接口受限：保留现有名称 */ }
+      })()
+    }
+  }, [cfg.media_servers, update])
+
   // 启动时：无缓存立即读取；有新鲜缓存直接用；缓存过期只做后台静默刷新，不阻塞界面
   useEffect(() => {
     if (importState.phase === 'loading') return
@@ -398,8 +427,10 @@ export default function App() {
       if (ms.enabled === false || autoImported.current.has(ms.id)) continue
       autoImported.current.add(ms.id)
       const cached = cfg.library_index.some((i) => i.sourceId === `server:${ms.id}`)
+      // v1.19 及更早缓存的条目没有媒体库归属（libraryName）：启动后台静默重读一次，升级后自动出现媒体库分类行
+      const legacy = cfg.library_index.some((i) => i.sourceId === `server:${ms.id}` && !i.libraryName)
       if (!cached) void refreshServer(ms)
-      else if (!syncIsFresh(ms.id)) void refreshServer(ms, { silent: true })
+      else if (!syncIsFresh(ms.id) || legacy) void refreshServer(ms, { silent: true })
       break
     }
   }, [cfg.media_servers, cfg.library_index])
@@ -643,8 +674,7 @@ export default function App() {
             onToggleServer={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
             onOpen={openDetail} onClose={() => setSearchOpen(false)} />
         ) : section ? (
-          <SectionGrid label={sections.find((s) => s.id === section)?.label
-            || (section && section.startsWith('genre:') ? section.slice('genre:'.length) : '全部影片')}
+          <SectionGrid label={sectionTitle(section, sections)}
             items={sectionItems(section)} onBack={() => setSection(null)} onOpen={openDetail} playback={playback} />
         ) : tab === 'discover' ? (
           <DiscoverPage items={items} playback={playback} onOpen={openDetail} onPlay={startPlay}
@@ -862,6 +892,19 @@ async function scrapeFiles(cfg: ClientConfig, s: FileSource, videos: Awaited<Ret
 
 // ---------- 首页 ----------
 
+function sectionTitle(section: string | null, sections: { id: string; label: string }[]): string {
+  if (!section) return '全部影片'
+  const builtin = sections.find((s) => s.id === section)
+  if (builtin) return builtin.label
+  if (section.startsWith('cat:')) {
+    const rest = section.slice(4)
+    const cut = rest.indexOf(':')
+    return cut > 0 ? rest.slice(cut + 1) : rest
+  }
+  if (section.startsWith('genre:')) return section.slice('genre:'.length)
+  return '全部影片'
+}
+
 function HomePage(props: {
   heroes: LibraryItem[]; hero?: LibraryItem; heroIndex: number; setHeroIndex: (n: number) => void
   sections: { id: string; label: string; visible: boolean; order: number }[]
@@ -878,8 +921,8 @@ function HomePage(props: {
     (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
   const resume = continuing.length ? continuing : all.slice(0, 4)
   const visible = sections.filter((s) => s.visible)
-  const genreRows = buildGenreRows(all)
-  const genreNames = new Set(genreRows.map((r) => r.name))
+  const categoryRows = buildCategoryRows(all)
+  const genreNames = new Set(categoryRows.map((r) => r.name))
 
   // Netflix 式自动轮播：悬停暂停，7 秒切换；单张或手动切换后重新计时
   const [heroPaused, setHeroPaused] = useState(false)
@@ -986,9 +1029,9 @@ function HomePage(props: {
         </div>
       </section>}
 
-      {genreRows.map((row) => (
-        <section className="vh-row" key={`genre-${row.name}`}>
-          <div className="vh-row-head"><h2>{row.name}</h2><button className="link" onClick={() => onSection('genre:' + row.name)}>查看全部 ›</button></div>
+      {categoryRows.map((row) => (
+        <section className="vh-row" key={`cat-${row.source}-${row.name}`}>
+          <div className="vh-row-head"><h2>{row.name}</h2><button className="link" onClick={() => onSection(`cat:${row.source}:${row.name}`)}>查看全部 ›</button></div>
           <div className="row-scroll">{row.items.slice(0, 14).map(poster)}</div>
         </section>
       ))}

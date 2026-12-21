@@ -46,6 +46,8 @@ export function serverItemToLibraryItem(ms: MediaServer, v: VideoFile): LibraryI
   }
   if (v.kind && v.episode != null) item.episode = v.episode
   if (v.kind === 'episode' && v.season != null) item.season = v.season
+  if (v.libraryName) { item.libraryName = v.libraryName; item.libraryOrder = v.libraryOrder ?? 0 }
+  if (v.tags?.length) item.tags = v.tags
   if (v.chapters?.length) item.chapters = v.chapters
   if (v.subtitles?.length) item.subtitles = v.subtitles
   if (v.mediaSourceId) item.mediaSourceId = v.mediaSourceId
@@ -116,6 +118,10 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
   await mapLimit(folders, FOLDER_CONCURRENCY, async (f, i) => {
     try {
       const list = await serverItems(active, token, f.id)
+      // 记录条目所属媒体库（Emby 视图 / Plex 分区）：首页据此按库名展示分类行（对齐 VidHub）
+      for (const v of list) {
+        if (!v.libraryName) { v.libraryName = f.name; v.libraryOrder = i }
+      }
       const fresh = list.filter((v) => !byPath.has(v.path))
       for (const v of fresh) byPath.set(v.path, v)
       step(`已读取 ${f.name}（${fresh.length} 部）`)

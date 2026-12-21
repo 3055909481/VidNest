@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   KIND_SPECS, KIND_GROUPS, CLOUD_PROVIDERS, SERVER_SPECS, SERVER_FIELDS,
   specOf, visibleFields, defaultsOf, validateFields, serverSpecOf, serverDisplayName, normalizeUrl, joinHostPort, parseServerAddress,
+  applyServerName, isStaleServerName, normalizeServerNameKey,
 } from '../src/storageCatalog.ts'
 
 test('目录覆盖截图中的三个分组且 kind 唯一', () => {
@@ -109,4 +110,37 @@ test('服务器显示名去掉历史自动生成的网址', () => {
   assert.equal(serverDisplayName({ name: 'Emby · eb.zzm.li:8096', kind: 'emby' }), 'Emby')
   assert.equal(serverDisplayName({ name: '客厅 Emby · nas.local', kind: 'emby' }), '客厅 Emby')
   assert.equal(serverDisplayName({ name: 'https://eb.zzm.li', kind: 'emby' }), 'Emby')
+})
+
+test('服务器名称：旧缓存名与最新名只差 emoji / 大小写时更新为服务器最新写法', () => {
+  assert.equal(normalizeServerNameKey('这只猫🐱Emby'), '这只猫emby')
+  assert.equal(isStaleServerName('这只猫emby', '这只猫🐱Emby'), true)
+  assert.equal(isStaleServerName('客厅 Emby', '客厅 Emby'), false)
+  assert.equal(isStaleServerName('我的影院', '客厅 Emby'), false)
+  const ms: { name: string; kind: 'emby'; serverName?: string } = { name: '这只猫emby', kind: 'emby' }
+  assert.equal(applyServerName(ms, '这只猫🐱Emby'), true)
+  assert.equal(ms.name, '这只猫🐱Emby')
+  assert.equal(ms.serverName, '这只猫🐱Emby')
+})
+
+test('applyServerName：自动名 / 上一版 serverName 会更新，自定义名保留但记录最新 serverName', () => {
+  const auto: { name: string; kind: 'emby'; serverName?: string } = { name: 'Emby · https://eb.zzm.li', kind: 'emby' }
+  assert.equal(applyServerName(auto, '客厅 Emby'), true)
+  assert.equal(auto.name, '客厅 Emby')
+  const custom: { name: string; kind: 'emby'; serverName?: string } = { name: '我的私人影院', kind: 'emby', serverName: '旧服务器名' }
+  assert.equal(applyServerName(custom, '新服务器名'), true)
+  assert.equal(custom.name, '我的私人影院')
+  assert.equal(custom.serverName, '新服务器名')
+  // 当前名等于上一版 serverName（服务器改名跟随）→ 更新
+  const renamed: { name: string; kind: 'emby'; serverName?: string } = { name: '旧服务器名', kind: 'emby', serverName: '旧服务器名' }
+  assert.equal(applyServerName(renamed, '新服务器名'), true)
+  assert.equal(renamed.name, '新服务器名')
+  assert.equal(applyServerName({ name: 'x', kind: 'emby' }, ''), false)
+  assert.equal(applyServerName({ name: '同款', kind: 'emby', serverName: '同款' }, '同款'), false)
+})
+
+test('serverDisplayName：已保存的 serverName 可纠正旧缓存名 / 空名，自定义名仍优先', () => {
+  assert.equal(serverDisplayName({ name: '这只猫emby', kind: 'emby', serverName: '这只猫🐱Emby' }), '这只猫🐱Emby')
+  assert.equal(serverDisplayName({ name: '', kind: 'emby', serverName: '这只猫🐱Emby' }), '这只猫🐱Emby')
+  assert.equal(serverDisplayName({ name: '我的影院', kind: 'emby', serverName: '这只猫🐱Emby' }), '我的影院')
 })

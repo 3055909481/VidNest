@@ -18,6 +18,8 @@ export interface FileSource {
 export interface MediaServer {
   id: string
   name: string
+  /** 服务器最近一次返回的真实名称（Emby ServerName / Plex friendlyName，可含 emoji / 特殊字符）；用于自动名与旧缓存名更新 */
+  serverName?: string
   kind: 'emby' | 'jellyfin' | 'plex' | 'fnos' | 'ugnas' | 'zspace' | 'kinoflow' | 'custom' | 'other'
   host: string
   port: number
@@ -65,6 +67,11 @@ export interface LibraryItem {
   overview?: string
   rating?: number
   genres?: string[]
+  /** 所属媒体库（Emby/Jellyfin 视图 / Plex 分区）名称与顺序，用于首页分类行（一库一行） */
+  libraryName?: string
+  libraryOrder?: number
+  /** 服务器标签（Emby Tags / Plex Label），多库不足时作为分类行补充 */
+  tags?: string[]
   cast?: string[]
   addedAt: number
   /** 影视服务器提供的章节（秒）与外挂字幕轨 */

@@ -63,6 +63,60 @@ class VidNestAppState extends ChangeNotifier {
     }
     ready = true;
     notifyListeners();
+    unawaited(_refreshServerNamesQuietly());
+  }
+
+  /// 启动时后台同步服务器真实名称（轻量：只读 Public / identity）：修正旧缓存名与表情大小写差异，不重读媒体库
+  Future<void> _refreshServerNamesQuietly() async {
+    final list = List<MediaServer>.of(cfg.mediaServers);
+    if (list.isEmpty) return;
+    var changed = false;
+    for (final ms in list) {
+      try {
+        final latest = (await fetchRemoteServerName(ms)).trim();
+        if (latest.isEmpty) continue;
+        final idx = cfg.mediaServers.indexWhere((m) => m.id == ms.id);
+        if (idx < 0) continue;
+        final cur = cfg.mediaServers[idx];
+        final beforeName = cur.name;
+        final beforeServer = cur.serverName;
+        cur.name = resolveServerName(
+          currentName: cur.name,
+          kind: cur.kind,
+          previousServerName: beforeServer,
+          latestServerName: latest,
+        );
+        cur.serverName = latest;
+        if (cur.name != beforeName || cur.serverName != beforeServer) changed = true;
+      } catch (_) {
+        // 离线 / 接口受限：保留现有名称
+      }
+    }
+    if (changed) {
+      await _persist();
+      notifyListeners();
+      unawaited(_syncQuietly(['media_servers']));
+    }
+    await _refreshLegacyCategoriesQuietly();
+  }
+
+  /// 旧缓存条目缺少媒体库归属（libraryName）：启动后台静默重读一次，升级后自动出现媒体库分类行
+  Future<void> _refreshLegacyCategoriesQuietly() async {
+    final ids = <String>{};
+    for (final it in cfg.libraryIndex) {
+      if (it.sourceId.startsWith('server:') && (it.libraryName ?? '').isEmpty) {
+        ids.add(it.sourceId.substring('server:'.length));
+      }
+    }
+    if (ids.isEmpty) return;
+    for (final ms in List<MediaServer>.of(cfg.mediaServers)) {
+      if (!ms.enabled || !ids.contains(ms.id)) continue;
+      try {
+        await refreshServer(ms);
+      } catch (_) {
+        // 离线 / 失败：保留现有数据，下次启动再试
+      }
+    }
   }
 
   Future<void> setServerUrl(String raw) async {
@@ -216,7 +270,7 @@ class VidNestAppState extends ChangeNotifier {
       notifyListeners();
       final imported = await servers.importLibrary(withId);
       final saved = imported.server.copyWith(
-        name: _nameIfAuto(imported.server),
+        name: _nameIfAuto(imported.server, previous: withId),
         enabled: cfg.mediaServers.any((m) => m.id == id)
             ? cfg.mediaServers.firstWhere((m) => m.id == id).enabled
             : true,
@@ -243,14 +297,15 @@ class VidNestAppState extends ChangeNotifier {
     }
   }
 
-  /// 用户没有自定义名称时，优先用服务器返回的真实名称（如 Emby 的 ServerName，可含中文 / emoji / 特殊字符）
-  String _nameIfAuto(MediaServer ms) {
-    final raw = ms.name.trim();
-    final label = serverSpecOf(ms.kind).label;
-    final auto = raw.isEmpty || raw == label || raw.startsWith('$label · ') || cleanServerName(raw) != raw;
-    final serverName = (ms.serverName ?? '').trim();
-    if (auto && serverName.isNotEmpty) return serverName;
-    return ms.name;
+  /// 用户没有自定义名称时，优先用服务器返回的真实名称（含中文 / emoji / 特殊字符）；
+  /// 当前名等于上一次 serverName 或仅表情·大小写差异时同样视为自动名，持续跟随服务器改名。
+  String _nameIfAuto(MediaServer latest, {MediaServer? previous}) {
+    return resolveServerName(
+      currentName: latest.name,
+      kind: latest.kind,
+      previousServerName: previous?.serverName,
+      latestServerName: latest.serverName ?? '',
+    );
   }
 
   Future<ImportOutcome> refreshServer(MediaServer ms) async {
@@ -259,7 +314,7 @@ class VidNestAppState extends ChangeNotifier {
     notifyListeners();
     try {
       final imported = await servers.importLibrary(ms);
-      final updated = imported.server.copyWith(name: _nameIfAuto(imported.server));
+      final updated = imported.server.copyWith(name: _nameIfAuto(imported.server, previous: ms));
       final idx = cfg.mediaServers.indexWhere((m) => m.id == ms.id);
       if (idx >= 0) cfg.mediaServers[idx] = updated;
       cfg.libraryIndex = [

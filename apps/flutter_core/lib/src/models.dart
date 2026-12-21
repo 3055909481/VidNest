@@ -263,6 +263,11 @@ class LibraryItem {
   String? overview;
   double? rating;
   List<String>? genres;
+  /// 所属媒体库（Emby/Jellyfin 视图 / Plex 分区）名称与顺序，首页按库名展示分类行
+  String? libraryName;
+  int? libraryOrder;
+  /// 服务器标签（Emby Tags / Plex Label），媒体库不足时用于补充分类行
+  List<String>? tags;
   List<String>? cast;
   int addedAt;
   List<MediaChapter>? chapters;
@@ -286,6 +291,9 @@ class LibraryItem {
     this.overview,
     this.rating,
     this.genres,
+    this.libraryName,
+    this.libraryOrder,
+    this.tags,
     this.cast,
     int? addedAt,
     this.chapters,
@@ -310,6 +318,9 @@ class LibraryItem {
         overview: j['overview'] == null ? null : str(j['overview']),
         rating: asDouble(j['rating']),
         genres: j['genres'] == null ? null : stringList(j['genres']),
+        libraryName: j['libraryName'] == null ? null : str(j['libraryName']),
+        libraryOrder: j['libraryOrder'] == null ? null : asInt(j['libraryOrder']),
+        tags: j['tags'] == null ? null : stringList(j['tags']),
         cast: j['cast'] == null ? null : stringList(j['cast']),
         addedAt: asInt(j['addedAt']),
         chapters: j['chapters'] is List
@@ -344,6 +355,9 @@ class LibraryItem {
         if (overview != null && overview!.isNotEmpty) 'overview': overview,
         if (rating != null) 'rating': rating,
         if (genres != null) 'genres': genres,
+        if (libraryName != null && libraryName!.isNotEmpty) 'libraryName': libraryName,
+        if (libraryOrder != null) 'libraryOrder': libraryOrder,
+        if (tags != null && tags!.isNotEmpty) 'tags': tags,
         if (cast != null) 'cast': cast,
         'addedAt': addedAt,
         if (chapters != null && chapters!.isNotEmpty) 'chapters': chapters!.map((e) => e.toJson()).toList(),

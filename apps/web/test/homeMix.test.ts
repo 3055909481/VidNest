@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildGenreRows, dedupeBrowseItems, homeRowItems, pickHeroes, primaryGenre } from '../src/homeMix.ts'
+import { buildCategoryRows, buildGenreRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes, primaryGenre } from '../src/homeMix.ts'
 import type { LibraryItem } from '../src/config.ts'
 
 function mk(id: string, genres: string[] | undefined, opts: Partial<LibraryItem> = {}): LibraryItem {
@@ -125,4 +125,55 @@ test('buildGenreRows：无任何 genres 时回退 电影 / 电视剧，空列表
   assert.deepEqual(rows.map((r) => r.name), ['电影', '电视剧'])
   assert.equal(rows[1].items.length, 1)
   assert.deepEqual(buildGenreRows([]), [])
+})
+
+test('buildCategoryRows：Emby 多媒体库优先按库名分行（VidHub 效果），不展示电影细分类型', () => {
+  const items = [
+    mk('m1', ['喜剧', '动作'], { libraryName: '动画电影', libraryOrder: 0 }),
+    mk('m2', ['动作'], { libraryName: '动画电影', libraryOrder: 0 }),
+    mk('m3', ['剧情'], { libraryName: '华语电影', libraryOrder: 1 }),
+    mk('s1', ['悬疑'], { kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', season: 1, episode: 1, libraryName: '国产剧', libraryOrder: 2 }),
+    mk('s2', ['悬疑'], { kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', season: 1, episode: 2, libraryName: '国产剧', libraryOrder: 2 }),
+  ]
+  const rows = buildCategoryRows(items)
+  assert.deepEqual(rows.map((r) => r.name), ['动画电影', '华语电影', '国产剧'])
+  assert.ok(rows.every((r) => r.source === 'library'))
+  assert.equal(rows[2].items.length, 1) // 同剧多集合并为一卡
+  assert.ok(!rows.some((r) => ['喜剧', '动作', '剧情', '悬疑'].includes(r.name)))
+  assert.equal(categoryBrowseItems(items, '华语电影', 'library').length, 1)
+  assert.equal(categoryBrowseItems(items, '国产剧', 'library').length, 1)
+  assert.equal(buildCategoryRows(items, 2).length, 2)
+})
+
+test('buildCategoryRows：单库 / 无库时先回退标签（过滤技术标签）再回退 genres', () => {
+  const tagged = [
+    mk('a', ['剧情'], { libraryName: '电影', tags: ['华语电影', '4K'] }),
+    mk('b', ['动作'], { libraryName: '电影', tags: ['华语电影', '4K'] }),
+    mk('c', ['动画'], { libraryName: '电影', tags: ['动画电影', '杜比'] }),
+    mk('d', ['动画'], { libraryName: '电影', tags: ['动画电影'] }),
+  ]
+  const rows = buildCategoryRows(tagged)
+  assert.deepEqual(rows.map((r) => r.name).sort(), ['动画电影', '华语电影'])
+  assert.ok(rows.every((r) => r.source === 'tag'))
+  assert.equal(categoryBrowseItems(tagged, '动画电影', 'tag').length, 2)
+  // 标签不足 2 类 → 回退 genres
+  const plain = [
+    mk('x', ['动画'], { libraryName: '电影' }),
+    mk('y', ['纪录片'], { libraryName: '电影' }),
+  ]
+  const genreRows = buildCategoryRows(plain)
+  assert.deepEqual(genreRows.map((r) => r.name), ['动画', '纪录片'])
+  assert.ok(genreRows.every((r) => r.source === 'genre'))
+})
+
+test('categoryBrowseItems：按来源区分同名分类（媒体库 / 标签 / 类型）', () => {
+  const items = [
+    mk('a', ['动画'], { libraryName: '电影', tags: ['动画'] }),
+    mk('b', ['动画'], { libraryName: '动画', tags: ['动画'] }),
+    mk('c', ['剧情'], { libraryName: '电影', tags: ['收藏'] }),
+  ]
+  assert.deepEqual(categoryBrowseItems(items, '动画', 'library').map((x) => x.id), ['b'])
+  assert.deepEqual(categoryBrowseItems(items, '动画', 'tag').map((x) => x.id).sort(), ['a', 'b'])
+  assert.deepEqual(categoryBrowseItems(items, '动画', 'genre').map((x) => x.id).sort(), ['a', 'b'])
+  assert.deepEqual(categoryBrowseItems(items, '不存在', 'library'), [])
 })

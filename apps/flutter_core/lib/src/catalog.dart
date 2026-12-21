@@ -402,9 +402,57 @@ String cleanServerName(String name) {
   return out;
 }
 
+bool _isEmojiRune(int c) {
+  return (c >= 0x1F000 && c <= 0x1FAFF) || (c >= 0x2600 && c <= 0x27BF) ||
+      (c >= 0x2190 && c <= 0x21FF) || (c >= 0x2300 && c <= 0x23FF) ||
+      (c >= 0x25A0 && c <= 0x25FF) || (c >= 0x2B00 && c <= 0x2BFF) ||
+      c == 0xFE0F || c == 0x200D || c == 0x20E3 || (c >= 0xE0020 && c <= 0xE007F);
+}
+
+/// 服务器名称归一化键：仅用于判断旧缓存名与服务器最新名是否只差 emoji / 大小写 / 空白 / 分隔符。
+/// 例：这只猫emby ↔ 这只猫🐱Emby → 相同键（应更新为服务器最新写法）。
+String normalizeServerNameKey(String name) {
+  final sb = StringBuffer();
+  for (final r in name.trim().runes) {
+    if (_isEmojiRune(r)) continue;
+    final ch = String.fromCharCode(r).toLowerCase();
+    if (RegExp(r'[\s·\-–—|_/\\]').hasMatch(ch)) continue;
+    sb.write(ch);
+  }
+  return sb.toString();
+}
+
+/// 旧名与服务器最新名是否只差表情 / 大小写 / 分隔符
+bool isStaleServerName(String cur, String latest) {
+  final a = cur.trim(), b = latest.trim();
+  if (a.isEmpty || b.isEmpty || a == b) return false;
+  final ka = normalizeServerNameKey(a), kb = normalizeServerNameKey(b);
+  return ka.isNotEmpty && ka == kb;
+}
+
+/// 服务器最新名称是否应覆盖当前 name：空名 / 默认标签 / 旧自动名 / 等于上一次 serverName / 仅表情大小写差异。
+String resolveServerName({
+  required String currentName,
+  required ServerKind kind,
+  String? previousServerName,
+  required String latestServerName,
+}) {
+  final latest = latestServerName.trim();
+  if (latest.isEmpty) return currentName;
+  final cur = currentName.trim();
+  final label = serverSpecOf(kind).label;
+  final prev = (previousServerName ?? '').trim();
+  final auto = cur.isEmpty || cur == label || cur.startsWith('$label · ') || cleanServerName(cur) != cur ||
+      (prev.isNotEmpty && cur == prev) || isStaleServerName(cur, latest);
+  return auto ? latest : currentName;
+}
+
 String serverDisplayName(MediaServer ms) {
   final clean = cleanServerName(ms.name);
-  return clean.isNotEmpty ? clean : serverSpecOf(ms.kind).label;
+  final srv = (ms.serverName ?? '').trim();
+  final label = serverSpecOf(ms.kind).label;
+  if (srv.isNotEmpty && (clean.isEmpty || clean == label || isStaleServerName(clean, srv))) return srv;
+  return clean.isNotEmpty ? clean : label;
 }
 
 String serverBaseUrl(MediaServer ms) => joinHostPort(ms.host, ms.port, ms.scheme, ms.path);

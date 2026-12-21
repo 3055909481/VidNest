@@ -52,11 +52,11 @@ void main() {
       st.cfg.libraryIndex.addAll([
         for (var i = 0; i < 3; i++)
           LibraryItem(id: 'mv$i', sourceId: 'server:ms1', path: 'mv$i', name: 'mv$i.mkv',
-              title: '华语电影$i', kind: 'movie', genres: ['华语电影', '剧情'], rating: 8.0, addedAt: i + 1),
+              title: '华语电影$i', kind: 'movie', genres: ['华语电影', '剧情'], libraryName: '华语电影', libraryOrder: 0, rating: 8.0, addedAt: i + 1),
         for (var i = 1; i <= 3; i++)
           LibraryItem(id: 'ep$i', sourceId: 'server:ms1', path: 'ep$i', name: 'ep$i.mkv',
               title: '庆余年', kind: 'episode', showId: 'server:ms1:tv1', season: 1, episode: i,
-              genres: i == 1 ? null : ['国产剧'], rating: 8.5, addedAt: 10 + i),
+              genres: i == 1 ? null : ['国产剧'], libraryName: '国产剧', libraryOrder: 1, rating: 8.5, addedAt: 10 + i),
       ]);
       st.notifyListeners();
       await tester.pumpAndSettle();
@@ -68,7 +68,6 @@ void main() {
       }
       expect(tester.takeException(), isNull, reason: '滚动分类行 @ $size');
       expect(find.text('国产剧'), findsWidgets);
-      expect(find.text('剧情'), findsWidgets);
     }
   });
 }

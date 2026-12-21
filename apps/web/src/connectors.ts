@@ -10,7 +10,7 @@ import {
   serverBaseCandidates, serviceReachable, mapLimit, candidateConfig, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
 import type { FileSource, MediaChapter, MediaServer, SubtitleTrack } from './config'
-import { decodeXmlEntities, embyChapters, embyGenres, embySubtitles, embySubtitleUrl, type EmbyItem } from './embyMeta'
+import { decodeXmlEntities, embyChapters, embyGenres, embySubtitles, embySubtitleUrl, normalizeTags, type EmbyItem } from './embyMeta'
 import {
   detectProtocol, parseRetryAfter, cooldownRemaining, rateLimitMessage, privateProtocolHint,
   probePaths, protocolLabel, type ServerProtocol,
@@ -27,8 +27,12 @@ export interface VideoFile {
   /** 影视服务器自带的类型与剧集归属（Emby Episode / Plex episode） */
   kind?: 'movie' | 'episode'
   showId?: string; season?: number; episode?: number
+  /** 所属媒体库（Emby/Jellyfin 视图 / Plex 分区）名称与顺序 */
+  libraryName?: string; libraryOrder?: number
   /** 影视服务器自带的分类标签（用于首页分类行） */
   genres?: string[]
+  /** 服务器标签（Emby Tags / Plex Label） */
+  tags?: string[]
   chapters?: MediaChapter[]
   subtitles?: SubtitleTrack[]
   mediaSourceId?: string
@@ -718,6 +722,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       type?: string; grandparentThumb?: string; grandparentArt?: string; grandparentRatingKey?: string; grandparentTitle?: string
       parentIndex?: number; index?: number
       Genre?: { tag?: string }[]
+      Label?: { tag?: string }[]
       Media?: { Part?: { key?: string; size?: number; file?: string }[] }[]
     }): VideoFile[] => {
       const part = x.Media?.[0]?.Part?.[0]
@@ -728,6 +733,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       return [{
         path: part.key, name: x.title || part.key.split('/').pop() || '', size: part.size ?? 0,
         title: x.title, year: x.year, rating: x.rating, overview: x.summary, genres,
+        tags: normalizeTags(x.Label),
         poster: posterPath ? `${serverBase(ms)}${posterPath}?X-Plex-Token=${encodeURIComponent(token)}` : '',
         kind: isEp ? 'episode' : 'movie',
         showId: isEp ? (x.grandparentRatingKey || x.grandparentTitle || undefined) : undefined,
@@ -786,6 +792,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       size: x.MediaSources?.[0]?.Size ?? 0,
       title: isEp && seriesName ? seriesName : x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
       genres,
+      tags: normalizeTags(x.Tags),
       poster: `${serverBase(ms)}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440${tag}`,
       chapters: embyChapters(x),
       subtitles: embySubtitles(x),

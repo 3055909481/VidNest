@@ -26,6 +26,18 @@ String decodeXmlEntities(String raw) {
       .replaceAll('&amp;', '&');
 }
 
+/// 标签归一化：Trim、去空、去重（Emby Tags / Plex Label 共用）
+List<String> _normalizeTagList(Object? raw) {
+  if (raw is! List) return const [];
+  final seen = <String>{};
+  final out = <String>[];
+  for (final e in raw) {
+    final name = (e is Map ? str(e['tag'] ?? e['Tag']) : str(e)).trim();
+    if (name.isNotEmpty && seen.add(name)) out.add(name);
+  }
+  return out;
+}
+
 /// 读取条目自带的 Genres 字段（去空去重）
 List<String> _rawGenreList(Map<String, dynamic> x) {
   final raw = x['Genres'] ?? x['genres'];
@@ -199,6 +211,7 @@ class MediaServerUrls {
       ...ownGenres,
       if (seriesGenres != null) ...seriesGenres.map((e) => e.trim()).where((e) => e.isNotEmpty),
     }.toList();
+    final tags = _normalizeTagList(x['Tags'] ?? x['tags']);
     final title = isEpisode && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
     final kind = isEpisode ? 'episode' : 'movie';
     final parsed = parseVideoName(name.isEmpty ? title : name);
@@ -222,6 +235,7 @@ class MediaServerUrls {
       overview: overview.isEmpty ? null : overview,
       rating: asDouble(x['CommunityRating']),
       genres: genres.isEmpty ? null : genres,
+      tags: tags.isEmpty ? null : tags,
       addedAt: DateTime.now().millisecondsSinceEpoch,
       mediaSourceId: mediaSourceId,
     );
@@ -258,6 +272,7 @@ class MediaServerUrls {
             .toSet()
             .toList()
         : <String>[];
+    final tags = _normalizeTagList(x['Label'] ?? x['label']);
     final root = base(ms);
     final parsed = parseVideoName(title);
     final showKey = str(x['grandparentRatingKey']).isNotEmpty
@@ -280,6 +295,7 @@ class MediaServerUrls {
       overview: str(x['summary']).trim().isEmpty ? null : str(x['summary']).trim(),
       rating: asDouble(x['rating']),
       genres: pGenres.isEmpty ? null : pGenres,
+      tags: tags.isEmpty ? null : tags,
       addedAt: DateTime.now().millisecondsSinceEpoch,
     );
   }
@@ -322,12 +338,17 @@ class HttpMediaServerGateway implements MediaServerGateway {
     final items = <LibraryItem>[];
     final errors = <String>[];
     final folders = ctx.folders.isEmpty ? [const MediaFolder('', '')] : ctx.folders;
-    for (final folder in folders) {
+    for (var fi = 0; fi < folders.length; fi++) {
+      final folder = folders[fi];
       try {
         final batch = ctx.protocol == 'plex'
             ? await _fetchPlexItems(ctx, folder)
             : await _fetchEmbyItems(ctx, folder);
         for (final it in batch) {
+          if (folder.name.isNotEmpty) {
+            it.libraryName = folder.name;
+            it.libraryOrder = fi;
+          }
           if (seen.add(it.id)) items.add(it);
         }
       } catch (e) {
@@ -662,5 +683,60 @@ class HttpMediaServerGateway implements MediaServerGateway {
       throw const ServerException('Plex 返回格式无法识别（请确认服务器版本与令牌）');
     }
     return out;
+  }
+}
+
+/// 启动时轻量同步服务器真实名称（不加载媒体库）：Emby/Jellyfin 优先 Public，Plex 读 /identity
+Future<String> fetchRemoteServerName(
+  MediaServer ms, {
+  http.Client? client,
+  String deviceId = MediaServerUrls.defaultDeviceId,
+}) async {
+  final c = client ?? http.Client();
+  final own = client == null;
+  try {
+    final base = MediaServerUrls.base(ms);
+    final headers = MediaServerUrls.headers(ms, deviceId: deviceId);
+    if (ms.kind == ServerKind.plex) {
+      final token = (ms.token ?? '').trim();
+      if (token.isEmpty) return '';
+      final r = await c
+          .get(Uri.parse('$base/identity'), headers: {...headers, 'X-Plex-Token': token})
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode < 200 || r.statusCode >= 300) return '';
+      final body = utf8.decode(r.bodyBytes);
+      try {
+        final j = jsonDecode(body);
+        final mc = j is Map ? j['MediaContainer'] : null;
+        if (mc is Map) {
+          return decodeXmlEntities(str(mc['friendlyName'] ?? mc['machineIdentifier'])).trim();
+        }
+      } catch (_) {}
+      final m = RegExp(r'friendlyName="([^"]*)"').firstMatch(body);
+      return decodeXmlEntities(m?.group(1) ?? '').trim();
+    }
+    try {
+      final r = await c
+          .get(Uri.parse('$base/System/Info/Public'), headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        final j = jsonDecode(utf8.decode(r.bodyBytes));
+        final n = decodeXmlEntities(j is Map ? str(j['ServerName']) : '').trim();
+        if (n.isNotEmpty) return n;
+      }
+    } catch (_) {}
+    final token = (ms.token ?? '').trim();
+    if (token.isEmpty) return '';
+    final r = await c
+        .get(Uri.parse('$base/System/Info'),
+            headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId))
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode < 200 || r.statusCode >= 300) return '';
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    return decodeXmlEntities(j is Map ? str(j['ServerName'], str(j['FriendlyName'])) : '').trim();
+  } catch (_) {
+    return '';
+  } finally {
+    if (own) c.close();
   }
 }

@@ -1,11 +1,17 @@
-// 首页分类聚合：按服务器/网盘条目自带的真实 genres 生成分类行（对齐 VidHub / Emby 分类视图）。
-// 剧集按剧（showId / 剧名）去重，一部剧在分类行与全量页只出现一张卡；条目没有任何 genres 时回退「电影 / 电视剧」。
+// 首页分类行与选片：
+// 1. 优先按「媒体库」分行（Emby/Jellyfin Views / Plex 分区，即 VidHub 首页的 动画电影 / 华语电影 / 国产剧 等）；
+// 2. 只有一个/没有媒体库时，用服务器标签（Emby Tags / Plex Label，过滤画质/字幕等技术标签）分行；
+// 3. 仍不足时回退到条目自带的真实 genres 聚合，最后才回退「电影 / 电视剧」。
+// 剧集按剧（showId / 剧名）去重，一部剧在分类行与全量页只出现一张卡。
 import 'models.dart';
 
 class GenreRow {
   final String name;
   final List<LibraryItem> items;
-  const GenreRow(this.name, this.items);
+
+  /// 分类来源：`library`（媒体库）/ `tag`（标签）/ `genre`（类型）
+  final String source;
+  const GenreRow(this.name, this.items, {this.source = 'genre'});
 }
 
 /// 浏览用去重键：同一部剧（多个 Episode）合并为一张卡；电影按自身 id
@@ -50,6 +56,12 @@ List<LibraryItem> dedupeBrowseItems(Iterable<LibraryItem> items, {int? limit}) {
 
 final _priorityGenre = RegExp(r'电影|电视剧|剧集|动画|动漫|纪录|纪实|综艺|少儿|儿童|体育|演唱|短剧|学习|演出|戏曲|教育');
 
+/// 技术性标签（画质 / 字幕 / 音轨等），不作为首页分类行
+final _technicalTag = RegExp(
+  r'^(4k|8k|2160[pi]?|1080[pi]?|720[pi]?|480[pi]?|hdr|hdr10\+?|dv|dolby(\s?vision)?|atmos|dts(-hd)?|truehd|hevc|avc|x264|x265|h\.?264|h\.?265|remux|bluray|blu-?ray|web-?dl|webrip|hdtv|中字|双语|中英|国粤|双音轨|原盘|高清|超清|蓝光|杜比|特效字幕|内封|外挂|国配|台配|粤语|国语|英语|日语|韩语|合集)$',
+  caseSensitive: false,
+);
+
 int _genreRank(String name) {
   if (RegExp(r'电影|电视剧|剧集').hasMatch(name)) return 0;
   if (_priorityGenre.hasMatch(name)) return 1;
@@ -88,7 +100,21 @@ List<LibraryItem> pickHeroItems(Iterable<LibraryItem> items, {int limit = 5}) {
   return out;
 }
 
-/// 指定分类的全量浏览条目（剧集一剧一卡，按质量排序）
+/// 指定分类的全量浏览条目（按来源 媒体库 / 标签 / genres 筛选，剧集一剧一卡，按质量排序）
+List<LibraryItem> categoryBrowseItems(Iterable<LibraryItem> items, String category, {String source = 'genre'}) {
+  final target = category.trim();
+  if (target.isEmpty) return const [];
+  switch (source) {
+    case 'library':
+      return dedupeBrowseItems(items.where((i) => (i.libraryName ?? '').trim() == target));
+    case 'tag':
+      return dedupeBrowseItems(items.where((i) => (i.tags ?? const <String>[]).any((t) => t.trim() == target)));
+    default:
+      return genreBrowseItems(items, target);
+  }
+}
+
+/// 指定 genres 分类的全量浏览条目（剧集一剧一卡，按质量排序）
 List<LibraryItem> genreBrowseItems(Iterable<LibraryItem> items, String genre) {
   final target = genre.trim();
   if (target.isEmpty) return const [];
@@ -112,8 +138,72 @@ List<LibraryItem> genreBrowseItems(Iterable<LibraryItem> items, String genre) {
   return out;
 }
 
-/// 分类行：按条目真实 genres 聚合，剧集一剧一卡；无任何 genres 时回退「电影 / 电视剧」。
-/// 返回的 items 为该分类的全量（已去重、按质量排序），展示层自行截断。
+/// 按服务器标签聚合（至少 2 个条目的标签才算一类，过滤技术标签）
+List<GenreRow> _buildTagRows(List<LibraryItem> all, int maxRows) {
+  final byTag = <String, Map<String, LibraryItem>>{};
+  for (final it in all) {
+    final key = browseKeyOf(it);
+    for (final raw in it.tags ?? const <String>[]) {
+      final tag = raw.trim();
+      if (tag.isEmpty || _technicalTag.hasMatch(tag)) continue;
+      final m = byTag.putIfAbsent(tag, () => <String, LibraryItem>{});
+      final cur = m[key];
+      if (cur == null || _prefer(it, cur)) m[key] = it;
+    }
+  }
+  final rows = byTag.entries
+      .where((e) => e.value.length >= 2)
+      .map((e) => MapEntry(e.key, e.value.values.toList()..sort(_cmpQuality)))
+      .toList()
+    ..sort((a, b) {
+      final c = b.value.length.compareTo(a.value.length);
+      return c != 0 ? c : a.key.compareTo(b.key);
+    });
+  final limited = maxRows > 0 && rows.length > maxRows ? rows.sublist(0, maxRows) : rows;
+  return limited.map((e) => GenreRow(e.key, e.value, source: 'tag')).toList();
+}
+
+/// 分类行（对齐 VidHub）：
+/// - 媒体库 ≥ 2 个：一库一行，按库顺序；
+/// - 否则标签 ≥ 2 类：按标签分行；
+/// - 否则回退真实 genres（动画 / 纪录片 / 剧情…），最后「电影 / 电视剧」。
+/// 返回的 items 为该分类全量（已去重、按质量排序），展示层自行截断。
+List<GenreRow> buildCategoryRows(Iterable<LibraryItem> source, {int maxRows = 24}) {
+  final all = source.toList();
+  if (all.isEmpty) return const [];
+
+  final libItems = <String, Map<String, LibraryItem>>{};
+  final libOrder = <String, int>{};
+  for (final it in all) {
+    final lib = (it.libraryName ?? '').trim();
+    if (lib.isEmpty) continue;
+    final key = browseKeyOf(it);
+    final m = libItems.putIfAbsent(lib, () => <String, LibraryItem>{});
+    final cur = m[key];
+    if (cur == null || _prefer(it, cur)) m[key] = it;
+    final ord = it.libraryOrder ?? (1 << 30);
+    final prev = libOrder[lib];
+    if (prev == null || ord < prev) libOrder[lib] = ord;
+  }
+  if (libItems.length >= 2) {
+    final rows = libItems.entries.map((e) {
+      final list = e.value.values.toList()..sort(_cmpQuality);
+      return MapEntry(e.key, list);
+    }).toList()
+      ..sort((a, b) {
+        final oa = libOrder[a.key] ?? (1 << 30), ob = libOrder[b.key] ?? (1 << 30);
+        final c = oa.compareTo(ob);
+        return c != 0 ? c : b.value.length.compareTo(a.value.length);
+      });
+    final limited = maxRows > 0 && rows.length > maxRows ? rows.sublist(0, maxRows) : rows;
+    return limited.map((e) => GenreRow(e.key, e.value, source: 'library')).toList();
+  }
+  final tagRows = _buildTagRows(all, maxRows);
+  if (tagRows.length >= 2) return tagRows;
+  return buildGenreRows(all, maxRows: maxRows);
+}
+
+/// 按真实 genres 聚合（媒体库/标签不足时的兜底）；无 genres 时回退「电影 / 电视剧」
 List<GenreRow> buildGenreRows(
   Iterable<LibraryItem> source, {
   int maxRows = 16,

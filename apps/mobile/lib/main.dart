@@ -319,7 +319,7 @@ class _HomeTab extends StatelessWidget {
     final heroItems = picked.isNotEmpty
         ? picked
         : ([...visibleItems]..sort((a, b) => b.addedAt.compareTo(a.addedAt))).take(5).toList();
-    final genreRows = buildGenreRows(visibleItems, maxRows: 24);
+    final genreRows = buildCategoryRows(visibleItems, maxRows: 24);
 
     final header = Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
@@ -495,7 +495,7 @@ class _GenreRail extends StatelessWidget {
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.of(context).push(
-                  fadeRoute(_GenreItemsPage(state: state, genre: row.name)),
+                  fadeRoute(_GenreItemsPage(state: state, genre: row.name, source: row.source)),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -538,7 +538,8 @@ class _GenreRail extends StatelessWidget {
 class _GenreItemsPage extends StatelessWidget {
   final VidNestAppState state;
   final String genre;
-  const _GenreItemsPage({required this.state, required this.genre});
+  final String source;
+  const _GenreItemsPage({required this.state, required this.genre, this.source = 'genre'});
 
   @override
   Widget build(BuildContext context) {
@@ -548,7 +549,7 @@ class _GenreItemsPage extends StatelessWidget {
         final p = VidPalette.of(context);
         final width = MediaQuery.of(context).size.width;
         final cols = width >= 600 ? 5 : (width >= 420 ? 4 : 3);
-        final items = genreBrowseItems(state.cfg.libraryIndex, genre);
+        final items = categoryBrowseItems(state.cfg.libraryIndex, genre, source: source);
         return Scaffold(
           backgroundColor: p.bg,
           body: SafeArea(

@@ -531,7 +531,7 @@ class _TvHomeTab extends StatelessWidget {
     final continueList = continueWatching(cfg);
     final width = MediaQuery.of(context).size.width;
     final cols = width >= 1700 ? 6 : (width >= 1200 ? 5 : 4);
-    final genreRows = buildGenreRows(items, maxRows: 14);
+    final genreRows = buildCategoryRows(items, maxRows: 14);
     final deduped = dedupeBrowseItems(items);
 
     if (items.isEmpty) {

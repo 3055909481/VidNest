@@ -253,8 +253,56 @@ export function cleanServerName(name: string | undefined | null): string {
   return out
 }
 
-export function serverDisplayName(ms: Pick<MediaServer, 'name' | 'kind'>): string {
-  return cleanServerName(ms.name) || serverSpecOf(ms.kind).label
+/**
+ * 服务器名称归一化键：仅用于判断「旧缓存名 / 新服务器名是否只差 emoji、大小写、空白或分隔符」。
+ * 例：这只猫emby ↔ 这只猫🐱Emby → 同一个键（应更新为新名字，而不是当作自定义名保留）。
+ */
+export function normalizeServerNameKey(name: string | undefined | null): string {
+  return String(name || '').normalize('NFKC')
+    // eslint-disable-next-line no-misleading-character-class
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, '')
+    .replace(/[\s·\-–—|_/\\]+/g, '')
+    .toLowerCase()
+}
+
+/** 旧名与服务器最新名是否只差表情 / 大小写 / 分隔符（视为同一个名字 → 更新为服务器最新写法） */
+export function isStaleServerName(cur: string | undefined | null, latest: string | undefined | null): boolean {
+  const a = String(cur || '').trim(), b = String(latest || '').trim()
+  if (!a || !b || a === b) return false
+  const ka = normalizeServerNameKey(a), kb = normalizeServerNameKey(b)
+  return ka.length > 0 && ka === kb
+}
+
+/**
+ * 把服务器最新名称写入配置：
+ * - 始终记录 serverName（用于下次判断服务器是否改名）；
+ * - 当前 name 为空 / 默认标签名 / 旧自动名 / 等于上一次的 serverName / 与最新名只差 emoji·大小写 → 更新 name；
+ * - 用户真正的自定义名称保持不变。
+ * 返回是否有变更。
+ */
+export function applyServerName(
+  ms: { name: string; kind: MediaServer['kind']; serverName?: string },
+  latest: string | undefined | null,
+): boolean {
+  const next = String(latest || '').trim()
+  if (!next) return false
+  const cur = (ms.name || '').trim()
+  const prev = (ms.serverName || '').trim()
+  const label = serverSpecOf(ms.kind).label
+  const auto = !cur || cur === label || cleanServerName(cur) !== cur
+    || (!!prev && cur === prev) || isStaleServerName(cur, next)
+  let changed = false
+  if (ms.serverName !== next) { ms.serverName = next; changed = true }
+  if (auto && ms.name !== next) { ms.name = next; changed = true }
+  return changed
+}
+
+export function serverDisplayName(ms: Pick<MediaServer, 'name' | 'kind'> & { serverName?: string }): string {
+  const clean = cleanServerName(ms.name)
+  const srv = (ms.serverName || '').trim()
+  const label = serverSpecOf(ms.kind).label
+  if (srv && (!clean || clean === label || isStaleServerName(clean, srv))) return srv
+  return clean || label
 }
 
 export function serverSpecOf(kind: ServerKind): ServerSpec {

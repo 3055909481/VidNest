@@ -12,6 +12,8 @@ export interface EmbyItem {
   /** 服务器返回的类型标签（中文库为「动画/纪录片」，英文库为 Animation/Documentary） */
   Genres?: string[]
   GenreItems?: { Name?: string }[]
+  /** 服务器标签（Emby Tags，默认随条目返回） */
+  Tags?: string[]
   Chapters?: { StartPositionTicks?: number; Name?: string }[]
   MediaSources?: {
     Id?: string; Size?: number
@@ -33,6 +35,18 @@ export function embyGenres(x: Pick<EmbyItem, 'Genres' | 'GenreItems'>): string[]
   const out: string[] = []
   for (const g of raw) {
     const name = (g || '').trim()
+    if (name && !seen.has(name)) { seen.add(name); out.push(name) }
+  }
+  return out
+}
+
+/** 标签归一化：Trim、去空、去重（Emby Tags / Plex Label 共用） */
+export function normalizeTags(list: unknown): string[] {
+  if (!Array.isArray(list)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of list) {
+    const name = (typeof raw === 'string' ? raw : String((raw as { tag?: string } | null)?.tag || '')).trim()
     if (name && !seen.has(name)) { seen.add(name); out.push(name) }
   }
   return out
