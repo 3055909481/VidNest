@@ -55,3 +55,6 @@ apps/flutter_core/build/
 apps/tv/.dart_tool/
 apps/tv/build/
 .dart_tool/
+
+# Bundled native binaries (mpv sidecar downloaded in CI)
+apps/desktop/src-tauri/binaries/

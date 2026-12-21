@@ -93,6 +93,8 @@ export interface Preferences {
   showRatingBadge?: boolean
   showMoreRatings?: boolean
   seekSeconds?: number
+  /** 播放内核偏好：auto 在 Windows 优先 mpv；html5 强制浏览器内核 */
+  playerEngine?: 'auto' | 'html5'
 }
 
 export const DEFAULT_SECTIONS: SectionPref[] = [

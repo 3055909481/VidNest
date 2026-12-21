@@ -415,7 +415,7 @@ function nativeRoot(s: FileSource): string {
 }
 
 /** 相对路径 → 原生完整路径（browseDir/listVideos 中的 path 始终是相对起始目录的） */
-function nativeFullPath(s: FileSource, rel: string): string {
+export function nativeFullPath(s: FileSource, rel: string): string {
   const root = nativeRoot(s)
   const p = String(rel || '').replace(/^\/+/, '')
   if (!p || p === '/') return root

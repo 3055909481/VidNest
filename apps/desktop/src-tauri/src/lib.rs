@@ -1,8 +1,26 @@
+mod mpv;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![list_native_dir, connect_smb, open_url])
+        .manage(mpv::MpvHandle(std::sync::Arc::new(mpv::MpvState::default())))
+        .setup(|app| {
+            mpv::attach_window_sync(app);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_native_dir,
+            connect_smb,
+            open_url,
+            mpv::mpv_probe,
+            mpv::mpv_open,
+            mpv::mpv_command,
+            mpv::mpv_close,
+            mpv::mpv_screenshot,
+            mpv::mpv_add_subtitle,
+            mpv::set_native_fullscreen
+        ])
         .run(tauri::generate_context!())
         .expect("error while running VidNest desktop");
 }

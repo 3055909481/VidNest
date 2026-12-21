@@ -1,7 +1,7 @@
 // 沉浸式播放器：Apple / VidHub 风自绘控制层（HTML5 内核；逻辑与 UI 分离，便于后续接入 libmpv / media_kit）
 import {
   useEffect, useMemo, useRef, useState,
-  type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type TouchEvent as RTouchEvent,
+  type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type TouchEvent as RTouchEvent,
 } from 'react'
 import type { LibraryItem } from './config'
 import { gestureModeFor, seekDeltaFor, volumeForDrag, brightnessForDrag } from './gesture'
@@ -9,15 +9,24 @@ import { matchShortcut, shortcutGroups, type ShortcutAction } from './shortcuts'
 import { activeDanmaku, danmakuDensity, filterDanmaku, parseBlockWords, parseDanmaku, type DanmakuItem } from './danmaku'
 import { assToVtt, looksLikeAss } from './ass'
 import {
-  bufferedRatio, clamp, dblTapZone, fmtClock, formatRate, ratioFromClientX, stepRate, stepVolume,
+  clamp, dblTapZone, fmtClock, formatRate, ratioFromClientX, stepRate, stepVolume,
 } from './playerControl'
 import {
   IconPlay, IconPause, IconBack10, IconForward10, IconNext, IconVolumeHigh, IconVolumeMute,
   IconFullscreen, IconExitFullscreen, IconPip, IconCamera, IconMore, IconCc, IconAudio, IconDanmaku,
   IconLock, IconChevronLeft, IconChapters,
 } from './playerIcons'
+import { createPlayerEngine } from './mpvEngine'
+import type { EngineKind, EnginePreference, EngineTrack, PlayerEngine } from './playerEngine'
 
-export type PlayerState = { url: string; title: string; itemId: string }
+export type PlayerState = {
+  url: string
+  title: string
+  itemId: string
+  /** 本机文件 / SMB 路径（Windows mpv 内核可直接读取） */
+  filePath?: string
+  headers?: Record<string, string>
+}
 
 interface Props {
   state: PlayerState
@@ -30,10 +39,12 @@ interface Props {
   autoSkipIntro?: boolean
   onDownload?: () => void
   onServerSubtitle?: (item: LibraryItem, index: number) => Promise<string>
+  /** 播放内核偏好：auto（Windows 优先 mpv）/ html5 */
+  preferEngine?: EnginePreference
 }
 
 export default function PlayerView(props: Props) {
-  const { state, rate, onClose, onProgress, items = [], onSwitch, notify, autoSkipIntro, onDownload, onServerSubtitle } = props
+  const { state, rate, onClose, onProgress, items = [], onSwitch, notify, autoSkipIntro, onDownload, onServerSubtitle, preferEngine } = props
   const currentItem = items.find((i) => i.id === state.itemId)
   const ref = useRef<HTMLVideoElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -80,6 +91,20 @@ export default function PlayerView(props: Props) {
   const [dragMs, setDragMs] = useState<number | null>(null)
   const [hoverMs, setHoverMs] = useState<number | null>(null)
 
+  const [engineKind, setEngineKind] = useState<EngineKind | null>(null)
+  const [mpvShown, setMpvShown] = useState(false)
+  const [audioTracks, setAudioTracks] = useState<EngineTrack[]>([])
+  const [subTracks, setSubTracks] = useState<EngineTrack[]>([])
+
+  const engineRef = useRef<PlayerEngine | null>(null)
+  const durRef = useRef(0)
+  const volRef = useRef(volume)
+  const mutedRef = useRef(muted)
+  const subUrlRef = useRef('')
+  const autoSkipRef = useRef(autoSkip); autoSkipRef.current = autoSkip
+  const introSecRef = useRef(introSec); introSecRef.current = introSec
+  const onProgressRef = useRef(onProgress); onProgressRef.current = onProgress
+
   const dragMsRef = useRef<number | null>(null)
   const popupRef = useRef(popup); popupRef.current = popup
   const panelRef = useRef(panel); panelRef.current = panel
@@ -88,6 +113,108 @@ export default function PlayerView(props: Props) {
   const helpRef = useRef(helpOpen); helpRef.current = helpOpen
 
   const note = (s: string) => notify?.(s)
+
+  // ---------- 播放内核：Windows 优先 mpv，其余 HTML5；事件统一进状态 ----------
+  useEffect(() => {
+    let cancelled = false
+    let engine: PlayerEngine | null = null
+    let unsub: (() => void) | null = null
+    setEngineKind(null)
+    setMpvShown(false)
+    setAudioTracks([])
+    setSubTracks([])
+    setSubLabel('')
+    setSubDelay(0)
+    setAudioDelay(0)
+    setSubEnabled(true)
+    if (subUrlRef.current) {
+      URL.revokeObjectURL(subUrlRef.current)
+      subUrlRef.current = ''
+      setSubUrl('')
+    }
+    ;(async () => {
+      try {
+        engine = await createPlayerEngine({ url: state.url, filePath: state.filePath, prefer: preferEngine })
+      } catch (e) {
+        if (!cancelled) note(`播放器初始化失败：${String(e).replace(/^Error:\s*/, '').trim()}`)
+        return
+      }
+      if (cancelled) { engine.dispose(); return }
+      engineRef.current = engine
+      setEngineKind(engine.kind)
+      if (engine.capabilities.needsVideoElement) engine.attach?.(ref.current)
+      unsub = engine.subscribe((ev) => {
+        if (cancelled) return
+        if (ev.type === 'status') {
+          const st = ev.status
+          if (st.durationMs !== undefined) {
+            durRef.current = st.durationMs
+            setDur(st.durationMs)
+          }
+          if (st.positionMs !== undefined) {
+            const ms = st.positionMs
+            setPos(ms)
+            const intro = introSecRef.current
+            if (autoSkipRef.current && intro > 0 && ms < intro * 1000 - 300) {
+              engine?.seek(intro * 1000)
+            } else {
+              const now = Date.now()
+              if (now - lastReport.current > 5000 && (st.durationMs ?? durRef.current) > 0) {
+                lastReport.current = now
+                onProgressRef.current(ms, st.durationMs ?? durRef.current)
+              }
+            }
+          }
+          if (st.bufferedRatio !== undefined) setBuffered(st.bufferedRatio)
+          if (st.volume !== undefined) { volRef.current = st.volume; setVolume(st.volume) }
+          if (st.muted !== undefined) { mutedRef.current = st.muted; setMuted(st.muted) }
+          if (st.paused !== undefined) setPlaying(!st.paused)
+        } else if (ev.type === 'tracks') {
+          setAudioTracks(ev.audio)
+          setSubTracks(ev.subtitle)
+        } else if (ev.type === 'play') {
+          setPlaying(true)
+        } else if (ev.type === 'pause') {
+          setPlaying(false)
+        } else if (ev.type === 'ended') {
+          setPlaying(false)
+        } else if (ev.type === 'error') {
+          setPlaying(false)
+          note(ev.message)
+        }
+      })
+      try {
+        await engine.load({
+          url: state.url, filePath: state.filePath, headers: state.headers, title: state.title,
+          rate: rate || 1, volume: volRef.current,
+        })
+        if (!cancelled && engine.kind === 'mpv') setMpvShown(true)
+      } catch (e) {
+        if (!cancelled) note(String(e).replace(/^Error:\s*/, '').trim())
+      }
+    })()
+    return () => {
+      cancelled = true
+      unsub?.()
+      engine?.dispose()
+      if (engineRef.current === engine) engineRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.url, state.filePath, state.itemId, preferEngine])
+
+  // 透明窗口：mpv 模式下让 WebView 透明，露出位于其下方的 mpv 画面层
+  useEffect(() => {
+    const root = document.documentElement
+    if (engineKind === 'mpv' && mpvShown) root.dataset.player = 'mpv'
+    else delete root.dataset.player
+    return () => {
+      if (root.dataset.player === 'mpv') delete root.dataset.player
+    }
+  }, [engineKind, mpvShown])
+
+  useEffect(() => {
+    subUrlRef.current = subUrl
+  }, [subUrl])
 
   const touch = () => {
     setControls(true)
@@ -103,9 +230,16 @@ export default function PlayerView(props: Props) {
   }, [playing, popup, panel, locked, helpOpen])
 
   useEffect(() => {
-    const v = ref.current
-    if (v) v.playbackRate = speed
-  }, [speed])
+    engineRef.current?.setRate(speed)
+  }, [speed, engineKind])
+
+  useEffect(() => {
+    engineRef.current?.setAspect(aspect)
+  }, [aspect, engineKind])
+
+  useEffect(() => {
+    engineRef.current?.setBrightness(bright)
+  }, [bright, engineKind])
 
   useEffect(() => {
     const onFs = () => setIsFs(!!document.fullscreenElement)
@@ -116,7 +250,8 @@ export default function PlayerView(props: Props) {
   useEffect(() => () => {
     if (clickTimer.current !== null) clearTimeout(clickTimer.current)
     if (hudTimer.current !== null) clearTimeout(hudTimer.current)
-    if (subUrl) URL.revokeObjectURL(subUrl)
+    if (subUrlRef.current) URL.revokeObjectURL(subUrlRef.current)
+    delete document.documentElement.dataset.player
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -126,70 +261,69 @@ export default function PlayerView(props: Props) {
     hudTimer.current = window.setTimeout(() => setHud(''), 1300)
   }
 
-  const syncBuffered = () => {
-    const v = ref.current
-    if (v) setBuffered(bufferedRatio(v.buffered, v.duration))
-  }
-
-  const onTime = () => {
-    const v = ref.current
-    if (!v) return
-    const ms = v.currentTime * 1000
-    setPos(ms)
-    syncBuffered()
-    if (autoSkip && introSec > 0 && v.currentTime < introSec - 0.3) { v.currentTime = introSec; return }
-    const now = Date.now()
-    if (now - lastReport.current > 5000 && v.duration) {
-      lastReport.current = now
-      onProgress(ms, v.duration * 1000)
-    }
-  }
-
   const seek = (ms: number) => {
-    const v = ref.current
-    if (v && Number.isFinite(v.duration) && v.duration > 0) {
-      const next = clamp(ms, 0, v.duration * 1000)
-      v.currentTime = next / 1000
-      setPos(next)
-    }
+    const eng = engineRef.current
+    if (!eng) return
+    eng.seek(ms)
+    const durMs = durRef.current
+    const next = durMs > 0 ? clamp(ms, 0, durMs) : Math.max(0, ms)
+    setPos(next)
   }
   const skip = (sec: number) => {
-    const v = ref.current
-    if (v) v.currentTime = clamp(v.currentTime + sec, 0, v.duration || 0)
+    engineRef.current?.seekBy(sec * 1000)
   }
   const toggle = () => {
-    const v = ref.current
-    if (!v) return
-    if (v.paused) { void v.play(); setPlaying(true) } else { v.pause(); setPlaying(false) }
+    const eng = engineRef.current
+    if (!eng) return
+    if (playingRef.current) { eng.pause(); setPlaying(false) } else { eng.play(); setPlaying(true) }
   }
 
-  const screenshot = () => {
-    const v = ref.current
-    if (!v) return
+  const screenshot = async () => {
+    const eng = engineRef.current
+    if (!eng) return
     try {
-      const c = document.createElement('canvas')
-      c.width = v.videoWidth; c.height = v.videoHeight
-      c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height)
-      const a = document.createElement('a')
-      a.href = c.toDataURL('image/png')
-      a.download = `${state.title || 'screenshot'}-${fmtClock(pos).replace(/:/g, '-')}.png`
-      a.click()
-      note('截图已保存')
-    } catch { note('截图失败：该视频源不允许跨域读取画面，请用客户端截图功能') }
+      const saved = await eng.screenshot()
+      note(typeof saved === 'string' && saved ? `截图已保存：${saved}` : '截图已保存')
+    } catch (e) {
+      note(String(e).replace(/^Error:\s*/, '').trim() || '截图失败')
+    }
   }
 
   const pip = async () => {
-    const v = ref.current
-    if (!v) return
+    const eng = engineRef.current
+    if (!eng?.togglePip) { note('当前内核不支持画中画'); return }
     try {
-      if (document.pictureInPictureElement) await document.exitPictureInPicture()
-      else await v.requestPictureInPicture()
-    } catch { note('当前浏览器不支持画中画') }
+      await eng.togglePip()
+    } catch (e) {
+      note(String(e).replace(/^Error:\s*/, '').trim() || '当前浏览器不支持画中画')
+    }
   }
 
   const srtToVtt = (text: string): string => {
     const body = text.replace(/\r/g, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
     return body.startsWith('WEBVTT') ? body : 'WEBVTT\n\n' + body
+  }
+
+  /** 把 VTT 文本交给当前内核：HTML5 走 <track>，mpv 写临时文件后 sub-add */
+  const applySubtitle = async (vtt: string, label: string) => {
+    const eng = engineRef.current
+    if (!eng) return
+    if (subUrlRef.current) {
+      URL.revokeObjectURL(subUrlRef.current)
+      subUrlRef.current = ''
+      setSubUrl('')
+    }
+    setSubLabel(label)
+    setSubEnabled(true)
+    if (eng.kind === 'html5') {
+      const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
+      subUrlRef.current = url
+      setSubUrl(url)
+      eng.addSubtitleUrl(url, label)
+    } else {
+      await eng.addSubtitleText(vtt, label)
+    }
+    setPopup(null)
   }
 
   const loadSubtitle = async (f: File) => {
@@ -203,19 +337,17 @@ export default function PlayerView(props: Props) {
     } else {
       body = srtToVtt(text)
     }
-    if (subUrl) URL.revokeObjectURL(subUrl)
-    const url = URL.createObjectURL(new Blob([body], { type: 'text/vtt' }))
-    setSubUrl(url); setSubLabel(f.name); setSubEnabled(true); setPopup(null)
-    note(isAss ? `已加载 ASS 字幕（已转为 VTT 基础样式）：${f.name}` : `已加载字幕：${f.name}`)
+    try {
+      await applySubtitle(body, f.name)
+      note(isAss ? `已加载 ASS 字幕（已转为 VTT 基础样式）：${f.name}` : `已加载字幕：${f.name}`)
+    } catch (e) { note(`字幕加载失败：${String(e).replace(/^Error:\s*/, '').trim()}`) }
   }
 
   const loadServerSub = async (index: number, label: string) => {
     if (!currentItem || !onServerSubtitle) { note('服务器字幕需要影视服务器条目'); return }
     try {
       const vtt = await onServerSubtitle(currentItem, index)
-      if (subUrl) URL.revokeObjectURL(subUrl)
-      const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
-      setSubUrl(url); setSubLabel(label); setSubEnabled(true); setPopup(null)
+      await applySubtitle(vtt, label)
       note(`已加载服务器字幕：${label}`)
     } catch (e) { note(`字幕加载失败：${String(e).replace(/^Error:/, '').trim()}`) }
   }
@@ -233,7 +365,7 @@ export default function PlayerView(props: Props) {
   const dmFiltered = useMemo(() => filterDanmaku(danmaku, parseBlockWords(dmBlock)), [danmaku, dmBlock])
   useEffect(() => {
     if (!dmOn || !dmFiltered.length) return
-    const t = window.setInterval(() => setDmNow(ref.current?.currentTime || 0), 120)
+    const t = window.setInterval(() => setDmNow((engineRef.current?.currentTime() || 0) / 1000), 120)
     return () => window.clearInterval(t)
   }, [dmOn, dmFiltered.length])
   const dmLineH = Math.round(dmFontSize * 1.5)
@@ -243,19 +375,15 @@ export default function PlayerView(props: Props) {
     : []
 
   const shiftCues = (delta: number) => {
-    const v = ref.current
-    const track = v?.textTracks?.[0]
-    if (!track?.cues) { note('没有可调整的字幕'); return }
-    for (const cue of Array.from(track.cues) as VTTCue[]) { cue.startTime += delta; cue.endTime += delta }
-    setSubDelay((d) => Math.round((d + delta) * 10) / 10)
+    const eng = engineRef.current
+    if (!eng) return
+    try {
+      eng.shiftSubtitle(delta)
+      setSubDelay((d) => Math.round((d + delta) * 10) / 10)
+    } catch { note('没有可调整的字幕') }
   }
 
   const variants = items.filter((i) => i.title === state.title || i.id === state.itemId)
-  const aspectStyle: CSSProperties = aspect === '填充' ? { objectFit: 'cover' }
-    : aspect === '拉伸' ? { objectFit: 'fill' }
-      : aspect === '16:9' ? { objectFit: 'contain', aspectRatio: '16/9' }
-        : aspect === '4:3' ? { objectFit: 'contain', aspectRatio: '4/3' }
-          : { objectFit: 'contain' }
 
   useEffect(() => {
     const style = document.createElement('style')
@@ -275,7 +403,6 @@ export default function PlayerView(props: Props) {
   const onTouchStart = (e: RTouchEvent) => {
     if (e.touches.length !== 1) return
     const t = e.touches[0]
-    const v = ref.current
     const now = Date.now()
     const prev = touchRef.current
     const side: 'left' | 'right' = t.clientX < window.innerWidth / 2 ? 'left' : 'right'
@@ -287,7 +414,7 @@ export default function PlayerView(props: Props) {
       return
     }
     touchRef.current = {
-      x: t.clientX, y: t.clientY, vol: v?.volume ?? 1, bright, side,
+      x: t.clientX, y: t.clientY, vol: volRef.current, bright, side,
       dx: 0, dy: 0, mode: 'none', lastTap: now, lastX: t.clientX,
     }
   }
@@ -304,10 +431,12 @@ export default function PlayerView(props: Props) {
     const span = Math.max(240, typeof window !== 'undefined' ? window.innerHeight * 0.7 : 480)
     const width = typeof window !== 'undefined' ? window.innerWidth : 640
     if (s.mode === 'vol') {
-      const v = ref.current
-      if (!v) return
+      const eng = engineRef.current
+      if (!eng) return
       const next = volumeForDrag(s.vol, dy, span)
-      v.muted = false; v.volume = next
+      eng.setMuted(false); eng.setVolume(next)
+      volRef.current = next; mutedRef.current = false
+      setMuted(false); setVolume(next)
       showHud(`音量 ${Math.round(next * 100)}%`)
     } else if (s.mode === 'bright') {
       const next = brightnessForDrag(s.bright, dy, span)
@@ -388,6 +517,12 @@ export default function PlayerView(props: Props) {
   const onBarLeave = () => { if (dragMsRef.current === null) setHoverMs(null) }
 
   const toggleFullscreen = () => {
+    const eng = engineRef.current
+    if (eng?.capabilities.nativeFullscreen) {
+      const next = !isFs
+      Promise.resolve(eng.setNativeFullscreen(next)).then(() => setIsFs(next)).catch(() => note('全屏切换失败'))
+      return
+    }
     const root = rootRef.current
     if (document.fullscreenElement) { void document.exitFullscreen(); return }
     if (root?.requestFullscreen) {
@@ -401,27 +536,44 @@ export default function PlayerView(props: Props) {
     const next = variants[(i + step + variants.length) % variants.length]
     if (next) { onSwitch?.(next); note(`切换到 ${next.name}`) }
   }
+  const applySpeed = (r: number) => {
+    setSpeed(r)
+    engineRef.current?.setRate(r)
+  }
   const changeSpeed = (delta: number) => {
-    setSpeed((sp) => { const n = stepRate(sp, delta); note(`倍速 ${formatRate(n)}`); return n })
+    const n = stepRate(speed, delta)
+    applySpeed(n)
+    note(`倍速 ${formatRate(n)}`)
   }
   const setVol = (delta: number) => {
-    const v = ref.current
-    if (!v) return
-    v.muted = false
-    v.volume = stepVolume(v.volume, delta)
-    note(`音量 ${Math.round(v.volume * 100)}%`)
+    const eng = engineRef.current
+    if (!eng) return
+    const next = stepVolume(volRef.current, delta)
+    eng.setMuted(false)
+    eng.setVolume(next)
+    volRef.current = next
+    mutedRef.current = false
+    setMuted(false)
+    setVolume(next)
+    note(`音量 ${Math.round(next * 100)}%`)
   }
   const toggleMute = () => {
-    const v = ref.current
-    if (!v) return
-    v.muted = !v.muted
-    note(v.muted ? '已静音' : '取消静音')
+    const eng = engineRef.current
+    if (!eng) return
+    const next = !mutedRef.current
+    eng.setMuted(next)
+    mutedRef.current = next
+    setMuted(next)
+    note(next ? '已静音' : '取消静音')
   }
   const onVolumeInput = (val: number) => {
-    const v = ref.current
-    if (!v) return
-    v.muted = false
-    v.volume = clamp(val, 0, 1)
+    const eng = engineRef.current
+    if (!eng) return
+    eng.setMuted(false)
+    eng.setVolume(val)
+    if (mutedRef.current) { mutedRef.current = false; setMuted(false) }
+    volRef.current = val
+    setVolume(val)
   }
 
   // 播放页键盘操控（Windows 习惯）与 Android/TV 媒体键；输入框聚焦时不接管
@@ -432,7 +584,6 @@ export default function PlayerView(props: Props) {
       const act: ShortcutAction | null = matchShortcut(e)
       if (!act) return
       e.preventDefault()
-      const v = ref.current
       switch (act) {
         case 'toggle': toggle(); break
         case 'seekBack': skip(-10); break
@@ -441,7 +592,13 @@ export default function PlayerView(props: Props) {
         case 'seekBigForward': skip(60); break
         case 'volumeUp': setVol(0.1); break
         case 'volumeDown': setVol(-0.1); break
-        case 'mute': if (v) { v.muted = !v.muted; note(v.muted ? '已静音' : '取消静音') } break
+        case 'mute': {
+          const next = !mutedRef.current
+          engineRef.current?.setMuted(next)
+          mutedRef.current = next; setMuted(next)
+          note(next ? '已静音' : '取消静音')
+          break
+        }
         case 'fullscreen': toggleFullscreen(); break
         case 'speedUp': changeSpeed(0.25); break
         case 'speedDown': changeSpeed(-0.25); break
@@ -476,22 +633,13 @@ export default function PlayerView(props: Props) {
   const chapterMarks = currentItem?.chapters?.length
     ? currentItem.chapters.filter((c) => c.start > 0 && dur > 0 && c.start * 1000 < dur).map((c) => clamp(c.start * 1000 / dur * 100, 0, 100))
     : []
-  const subReady = subEnabled && !!subUrl
+  const subReady = subEnabled && (!!subLabel || subTracks.some((t) => t.selected))
 
   return (
-    <div ref={rootRef} className={`vp-root ${controls ? 'ui-on' : 'ui-off'} ${locked ? 'is-locked' : ''}`}
+    <div ref={rootRef} className={`vp-root ${controls ? 'ui-on' : 'ui-off'} ${locked ? 'is-locked' : ''} ${engineKind === 'mpv' && mpvShown ? 'is-mpv' : ''}`}
       onMouseMove={touch} onClick={onRootClick}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-      <video ref={ref} className="vp-video" src={state.url} autoPlay playsInline
-        style={{ ...aspectStyle, filter: bright !== 1 ? `brightness(${bright})` : undefined }}
-        onLoadedMetadata={(e) => setDur(e.currentTarget.duration * 1000)}
-        onDurationChange={(e) => setDur(e.currentTarget.duration * 1000)}
-        onTimeUpdate={onTime}
-        onProgress={syncBuffered}
-        onVolumeChange={(e) => { setVolume(e.currentTarget.volume); setMuted(e.currentTarget.muted) }}
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}>
-        {subUrl && <track key={subUrl} kind="subtitles" src={subUrl} label={subLabel} srcLang="zh" default={subEnabled} />}
-      </video>
+      <video ref={ref} className={`vp-video ${engineKind === 'mpv' ? 'vp-video-off' : ''}`} playsInline />
 
       {dmOn && dmActive.length > 0 && <div className="vh-dm-layer" aria-hidden="true">
         {dmActive.map((d) => d.item.mode === 'scroll'
@@ -536,11 +684,11 @@ export default function PlayerView(props: Props) {
         </button>
         <div className="vp-title">
           <strong>{state.title}</strong>
-          <span>{variants.length > 1 ? `共 ${variants.length} 个资源` : '原画'}{isFs ? ' · 全屏' : ''}</span>
+          <span>{variants.length > 1 ? `共 ${variants.length} 个资源` : '原画'}{isFs ? ' · 全屏' : ''}{engineKind === 'mpv' ? ' · mpv 原生内核' : ''}</span>
         </div>
         <div className="vp-top-right">
-          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); screenshot() }} aria-label="截图" title="截图 (S)"><IconCamera size={19} /></button>
-          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); void pip() }} aria-label="画中画" title="画中画 (P)"><IconPip size={19} /></button>
+          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); void screenshot() }} aria-label="截图" title="截图 (S)"><IconCamera size={19} /></button>
+          {engineKind !== 'mpv' && <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); void pip() }} aria-label="画中画" title="画中画 (P)"><IconPip size={19} /></button>}
           <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); openPopup('more') }} aria-label="更多" title="更多">
             <IconMore size={20} />
           </button>
@@ -616,8 +764,25 @@ export default function PlayerView(props: Props) {
       {popup && <div className="vh-player-popup vp-popup" onClick={(e) => e.stopPropagation()}>
         {popup === 'subtitle' && <>
           <div className="vh-popup-head">字幕 / 音轨</div>
-          {subLabel ? <button className="vh-popup-item checked" onClick={() => { setSubEnabled(!subEnabled); setPopup(null) }}>✓ {subLabel}</button>
-            : <div className="vh-popup-empty">当前没有外挂字幕</div>}
+          {subLabel ? <button className="vh-popup-item checked" onClick={() => {
+            const next = !subEnabled
+            setSubEnabled(next); engineRef.current?.setSubtitleEnabled(next); setPopup(null)
+          }}>{subEnabled ? '✓ ' : ''}{subLabel}</button>
+            : subTracks.length === 0 ? <div className="vh-popup-empty">当前没有外挂字幕</div> : null}
+          {subTracks.length > 0 && <>
+            <div className="vh-popup-head">内封字幕</div>
+            {subTracks.map((t) => (
+              <button className={`vh-popup-item ${t.selected && subEnabled ? 'checked' : ''}`} key={t.id}
+                onClick={() => {
+                  const eng = engineRef.current
+                  if (t.selected && subEnabled) { eng?.selectSubtitle(0); setSubEnabled(false) }
+                  else { eng?.selectSubtitle(t.id); setSubEnabled(true) }
+                  setPopup(null)
+                }}>
+                {t.selected && subEnabled ? '✓ ' : ''}{t.label}{t.external ? '（外挂）' : ''}
+              </button>
+            ))}
+          </>}
           <div className="sep" />
           {currentItem?.subtitles?.length
             ? currentItem.subtitles.map((tr) => (
@@ -625,7 +790,7 @@ export default function PlayerView(props: Props) {
                 ☁ {tr.label}{tr.external ? '（外挂）' : ''}
               </button>
             ))
-            : <div className="vh-popup-empty">服务器未提供字幕轨</div>}
+            : <div className="vh-popup-empty">{engineKind === 'mpv' && subTracks.length ? '服务器字幕（可再加载外部 VTT）' : '服务器未提供字幕轨'}</div>}
           <div className="sep" />
           <button className="vh-popup-item" onClick={() => note('在线字幕搜索需配置 OpenSubtitles，并在客户端中使用')}>搜索在线字幕…</button>
           <button className="vh-popup-item" onClick={() => subInput.current?.click()}>加载本地字幕（SRT / VTT / ASS）…</button>
@@ -642,7 +807,7 @@ export default function PlayerView(props: Props) {
           <div className="vh-popup-head">倍速</div>
           {[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((r) => (
             <button className={`vh-popup-item ${r === speed ? 'checked' : ''}`} key={r}
-              onClick={() => { setSpeed(r); setPopup(null) }}>{r === speed ? '✓ ' : ''}{formatRate(r)}</button>
+              onClick={() => { applySpeed(r); setPopup(null) }}>{r === speed ? '✓ ' : ''}{formatRate(r)}</button>
           ))}
         </>}
         {popup === 'chapters' && <>
@@ -693,17 +858,27 @@ export default function PlayerView(props: Props) {
           <div className="vh-panel-label">自定义片头秒数</div>
           <div className="vh-stepper"><span>{introSec}</span><button onClick={() => setIntroSec(Math.max(0, introSec - 5))}>−</button>
             <button onClick={() => setIntroSec(introSec + 5)}>＋</button>
-            <button className="wide" onClick={() => setIntroSec(Math.floor((ref.current?.currentTime || 0)))}>使用当前时间</button></div>
+            <button className="wide" onClick={() => setIntroSec(Math.floor((engineRef.current?.currentTime() || 0) / 1000))}>使用当前时间</button></div>
           <div className="vh-panel-hint">片头秒数仅对本次播放生效；开启后进入片头区间会自动跳到该时间点。</div>
         </div>}
         {panel === 'audio' && <div className="vh-panel-body">
           <div className="vh-panel-label">音轨</div>
-          <div className="vh-panel-value">由浏览器解码，内封音轨切换需原生客户端</div>
+          {audioTracks.length > 0
+            ? <div className="vp-track-list">
+              {audioTracks.map((t) => (
+                <button key={t.id} className={`vp-track ${t.selected ? 'on' : ''}`}
+                  onClick={() => { engineRef.current?.selectAudio(t.id); note(`切换到 ${t.label}`) }}>
+                  <span>{t.selected ? '✓ ' : ''}{t.label}</span>
+                  <small>{[t.lang, t.codec].filter(Boolean).join(' · ')}</small>
+                </button>
+              ))}
+            </div>
+            : <div className="vh-panel-value">{engineKind === 'mpv' ? '正在读取音轨，或该视频没有其它音轨' : '由浏览器解码；Windows 客户端启用 mpv 内核后可切换内封音轨'}</div>}
           <div className="vh-panel-label">音频延迟</div>
           <div className="vh-stepper"><span>{audioDelay.toFixed(1)}</span>
             <button onClick={() => setAudioDelay((d) => Math.round((d - 0.1) * 10) / 10)}>−</button>
             <button onClick={() => setAudioDelay((d) => Math.round((d + 0.1) * 10) / 10)}>＋</button></div>
-          <div className="vh-panel-hint">浏览器无法对音轨单独延时，数值仅供记录。</div>
+          <div className="vh-panel-hint">{engineKind === 'mpv' ? '音轨延迟当前为记录值；字幕延迟可直接生效。' : '浏览器无法对音轨单独延时，数值仅供记录。'}</div>
         </div>}
         {panel === 'danmaku' && <div className="vh-panel-body">
           <div className="vh-panel-line"><span>显示弹幕（{dmFiltered.length} 条）</span>

@@ -783,3 +783,17 @@
   :root[data-platform="desktop"] .topbar { padding: 0 24px; }
   :root[data-platform="desktop"] .srv-page .vh-server-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
+
+/* ---------- mpv 原生内核（WebView 透明浮层，画面由下层 mpv 窗口绘制） ---------- */
+:root[data-player="mpv"],
+:root[data-player="mpv"] body,
+:root[data-player="mpv"] #root,
+:root[data-player="mpv"] .app-shell {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+:root[data-player="mpv"] .ambient { display: none; }
+:root[data-player="mpv"] body { overflow: hidden !important; }
+/* 播放器打开时主窗口其它 DOM 全部隐藏，透明 WebView 只保留播放控制层 */
+:root[data-player="mpv"] .app-shell > *:not(.vp-root) { visibility: hidden !important; }
+:root[data-player="mpv"] .vp-root { background: transparent !important; }

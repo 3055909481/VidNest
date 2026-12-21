@@ -160,3 +160,15 @@
   border-radius: 18px 18px 0 0; border-top: 1px solid rgba(255,255,255,.1);
 }
 :root[data-platform="mobile"] .vp-center-play { width: 66px; height: 66px; }
+
+/* ---------- 原生 mpv 内核：隐藏 HTML5 video，轨道列表 ---------- */
+.vp-video.vp-video-off { display: none; }
+.vp-track-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.vp-track {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  text-align: left; padding: 10px 12px; border-radius: 10px; font-size: 13px; cursor: pointer;
+  background: rgba(255,255,255,.06); border: 1px solid transparent; color: rgba(255,255,255,.9);
+}
+.vp-track:hover { background: rgba(255,255,255,.11); }
+.vp-track.on { background: rgba(16,185,176,.16); border-color: rgba(16,185,176,.55); color: #fff; }
+.vp-track small { flex: none; color: rgba(255,255,255,.5); font-size: 11px; }

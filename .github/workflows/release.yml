@@ -106,6 +106,24 @@ jobs:
         with:
           node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
+      - name: Download mpv native playback core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $rel = Invoke-RestMethod "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-x86_64-\d{8}-.*\.7z$' } | Select-Object -First 1
+          if (-not $asset) { throw "mpv release asset not found" }
+          Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size/1MB,1)) MB)"
+          $archive = Join-Path $env:RUNNER_TEMP "mpv.7z"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+          $extract = Join-Path $env:RUNNER_TEMP "mpv"
+          New-Item -ItemType Directory -Force -Path $extract | Out-Null
+          & 7z x $archive "-o$extract" -y | Out-Null
+          $mpv = Get-ChildItem -Path $extract -Filter "mpv.exe" -Recurse | Select-Object -First 1
+          if (-not $mpv) { throw "mpv.exe not found in archive" }
+          New-Item -ItemType Directory -Force -Path "apps/desktop/src-tauri/binaries" | Out-Null
+          Copy-Item $mpv.FullName "apps/desktop/src-tauri/binaries/mpv-x86_64-pc-windows-msvc.exe" -Force
+          & "apps/desktop/src-tauri/binaries/mpv-x86_64-pc-windows-msvc.exe" --version | Select-Object -First 1
       - name: Build Windows installer
         working-directory: apps/desktop
         shell: bash

@@ -8,7 +8,7 @@ import {
 } from './config'
 import {
   listVideos, playUrl, serverLogin, serverPlayUrl, setDiagSink,
-  fetchServerSubtitle, CORS_NOTE,
+  fetchServerSubtitle, isNativeSource, nativeFullPath, CORS_NOTE,
 } from './connectors'
 import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
@@ -240,7 +240,12 @@ export default function App() {
       }
       const src = cfg.file_sources.find((s) => s.id === it.sourceId)
       if (!src) { notify('找不到该影片对应的文件源'); return }
-      setPlayer({ url: await playUrl(src, it.path), title: it.title, itemId: it.id })
+      if (isNativeSource(src)) {
+        const full = nativeFullPath(src, it.path)
+        setPlayer({ url: convertFileSrc(full), title: it.title, itemId: it.id, filePath: full })
+      } else {
+        setPlayer({ url: await playUrl(src, it.path), title: it.title, itemId: it.id })
+      }
     } catch (e) { notify(`无法播放：${String(e)}`) }
   }
 
@@ -679,6 +684,7 @@ export default function App() {
       {player && (
         <PlayerView state={player} rate={cfg.preferences.rate} onClose={() => setPlayer(null)}
           items={items} notify={notify} autoSkipIntro={cfg.preferences.autoSkipIntro}
+          preferEngine={cfg.preferences.playerEngine === 'html5' ? 'html5' : 'auto'}
           onSwitch={(it) => { void startPlay(it); setDetail(null) }}
           onDownload={() => { enqueueDownload({ itemId: player.itemId, title: player.title, url: player.url }); notify('已加入下载队列，可在 设置 → 下载 查看') }}
           onServerSubtitle={async (item, index) => {
@@ -755,7 +761,7 @@ export default function App() {
                   return (
                     <button className="vh-local-row" key={en.path} onClick={() => {
                       setLocalOpen(false)
-                      setPlayer({ url: convertFileSrc(en.path), title: en.name.replace(/\.[^.]+$/, ''), itemId: en.path })
+                      setPlayer({ url: convertFileSrc(en.path), title: en.name.replace(/\.[^.]+$/, ''), itemId: en.path, filePath: en.path })
                     }}>
                       <span className="vh-local-ico">▶</span><span className="vh-local-name">{en.name}</span>
                       <span className="vh-local-meta">{fmtSize(en.size)}</span>
@@ -1286,6 +1292,11 @@ function SettingsPage(props: {
             {[0.75, 1, 1.25, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
           <label className="switch-line"><span>自动跳过片头片尾</span><input type="checkbox" checked={p.autoSkipIntro}
             onChange={(e) => update((d) => { d.preferences.autoSkipIntro = e.target.checked }, ['preferences'])} /></label>
+          <label className="setting-line">播放内核（Windows）<select value={p.playerEngine === 'html5' ? 'html5' : 'auto'}
+            onChange={(e) => update((d) => { d.preferences.playerEngine = e.target.value === 'html5' ? 'html5' : 'auto' }, ['preferences'])}>
+            <option value="auto">自动（优先 mpv 原生硬解）</option>
+            <option value="html5">HTML5 浏览器内核</option>
+          </select></label>
         </div>
         <div className="block"><h3>编辑媒体库（显示 / 隐藏 / 排序）</h3>
           {[...p.sections].sort((a, b) => a.order - b.order).map((s, i, arr) => (

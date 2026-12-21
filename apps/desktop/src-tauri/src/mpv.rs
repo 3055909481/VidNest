@@ -1,0 +1,593 @@
+//! mpv 原生播放内核（Windows）：子进程 + 命名管道 JSON IPC + 独立画面窗口。
+//!
+//! 架构：
+//! - 主窗口保持 `transparent: true`，播放时前端让 WebView 透明（`data-player="mpv"`）；
+//! - mpv 由 `--force-window=yes` 创建自己的无边框窗口，本模块用 Win32 把它放在主窗口正下方并同步客户区；
+//! - 前端通过 `mpv_command` / 专用命令控制播放，状态由 `observe_property` 事件经 `mpv://event` 回传。
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+pub const EVENT_NAME: &str = "mpv://event";
+const WINDOW_TITLE: &str = "VidNestVideo";
+const OBSERVED: &[(i64, &str)] = &[
+    (1, "time-pos"),
+    (2, "duration"),
+    (3, "pause"),
+    (4, "volume"),
+    (5, "mute"),
+    (6, "speed"),
+    (7, "track-list"),
+    (8, "demuxer-cache-time"),
+];
+
+#[derive(Default)]
+struct MpvInner {
+    child: Option<Child>,
+    tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    pid: Option<u32>,
+    hwnd: Option<isize>,
+    visible: bool,
+}
+
+#[derive(Default)]
+pub struct MpvState {
+    inner: Mutex<MpvInner>,
+}
+
+#[derive(Clone)]
+pub struct MpvHandle(pub Arc<MpvState>);
+
+impl Drop for MpvState {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.tx = None;
+            if let Some(mut child) = g.child.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MpvProbe {
+    available: bool,
+    path: Option<String>,
+    version: Option<String>,
+    bundled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MpvOpenOptions {
+    url: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    title: String,
+    #[serde(default)]
+    start_sec: f64,
+    #[serde(default = "default_rate")]
+    rate: f64,
+    #[serde(default = "default_volume")]
+    volume: f64,
+    #[serde(default)]
+    headers: Vec<String>,
+}
+
+fn default_rate() -> f64 { 1.0 }
+fn default_volume() -> f64 { 100.0 }
+
+fn mpv_file_name() -> &'static str {
+    if cfg!(windows) { "mpv.exe" } else { "mpv" }
+}
+
+/// 按优先级查找 mpv：环境变量 → 安装目录（sidecar）→ 开发目录 → 系统 PATH
+fn find_mpv(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(p) = std::env::var("VIDNEST_MPV_PATH") {
+        let p = PathBuf::from(p.trim());
+        if p.is_file() { return Some(p); }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(mpv_file_name()));
+            candidates.push(dir.join("mpv").join(mpv_file_name()));
+            candidates.push(dir.join("binaries").join(mpv_file_name()));
+        }
+    }
+    if let Ok(res) = app.path().resource_dir() {
+        candidates.push(res.join(mpv_file_name()));
+        candidates.push(res.join("mpv").join(mpv_file_name()));
+        candidates.push(res.join("binaries").join(mpv_file_name()));
+        candidates.push(res.join("resources").join(mpv_file_name()));
+    }
+    if cfg!(windows) {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("mpv-x86_64-pc-windows-msvc.exe"));
+                candidates.push(dir.join("binaries").join("mpv-x86_64-pc-windows-msvc.exe"));
+                candidates.push(dir.join("resources").join("mpv-x86_64-pc-windows-msvc.exe"));
+            }
+        }
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        candidates.push(manifest.join("binaries").join("mpv-x86_64-pc-windows-msvc.exe"));
+        candidates.push(manifest.join("binaries").join("mpv.exe"));
+    }
+    for c in candidates {
+        if c.is_file() { return Some(c); }
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let p = dir.join(mpv_file_name());
+            if p.is_file() { return Some(p); }
+        }
+    }
+    None
+}
+
+fn command_hidden(exe: &PathBuf) -> Command {
+    let mut cmd = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW：避免 GUI 程序拉起 mpv 时闪现控制台
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
+}
+
+fn version_of(exe: &PathBuf) -> Option<String> {
+    let out = command_hidden(exe).arg("--version").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[tauri::command]
+pub fn mpv_probe(app: AppHandle) -> MpvProbe {
+    match find_mpv(&app) {
+        Some(path) => {
+            let version = version_of(&path);
+            // 安装目录或开发目录下的都算内置；纯 PATH 命中的标为非内置
+            let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()));
+            let bundled = exe_dir.as_ref().map(|d| path.starts_with(d)).unwrap_or(false)
+                || path.to_string_lossy().contains("binaries");
+            MpvProbe {
+                available: true,
+                path: Some(path.to_string_lossy().into_owned()),
+                version,
+                bundled,
+            }
+        }
+        None => MpvProbe { available: false, path: None, version: None, bundled: false },
+    }
+}
+
+fn lock_state(state: &MpvState) -> Result<std::sync::MutexGuard<'_, MpvInner>, String> {
+    state.inner.lock().map_err(|_| "mpv 状态不可用".to_string())
+}
+
+fn send_line(state: &MpvState, value: Value) -> Result<(), String> {
+    let g = lock_state(state)?;
+    let tx = g.tx.as_ref().ok_or_else(|| "mpv 尚未启动".to_string())?;
+    tx.send(value.to_string()).map_err(|_| "mpv IPC 写入失败".to_string())
+}
+
+fn spawn_mpv(app: &AppHandle, state: &MpvState) -> Result<(Child, String), String> {
+    let exe = find_mpv(app).ok_or_else(|| {
+        "未找到 mpv 播放内核：请安装 Windows 版 VidNest 安装包（已内置 mpv），或设置环境变量 VIDNEST_MPV_PATH".to_string()
+    })?;
+    let pipe = format!(r"\\.\pipe\vidnest-mpv-{}", std::process::id());
+    let args = vec![
+        "--no-config".to_string(),
+        "--no-terminal".to_string(),
+        "--idle=yes".to_string(),
+        "--force-window=yes".to_string(),
+        "--input-ipc-server".to_string(), pipe.clone(),
+        format!("--title={}", WINDOW_TITLE),
+        "--no-border".to_string(),
+        "--no-osc".to_string(),
+        "--no-input-default-bindings".to_string(),
+        "--no-input-builtin-bindings".to_string(),
+        "--no-window-dragging".to_string(),
+        "--focus-on=never".to_string(),
+        "--hwdec=auto-safe".to_string(),
+        "--vo=gpu-next".to_string(),
+        "--gpu-api=d3d11".to_string(),
+        "--cache=yes".to_string(),
+        "--demuxer-max-bytes=160MiB".to_string(),
+        "--volume=100".to_string(),
+        "--msg-level=all=info".to_string(),
+    ];
+    let child = command_hidden(&exe)
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("mpv 启动失败：{}", e))?;
+    let _ = state;
+    Ok((child, pipe))
+}
+
+#[cfg(windows)]
+async fn connect_pipe(app: AppHandle, state: Arc<MpvState>, pipe: String) -> Result<(), String> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let client = loop {
+        match ClientOptions::new().open(&pipe) {
+            Ok(c) => break c,
+            Err(e) => {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("无法连接 mpv IPC（{}）：{}", pipe, e));
+                }
+                tokio::time::sleep(Duration::from_millis(60)).await;
+            }
+        }
+    };
+    let (read_half, mut write_half) = tokio::io::split(client);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        while let Some(line) = rx.recv().await {
+            if write_half.write_all(line.as_bytes()).await.is_err() { break; }
+            if write_half.write_all(b"\n").await.is_err() { break; }
+            if write_half.flush().await.is_err() { break; }
+        }
+    });
+    {
+        let mut g = lock_state(&state)?;
+        g.tx = Some(tx.clone());
+    }
+    for (id, name) in OBSERVED {
+        let _ = tx.send(json!({ "command": ["observe_property", id, name] }).to_string());
+    }
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(read_half).lines();
+        loop {
+            match lines.next_line().await {
+                Ok(Some(line)) => {
+                    let line = line.trim();
+                    if line.is_empty() { continue; }
+                    if let Ok(v) = serde_json::from_str::<Value>(line) {
+                        if v.get("event").is_some() {
+                            let _ = app.emit(EVENT_NAME, &v);
+                        }
+                    }
+                }
+                Ok(None) => break,
+                Err(_) => break,
+            }
+        }
+    });
+    Ok(())
+}
+
+#[cfg(not(windows))]
+async fn connect_pipe(_app: AppHandle, _state: Arc<MpvState>, _pipe: String) -> Result<(), String> {
+    Err("mpv 播放内核仅支持 Windows 客户端".into())
+}
+
+fn kill_child(state: &MpvState) {
+    if let Ok(mut g) = lock_state(state) {
+        g.tx = None;
+        g.pid = None;
+        g.hwnd = None;
+        g.visible = false;
+        if let Some(mut child) = g.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+async fn ensure_started(app: &AppHandle, state: &Arc<MpvState>) -> Result<(), String> {
+    let need_start = {
+        let mut g = lock_state(state)?;
+        match g.child.as_mut() {
+            Some(child) => match child.try_wait() {
+                Ok(Some(_)) | Err(_) => {
+                    g.child = None;
+                    g.tx = None;
+                    g.pid = None;
+                    g.hwnd = None;
+                    g.visible = false;
+                    true
+                }
+                Ok(None) => false,
+            },
+            None => true,
+        }
+    };
+    if !need_start { return Ok(()); }
+    let (child, pipe) = spawn_mpv(app, state)?;
+    let pid = child.id();
+    {
+        let mut g = lock_state(state)?;
+        g.child = Some(child);
+        g.pid = Some(pid);
+        g.hwnd = None;
+        g.visible = false;
+    }
+    connect_pipe(app.clone(), state.clone(), pipe).await?;
+    Ok(())
+}
+
+// ------------------------------ Win32 窗口管理 ------------------------------
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClientRect, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+        SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
+
+    pub fn hwnd_from(raw: isize) -> HWND {
+        HWND(raw as *mut core::ffi::c_void)
+    }
+
+    struct EnumCtx { pid: u32, found: Option<isize> }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut EnumCtx);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == ctx.pid && IsWindowVisible(hwnd).as_bool() {
+            ctx.found = Some(hwnd.0 as isize);
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+
+    pub fn find_window_by_pid(pid: u32) -> Option<isize> {
+        let mut ctx = EnumCtx { pid, found: None };
+        unsafe {
+            let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut EnumCtx as isize));
+        }
+        ctx.found
+    }
+
+    /// 隐藏任务栏图标并禁止 mpv 窗口抢焦点
+    pub fn setup_mpv_window(hwnd_raw: isize) {
+        let hwnd = hwnd_from(hwnd_raw);
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let add = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
+            let remove = WS_EX_APPWINDOW.0 as isize;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | add) & !remove);
+        }
+    }
+
+    /// 把 mpv 窗口精确放到主窗口客户区正下方（透明 WebView 之下）
+    pub fn sync_bounds(win_hwnd_raw: isize, state: &MpvState) {
+        let (mpv_raw, visible) = match lock_state(state) {
+            Ok(g) => (g.hwnd, g.visible),
+            Err(_) => return,
+        };
+        if !visible { return; }
+        let mpv_raw = match mpv_raw { Some(h) if h != 0 => h, _ => return };
+        let parent = hwnd_from(win_hwnd_raw);
+        let mpv = hwnd_from(mpv_raw);
+        unsafe {
+            let mut rect = RECT::default();
+            if GetClientRect(parent, &mut rect).is_err() { return; }
+            let w = (rect.right - rect.left).max(1);
+            let h = (rect.bottom - rect.top).max(1);
+            let mut pt = POINT { x: 0, y: 0 };
+            let _ = ClientToScreen(parent, &mut pt);
+            let _ = ShowWindow(mpv, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(mpv, Some(parent), pt.x, pt.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+
+    pub fn hide_window(state: &MpvState) {
+        let h = lock_state(state).ok().and_then(|g| g.hwnd);
+        if let Some(raw) = h {
+            unsafe { let _ = ShowWindow(hwnd_from(raw), SW_HIDE); }
+        }
+    }
+
+    pub fn sync_for_window(win: &tauri::WebviewWindow, state: &MpvState) {
+        if !lock_state(state).map(|g| g.visible).unwrap_or(false) { return; }
+        if win.is_minimized().unwrap_or(false) {
+            hide_window(state);
+            return;
+        }
+        if let Ok(h) = win.hwnd() {
+            sync_bounds(h.0 as isize, state);
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn attach_window_sync(app: &mut tauri::App) {
+    use tauri::WindowEvent;
+    if let Some(win) = app.get_webview_window("main") {
+        let state = app.state::<MpvHandle>().0.clone();
+        let win_for_cb = win.clone();
+        win.on_window_event(move |event| {
+            let relevant = matches!(
+                event,
+                WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)
+                    | WindowEvent::ScaleFactorChanged { .. }
+            );
+            if !relevant { return; }
+            let st = state.clone();
+            let w = win_for_cb.clone();
+            let app_handle = w.app_handle().clone();
+            let app_for_retry = app_handle.clone();
+            let st_retry = state.clone();
+            let w_retry = win_for_cb.clone();
+            let _ = app_handle.run_on_main_thread(move || {
+                win::sync_for_window(&w, &st);
+            });
+            // 全屏 / 最大化动画结束后的二次对齐，避免残影或偏移
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(180));
+                let st3 = st_retry.clone();
+                let w3 = w_retry.clone();
+                let _ = app_for_retry.run_on_main_thread(move || {
+                    win::sync_for_window(&w3, &st3);
+                });
+            });
+        });
+    }
+}
+
+#[cfg(not(windows))]
+pub fn attach_window_sync(_app: &mut tauri::App) {}
+
+// ------------------------------ Tauri 命令 ------------------------------
+
+#[tauri::command]
+pub async fn mpv_open(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, MpvHandle>,
+    opts: MpvOpenOptions,
+) -> Result<(), String> {
+    let url = opts.url.trim().to_string();
+    if url.is_empty() { return Err("视频地址为空".into()); }
+    let st = state.0.clone();
+    ensure_started(&app, &st).await?;
+    let pid = lock_state(&st)?.pid.ok_or_else(|| "mpv 进程未启动".to_string())?;
+
+    // 先尽量在加载前找到 mpv 画面窗口（--force-window 启动即创建），
+    // 放到透明主窗口正下方并显示，避免窗口以默认位置闪现到前台。
+    let mut placed = false;
+    for _ in 0..14 {
+        if let Some(h) = win::find_window_by_pid(pid) {
+            win::setup_mpv_window(h);
+            {
+                let mut g = lock_state(&st)?;
+                g.hwnd = Some(h);
+                g.visible = true;
+            }
+            win::sync_for_window(&window, &st);
+            placed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+
+    // 每次打开前重置可变属性，避免上一条视频的延迟/倍速残留
+    let headers = opts.headers.join(",");
+    let _ = send_line(&st, json!({ "command": ["set_property", "http-header-fields", headers] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "volume", opts.volume.clamp(0.0, 130.0)] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "speed", if opts.rate > 0.0 { opts.rate } else { 1.0 }] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "mute", false] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "sub-delay", 0.0] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "audio-delay", 0.0] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "panscan", 0.0] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "keepaspect", true] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "video-aspect-override", -1] }));
+    let _ = send_line(&st, json!({ "command": ["set_property", "pause", false] }));
+
+    let mut load = vec![Value::String("loadfile".into()), Value::String(url), Value::String("replace".into())];
+    if opts.start_sec > 0.5 {
+        load.push(Value::String(format!("start={:.3}", opts.start_sec)));
+    }
+    send_line(&st, json!({ "command": load }))?;
+
+    if !placed {
+        for _ in 0..60 {
+            if let Some(h) = win::find_window_by_pid(pid) {
+                win::setup_mpv_window(h);
+                {
+                    let mut g = lock_state(&st)?;
+                    g.hwnd = Some(h);
+                    g.visible = true;
+                }
+                win::sync_for_window(&window, &st);
+                placed = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(70)).await;
+        }
+    }
+    if !placed {
+        let _ = send_line(&st, json!({ "command": ["stop"] }));
+        kill_child(&st);
+        return Err("mpv 画面窗口创建超时（可能是显卡驱动不支持 D3D11 或 --vo=gpu-next）".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn mpv_command(state: State<'_, MpvHandle>, args: Vec<Value>) -> Result<(), String> {
+    if args.is_empty() { return Err("mpv 命令为空".into()); }
+    send_line(&state.0, json!({ "command": args }))
+}
+
+#[tauri::command]
+pub fn mpv_close(state: State<'_, MpvHandle>) -> Result<(), String> {
+    let st = &state.0;
+    let _ = send_line(st, json!({ "command": ["stop"] }));
+    let _ = send_line(st, json!({ "command": ["set_property", "pause", true] }));
+    if let Ok(mut g) = lock_state(st) {
+        g.visible = false;
+    }
+    #[cfg(windows)]
+    win::hide_window(st);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mpv_screenshot(app: AppHandle, state: State<'_, MpvHandle>) -> Result<String, String> {
+    let dir = app.path().picture_dir().unwrap_or_else(|_| std::env::temp_dir()).join("VidNest");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建截图目录：{}", e))?;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = dir.join(format!("vidnest-{}.png", secs));
+    let path_str = path.to_string_lossy().into_owned();
+    send_line(&state.0, json!({ "command": ["screenshot-to-file", path_str, "subtitles"] }))?;
+    for _ in 0..25 {
+        if path.is_file() { return Ok(path_str); }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    if path.is_file() { Ok(path_str) } else { Err("截图未能写入（请确认 mpv 正在播放画面）".into()) }
+}
+
+#[tauri::command]
+pub fn mpv_add_subtitle(
+    state: State<'_, MpvHandle>,
+    text: String,
+    label: String,
+) -> Result<(), String> {
+    if text.trim().is_empty() { return Err("字幕内容为空".into()); }
+    let dir = std::env::temp_dir().join("vidnest-subs");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建字幕缓存目录：{}", e))?;
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("sub-{}.vtt", ms));
+    let body = if text.trim_start().starts_with("WEBVTT") {
+        text
+    } else {
+        format!("WEBVTT\n\n{}", text)
+    };
+    std::fs::write(&path, body).map_err(|e| format!("写入字幕临时文件失败：{}", e))?;
+    let path_str = path.to_string_lossy().into_owned();
+    let label = if label.trim().is_empty() { "外挂字幕".to_string() } else { label.trim().to_string() };
+    send_line(&state.0, json!({ "command": ["sub-add", path_str, "select", label] }))
+}
+
+#[tauri::command]
+pub fn set_native_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> Result<(), String> {
+    window.set_fullscreen(fullscreen).map_err(|e| format!("切换全屏失败：{}", e))
+}
