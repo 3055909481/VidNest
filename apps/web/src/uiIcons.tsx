@@ -105,3 +105,11 @@ export function IconUser({ size = 18, className, style }: IconProps) {
     </svg>
   )
 }
+
+export function IconChevronDown({ size = 14, className, style }: IconProps) {
+  return (
+    <svg {...line(size, className)} style={style}>
+      <path d="m6.5 9.5 5.5 5.5 5.5-5.5" />
+    </svg>
+  )
+}

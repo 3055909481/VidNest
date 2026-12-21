@@ -23,7 +23,7 @@ import PopupMenu, { type MenuItem } from './PopupMenu'
 import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
 import {
-  IconDiscover, IconFolder, IconHome, IconMore, IconPanelLeft, IconSearch, IconServer, IconSettings, IconUser,
+  IconChevronDown, IconDiscover, IconFolder, IconHome, IconMore, IconPanelLeft, IconSearch, IconServer, IconSettings, IconUser,
 } from './uiIcons'
 import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
@@ -507,9 +507,16 @@ export default function App() {
     <div className="app-shell">
       {hero && <div className="ambient" style={{ backgroundImage: `url(${posterOf(hero)})` }} />}
       <header className="topbar" data-tab={tab} data-scrolled={scrolled ? '1' : '0'}>
-        <span className="d-brand-pill" aria-label="VidNest">
-          <span className="side-mark">V</span><span className="d-brand-name">VidNest</span>
-        </span>
+        <button className="d-brand-pill" onClick={() => setMenu('account')} aria-label="媒体库与账号" title="切换媒体库 / 账号">
+          <span className="side-mark">V</span>
+          <span className="d-brand-name">VidNest</span>
+          <span className="d-brand-sep" aria-hidden="true" />
+          <span className="d-lib-badge" aria-hidden="true">{activeLibrary
+            ? (activeLibrary.kind === 'plex' ? 'P' : activeLibrary.kind === 'jellyfin' ? 'J' : '▶')
+            : <IconFolder size={14} />}</span>
+          <span className="d-lib-name">{activeName}</span>
+          <span className="d-lib-caret" aria-hidden="true"><IconChevronDown size={14} /></span>
+        </button>
         <button className="d-search-pill" onClick={() => setSearchOpen(true)} aria-label="搜索媒体库">
           <IconSearch size={16} /><span>搜索影片、剧集、演员…</span><kbd>Ctrl K</kbd>
         </button>

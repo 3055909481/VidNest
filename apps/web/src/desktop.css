@@ -1333,3 +1333,203 @@
   :root[data-platform="desktop"] .d-brand-pill .d-brand-name { display: none; }
   :root[data-platform="desktop"] .d-search-pill { flex-basis: 160px; }
 }
+
+/* ==========================================================================
+   v1.15.1 精炼液态玻璃材质 + 品牌 / 媒体库合并胶囊
+   去掉发灰的牛奶白与大面积光晕：烟熏玻璃底 + 机加工高光边（mask 渐变描边）+ 紧致投影
+   ========================================================================== */
+:root[data-platform="desktop"] {
+  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, .125) 0%, rgba(255, 255, 255, .03) 30%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, rgba(32, 38, 50, .7) 0%, rgba(15, 19, 27, .66) 100%);
+  --glass-bg-hover: linear-gradient(180deg, rgba(255, 255, 255, .17) 0%, rgba(255, 255, 255, .05) 30%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, rgba(38, 45, 58, .76) 0%, rgba(19, 24, 33, .72) 100%);
+  --glass-border: rgba(255, 255, 255, .085);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, .42), 0 6px 18px -6px rgba(0, 0, 0, .55),
+    inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -1px 0 rgba(0, 0, 0, .4);
+  --glass-shadow-hover: 0 2px 4px rgba(0, 0, 0, .36), 0 10px 24px -8px rgba(0, 0, 0, .62),
+    inset 0 1px 0 rgba(255, 255, 255, .32), inset 0 -1px 0 rgba(0, 0, 0, .4);
+  --glass-blur: blur(22px) saturate(175%);
+  --glass-rim: linear-gradient(180deg, rgba(255, 255, 255, .5) 0%, rgba(255, 255, 255, .13) 26%, rgba(255, 255, 255, .03) 62%, rgba(255, 255, 255, .16) 100%);
+}
+:root[data-platform="desktop"][data-theme="light"] {
+  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, .95) 0%, rgba(255, 255, 255, .78) 100%);
+  --glass-bg-hover: linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, .92) 100%);
+  --glass-border: rgba(15, 23, 42, .07);
+  --glass-shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 8px 20px -8px rgba(15, 23, 42, .22),
+    inset 0 1px 0 #fff, inset 0 -1px 0 rgba(15, 23, 42, .06);
+  --glass-shadow-hover: 0 2px 4px rgba(15, 23, 42, .07), 0 10px 24px -8px rgba(15, 23, 42, .26),
+    inset 0 1px 0 #fff, inset 0 -1px 0 rgba(15, 23, 42, .06);
+  --glass-blur: blur(20px) saturate(170%);
+  --glass-rim: linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, .5) 30%, rgba(15, 23, 42, .08) 100%);
+}
+
+/* 统一尺寸与基线 */
+:root[data-platform="desktop"] .topbar { height: 72px; padding: 14px 20px 0; gap: 8px; }
+:root[data-platform="desktop"] .tabbar { top: 20px; height: 46px; padding: 4px; gap: 2px; }
+:root[data-platform="desktop"] .tabbar .tab { width: 38px; height: 38px; }
+
+/* 合并胶囊：品牌 + 当前媒体库 */
+:root[data-platform="desktop"] .d-brand-pill {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; order: 0;
+  height: 40px; padding: 0 14px 0 6px; max-width: min(330px, 38vw);
+  border-radius: 999px; background: var(--glass-bg); border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  color: var(--d-text); font-family: inherit; text-align: left; cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+  transition: background .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .d-brand-pill:hover { background: var(--glass-bg-hover); box-shadow: var(--glass-shadow-hover); transform: translateY(-1px); }
+:root[data-platform="desktop"] .d-brand-pill:active { transform: translateY(0) scale(.99); }
+:root[data-platform="desktop"] .d-brand-pill .side-mark {
+  width: 28px; height: 28px; border-radius: 9px; flex: none;
+  display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 28% 0%, rgba(255, 255, 255, .5), transparent 46%), linear-gradient(145deg, #1bd3c8, #0a8d89);
+  color: #04201d; font-size: 13px; font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .52), 0 3px 9px rgba(16, 185, 176, .35);
+}
+:root[data-platform="desktop"] .d-brand-name { font-size: 13.5px; font-weight: 680; letter-spacing: -.012em; white-space: nowrap; }
+:root[data-platform="desktop"] .d-brand-sep {
+  width: 1px; height: 18px; flex: none; margin: 0 2px 0 3px;
+  background: linear-gradient(180deg, transparent, rgba(255, 255, 255, .22) 28%, rgba(255, 255, 255, .22) 72%, transparent);
+}
+:root[data-platform="desktop"][data-theme="light"] .d-brand-sep {
+  background: linear-gradient(180deg, transparent, rgba(15, 23, 42, .14) 28%, rgba(15, 23, 42, .14) 72%, transparent);
+}
+:root[data-platform="desktop"] .d-lib-badge {
+  width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, .38), transparent 48%), linear-gradient(150deg, #18c4bb, #0d7c8d);
+  color: #fff; font-size: 11px; font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 2px 6px rgba(0, 0, 0, .26);
+}
+:root[data-platform="desktop"] .d-lib-name {
+  font-size: 12.5px; font-weight: 550; color: var(--d-text);
+  max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+:root[data-platform="desktop"] .d-lib-caret { display: grid; place-items: center; flex: none; color: var(--d-muted); margin-left: -3px; }
+:root[data-platform="desktop"] .d-brand-pill:hover .d-lib-caret { color: var(--d-text); }
+
+/* 桌面端不再显示单独的媒体库胶囊（已并入品牌胶囊） */
+:root[data-platform="desktop"] .topbar > .vh-account,
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] .vh-account { display: none !important; }
+
+/* 搜索胶囊 / 圆形键 / 文字胶囊 统一到 40px 细线性 */
+:root[data-platform="desktop"] .d-search-pill {
+  position: relative; height: 40px; flex: 0 1 238px; padding: 0 10px 0 13px; gap: 8px; font-size: 12.5px;
+}
+:root[data-platform="desktop"] .d-search-pill kbd {
+  padding: 3px 6px; color: rgba(255, 255, 255, .52); background: rgba(255, 255, 255, .055);
+  border: 1px solid rgba(255, 255, 255, .09); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+:root[data-platform="desktop"][data-theme="light"] .d-search-pill kbd {
+  color: #64748b; background: rgba(15, 23, 42, .05); border-color: rgba(15, 23, 42, .08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
+}
+:root[data-platform="desktop"] .topbar > .vh-circle,
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] .vh-circle {
+  position: relative; width: 38px !important; height: 38px !important; flex: none;
+}
+:root[data-platform="desktop"] .topbar > .vh-top-link {
+  position: relative; height: 38px; padding: 0 15px; font-size: 12.5px;
+}
+
+/* 机加工高光边：线性渐变描边（mask 只保留 1px） */
+:root[data-platform="desktop"] .d-brand-pill::before,
+:root[data-platform="desktop"] .d-search-pill::before,
+:root[data-platform="desktop"] .topbar > .vh-circle::before,
+:root[data-platform="desktop"] .topbar > .vh-top-link::before,
+:root[data-platform="desktop"] .tabbar::before,
+:root[data-platform="desktop"] .home .vh-hero-more::before,
+:root[data-platform="desktop"] .empty-hero .empty-logo::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px;
+  background: var(--glass-rim); opacity: .92; pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+:root[data-platform="desktop"] .home .vh-hero-more,
+:root[data-platform="desktop"] .empty-hero .empty-logo { position: relative; }
+
+/* 导航选中态：清透的青色染色玻璃，不再是一团白色光晕 */
+:root[data-platform="desktop"] .tabbar .tab:hover { background: rgba(255, 255, 255, .065); }
+:root[data-platform="desktop"] .tabbar .tab.active {
+  color: #03221f;
+  background: linear-gradient(180deg, rgba(104, 238, 228, .98) 0%, rgba(32, 196, 186, .98) 52%, rgba(12, 148, 141, .98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .58), inset 0 -1px 0 rgba(0, 0, 0, .22),
+    0 2px 5px rgba(0, 0, 0, .3), 0 5px 14px -5px rgba(16, 185, 176, .48);
+}
+:root[data-platform="desktop"][data-theme="light"] .tabbar .tab.active {
+  color: #fff;
+  background: linear-gradient(180deg, #22c9bf 0%, #0f9f97 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .48), inset 0 -1px 0 rgba(0, 0, 0, .12), 0 4px 12px -4px rgba(16, 185, 176, .5);
+}
+:root[data-platform="desktop"] .tabbar .tab.active::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .75), rgba(255, 255, 255, .12) 42%, rgba(255, 255, 255, .22) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* 首页 Hero 次按钮与快捷筛选：收紧高光，避免塑料感 */
+:root[data-platform="desktop"] .home .vh-hero-more {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .14) 0%, rgba(255, 255, 255, .025) 38%, rgba(255, 255, 255, 0) 64%),
+    linear-gradient(180deg, rgba(24, 29, 39, .62), rgba(12, 16, 23, .58));
+  border: 1px solid rgba(255, 255, 255, .13);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .36), 0 8px 22px -8px rgba(0, 0, 0, .55),
+    inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 -1px 0 rgba(0, 0, 0, .32);
+  backdrop-filter: blur(22px) saturate(175%); -webkit-backdrop-filter: blur(22px) saturate(175%);
+}
+:root[data-platform="desktop"] .home .vh-hero-more:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .2) 0%, rgba(255, 255, 255, .05) 38%, rgba(255, 255, 255, 0) 64%),
+    linear-gradient(180deg, rgba(32, 38, 50, .7), rgba(16, 21, 29, .64));
+}
+:root[data-platform="desktop"] .home .vh-quick {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .08) 0%, rgba(255, 255, 255, .02) 45%, rgba(255, 255, 255, 0) 100%),
+    rgba(18, 22, 30, .44);
+  border: 1px solid rgba(255, 255, 255, .085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 6px rgba(0, 0, 0, .22);
+  backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+:root[data-platform="desktop"] .home .vh-quick:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, .04) 45%, rgba(255, 255, 255, 0) 100%),
+    rgba(24, 29, 38, .52);
+  border-color: rgba(255, 255, 255, .14);
+}
+
+/* 欢迎页 Logo 玻璃块与主按钮 */
+:root[data-platform="desktop"] .content.tab-home > .empty-hero .empty-logo {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .02) 36%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(150deg, rgba(28, 203, 193, .46), rgba(9, 77, 112, .44)), rgba(12, 18, 26, .62);
+  border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35), 0 18px 42px -14px rgba(16, 185, 176, .48),
+    inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -10px 20px rgba(0, 0, 0, .2);
+  backdrop-filter: blur(22px) saturate(175%); -webkit-backdrop-filter: blur(22px) saturate(175%);
+}
+:root[data-platform="desktop"] .empty-hero .empty-cta {
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: linear-gradient(180deg, #20c8be 0%, #0f9f97 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .42), inset 0 -1px 0 rgba(0, 0, 0, .2),
+    0 1px 2px rgba(0, 0, 0, .3), 0 10px 24px -8px rgba(16, 185, 176, .55);
+}
+:root[data-platform="desktop"][data-theme="light"] .content.tab-home > .empty-hero .empty-logo {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .6) 0%, rgba(255, 255, 255, .02) 42%, rgba(255, 255, 255, 0) 72%),
+    linear-gradient(150deg, #22c9bf, #0d7f9e);
+  border-color: rgba(255, 255, 255, .4);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .12), 0 16px 36px -12px rgba(16, 185, 176, .5),
+    inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -10px 20px rgba(0, 0, 0, .16);
+}
+
+/* 窄窗口自适应：保留合并胶囊里的品牌与库名 */
+@media (max-width: 1240px) {
+  :root[data-platform="desktop"] .d-search-pill { flex-basis: 184px; }
+  :root[data-platform="desktop"] .d-lib-name { max-width: 92px; }
+}
+@media (max-width: 1080px) {
+  :root[data-platform="desktop"] .d-brand-pill { padding: 0 12px 0 6px; gap: 7px; }
+  :root[data-platform="desktop"] .d-brand-pill .d-brand-name { display: inline; }
+  :root[data-platform="desktop"] .d-search-pill { flex-basis: 156px; }
+  :root[data-platform="desktop"] .d-search-pill kbd { display: none; }
+  :root[data-platform="desktop"] .d-lib-name { max-width: 76px; }
+}
