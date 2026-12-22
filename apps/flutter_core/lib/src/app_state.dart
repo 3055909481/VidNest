@@ -73,21 +73,25 @@ class VidNestAppState extends ChangeNotifier {
     var changed = false;
     for (final ms in list) {
       try {
-        final latest = (await fetchRemoteServerName(ms)).trim();
-        if (latest.isEmpty) continue;
+        final res = await resolveRemoteServerName(ms);
+        final latest = res.name.trim();
         final idx = cfg.mediaServers.indexWhere((m) => m.id == ms.id);
         if (idx < 0) continue;
         final cur = cfg.mediaServers[idx];
         final beforeName = cur.name;
         final beforeServer = cur.serverName;
-        cur.name = resolveServerName(
-          currentName: cur.name,
-          kind: cur.kind,
-          previousServerName: beforeServer,
-          latestServerName: latest,
-        );
-        cur.serverName = latest;
-        if (cur.name != beforeName || cur.serverName != beforeServer) changed = true;
+        final beforeToken = cur.token;
+        if (latest.isNotEmpty) {
+          cur.name = resolveServerName(
+            currentName: cur.name,
+            kind: cur.kind,
+            previousServerName: beforeServer,
+            latestServerName: latest,
+          );
+          cur.serverName = latest;
+        }
+        if (res.token.isNotEmpty && cur.kind != ServerKind.plex) cur.token = res.token;
+        if (cur.name != beforeName || cur.serverName != beforeServer || cur.token != beforeToken) changed = true;
       } catch (_) {
         // 离线 / 接口受限：保留现有名称
       }
@@ -102,27 +106,35 @@ class VidNestAppState extends ChangeNotifier {
 
   static const _libMetaMigratedKey = 'vidnest-libmeta-migrated';
 
-  /// 旧缓存条目缺少媒体库归属（libraryName）：每台设备只后台迁移重读一次，之后启动直接用缓存
+  /// 旧缓存条目缺少媒体库归属（libraryName）或宽屏 backdrop：按实际缺失判断并在后台重读，
+  /// 成功后写入版本标记；失败不写标记，下次启动 / 云端拉取后会自动重试。
   Future<void> _refreshLegacyCategoriesQuietly() async {
-    if (storage.kv.getString(_libMetaMigratedKey) == '1') return;
     final ids = <String>{};
     for (final it in cfg.libraryIndex) {
-      if (it.sourceId.startsWith('server:') && (it.libraryName ?? '').isEmpty) {
-        ids.add(it.sourceId.substring('server:'.length));
-      }
+      if (!it.sourceId.startsWith('server:')) continue;
+      final missingLib = (it.libraryName ?? '').isEmpty;
+      final missingBd = (it.poster ?? '').isNotEmpty && (it.backdrop ?? '').isEmpty;
+      if (missingLib || missingBd) ids.add(it.sourceId.substring('server:'.length));
     }
-    await storage.kv.setString(_libMetaMigratedKey, '1');
-    if (ids.isEmpty) return;
+    if (ids.isEmpty) {
+      await storage.kv.setString(_libMetaMigratedKey, '2');
+      return;
+    }
+    final targets = List<MediaServer>.of(cfg.mediaServers)
+        .where((m) => m.enabled && ids.contains(m.id))
+        .toList();
+    if (targets.isEmpty) return;
     // 延迟到首屏渲染后再后台重读，启动不卡
     await Future<void>.delayed(const Duration(milliseconds: 900));
-    for (final ms in List<MediaServer>.of(cfg.mediaServers)) {
-      if (!ms.enabled || !ids.contains(ms.id)) continue;
+    var allOk = true;
+    for (final ms in targets) {
       try {
         await refreshServer(ms);
       } catch (_) {
-        // 离线 / 失败：保留现有数据，可在首页下拉手动刷新
+        allOk = false;
       }
     }
+    if (allOk) await storage.kv.setString(_libMetaMigratedKey, '2');
   }
 
   Future<void> setServerUrl(String raw) async {
@@ -198,8 +210,9 @@ class VidNestAppState extends ChangeNotifier {
         applyRemoteConfig(cfg, row);
       }
       await _persist();
-      // 云端旧配置可能覆盖本地已修正的服务器名：拉取后再次轻量同步名称
+      // 云端旧配置可能覆盖本地已修正的服务器名 / 分类字段：拉取后再次轻量同步
       unawaited(_refreshServerNamesQuietly());
+      unawaited(_refreshLegacyCategoriesQuietly());
       return true;
     } catch (_) {
       return false;

@@ -4,11 +4,12 @@ import {
 } from './api'
 import {
   loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig, clearLocalCache, storageStats,
+  loadLibraryCache, pickRicherItem, LIB_META_SCHEMA, META_SCHEMA_KEY,
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
   listVideos, playUrl, serverLogin, serverPlayUrl, setDiagSink,
-  fetchServerSubtitle, fetchServerName, isNativeSource, nativeFullPath, CORS_NOTE,
+  fetchServerSubtitle, probeServerName, isNativeSource, nativeFullPath, CORS_NOTE,
 } from './connectors'
 import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
@@ -56,17 +57,24 @@ function backdropOf(it: LibraryItem): string {
   return it.backdrop || it.poster || ''
 }
 
-/** 旧缓存媒体库归属迁移标记（每台设备每个服务器只迁移一次，避免每次启动重复重读） */
-const LIB_META_MIGRATED_KEY = 'vidnest-libmeta-migrated'
-function readLibMetaMigrated(): Set<string> {
-  try { return new Set(JSON.parse(localStorage.getItem(LIB_META_MIGRATED_KEY) || '[]') as string[]) } catch { return new Set() }
-}
-function markLibMetaMigrated(id: string): void {
+/** 每个服务器成功完成「含媒体库归属 / 高清背图」的完整导入后记录的结构版本；失败不写入，下次启动自动重试 */
+function readMetaSchema(): Record<string, number> {
   try {
-    const set = readLibMetaMigrated()
-    set.add(id)
-    localStorage.setItem(LIB_META_MIGRATED_KEY, JSON.stringify([...set]))
+    const v = JSON.parse(localStorage.getItem(META_SCHEMA_KEY) || '{}') as Record<string, number>
+    return v && typeof v === 'object' ? v : {}
+  } catch { return {} }
+}
+function markMetaSchema(id: string): void {
+  try {
+    const m = readMetaSchema()
+    m[id] = LIB_META_SCHEMA
+    localStorage.setItem(META_SCHEMA_KEY, JSON.stringify(m))
   } catch { /* 忽略 */ }
+}
+/** 缓存是否缺少新版分类 / Hero 所需字段（旧缓存条目没有 libraryName，或缺宽屏 backdrop） */
+function metaIncomplete(items: LibraryItem[], msId: string): boolean {
+  return items.some((it) => it.sourceId === `server:${msId}`
+    && (!it.libraryName || (!!it.poster && !it.backdrop)))
 }
 
 export default function App() {
@@ -103,6 +111,8 @@ export default function App() {
   const [localErr, setLocalErr] = useState('')
   const autoImported = useRef<Set<string>>(new Set())
   const nameFetched = useRef<Map<string, string>>(new Map())
+  const homeKickAt = useRef(0)
+  const [cacheBooted, setCacheBooted] = useState(false)
   const importing = useRef(false)
   const cfgRef = useRef(cfg)
   const [serverError, setServerError] = useState('')
@@ -150,12 +160,41 @@ export default function App() {
 
   /** 云端/落盘降级后的配置不能覆盖内存里已导入的完整媒体库 */
   const applyRemote = useCallback((remote: ClientConfig) => {
+    // 同一条目取信息更完整的一份（旧云端配置不能把本地已补全的 libraryName / backdrop 覆盖掉）
     const byId = new Map<string, LibraryItem>()
-    for (const x of cfgRef.current.library_index) byId.set(x.id, x)
     for (const x of remote.library_index) byId.set(x.id, x)
+    for (const x of cfgRef.current.library_index) byId.set(x.id, pickRicherItem(byId.get(x.id), x)!)
     const merged: ClientConfig = { ...remote, library_index: [...byId.values()] }
     cfgRef.current = merged
     setCfg(merged)
+  }, [])
+
+  // 启动时优先从 IndexedDB 读回完整媒体库缓存（localStorage 分片满了会被精简 / 只保留前 4000 条，
+  // 导致大媒体库启动后只剩部分分类）；读到完整缓存后再首屏渲染，避免先闪一下残缺分类。
+  useEffect(() => {
+    let alive = true
+    let finished = false
+    const finish = () => { if (alive && !finished) { finished = true; setCacheBooted(true) } }
+    const timer = window.setTimeout(finish, 1500)
+    void loadLibraryCache(1300).then((full) => {
+      if (!alive) return
+      if (full && full.length) {
+        const cur = cfgRef.current
+        const byId = new Map<string, LibraryItem>()
+        for (const x of full) byId.set(x.id, x)
+        for (const x of cur.library_index) byId.set(x.id, pickRicherItem(byId.get(x.id), x)!)
+        const merged = [...byId.values()]
+        if (merged.length > cur.library_index.length || merged.some((x, i) => x !== cur.library_index[i])) {
+          const next: ClientConfig = { ...cur, library_index: merged }
+          cfgRef.current = next
+          setCfg(next)
+        }
+      }
+    }).catch(() => { /* 忽略：回退 localStorage 缓存 */ }).finally(() => {
+      window.clearTimeout(timer)
+      finish()
+    })
+    return () => { alive = false; window.clearTimeout(timer) }
   }, [])
 
   useEffect(() => {
@@ -387,7 +426,17 @@ export default function App() {
         },
       })
       writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
-      markLibMetaMigrated(ms.id)
+      // 完整成功时替换该服务器全部条目（清掉旧缓存中缺 libraryName / backdrop 的残留，避免新旧混杂只剩少量分类）；
+      // 部分媒体库失败时保留既有条目（已由批次合并刷新），不丢数据
+      if (!r.errors.length && r.items.length) {
+        update((d) => {
+          d.library_index = [
+            ...d.library_index.filter((x) => x.sourceId !== `server:${ms.id}`),
+            ...r.items,
+          ]
+        }, [])
+      }
+      markMetaSchema(ms.id)
       void pushConfig('library_index', cfgRef.current)
       const proto = r.protocolInfo ? `；已识别 ${r.protocolInfo}` : ''
       const text = r.items.length
@@ -417,55 +466,65 @@ export default function App() {
     }
   }
 
-  // 启动时轻量同步服务器真实名称（Emby/Jellyfin Public、Plex identity）：
-  // 修正旧缓存名 / 表情与大小写差异，不重读媒体库、不阻塞界面
+  // 启动时轻量同步服务器真实名称：Public → 带令牌 Info → 管理员 Configuration；
+  // 令牌缺失/失效时自动用账号密码重新登录；不重读媒体库、不阻塞界面
   useEffect(() => {
+    if (!cacheBooted) return
     for (const ms of cfg.media_servers) {
       if (ms.enabled === false) continue
-      // 已同步过且配置里已生效（含自定义名保持）→ 跳过；云同步覆盖旧配置后会重新同步
       const fetched = nameFetched.current.get(ms.id)
       if (fetched && serverNameApplied(ms, fetched)) continue
       void (async () => {
         try {
-          const latest = (await fetchServerName(ms, ms.token || '')).trim()
-          if (!latest) return
+          const res = await probeServerName(ms, ms.token || '')
+          const latest = (res.name || '').trim()
+          setDiag(appendDiag([{
+            at: Date.now(), level: latest ? 'info' : 'error', step: '服务器名称',
+            detail: `Public=${res.publicName || '—'} / Info=${res.infoName || '—'} / Config=${res.configName || '—'} / 令牌=${res.auth} → 采用「${latest || '—'}」${res.errors.length ? `；${res.errors.slice(-2).join(' | ')}` : ''}`,
+          }]))
+          if (!latest && !res.token) return
           nameFetched.current.set(ms.id, latest)
-          setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '服务器名称', detail: `服务器返回「${latest}」，当前显示「${serverDisplayName(ms)}」` }]))
           const cur = cfgRef.current.media_servers.find((m) => m.id === ms.id)
           if (!cur) return
           const probe = { ...cur }
-          if (!applyServerName(probe, latest)) return
+          const nameChanged = latest ? applyServerName(probe, latest) : false
+          const tokenChanged = !!res.token && res.token !== (cur.token || '')
+          if (!nameChanged && !tokenChanged) return
           update((d) => {
             const x = d.media_servers.find((m) => m.id === ms.id)
-            if (x) applyServerName(x, latest)
+            if (!x) return
+            if (res.token) x.token = res.token
+            if (latest) applyServerName(x, latest)
           }, ['media_servers'])
         } catch { /* 离线或接口受限：保留现有名称 */ }
       })()
     }
-  }, [cfg.media_servers, update])
+  }, [cfg.media_servers, update, cacheBooted])
 
-  // 启动时：无缓存立即读取；有新鲜缓存直接用；缓存过期只做后台静默刷新，不阻塞界面
+  // 启动时：完整缓存直接上屏；无缓存 / 过期 / 旧结构缓存（缺 libraryName·backdrop）才在首屏后依次静默刷新。
+  // 结构版本只在完整成功后才写入，刷新失败下次启动会自动重试（不再被“已迁移”标记永久卡住）。
   useEffect(() => {
-    if (importState.phase === 'loading') return
+    if (!cacheBooted) return
+    const pending: MediaServer[] = []
     for (const ms of cfg.media_servers) {
       if (ms.enabled === false || autoImported.current.has(ms.id)) continue
       autoImported.current.add(ms.id)
       const cached = cfg.library_index.some((i) => i.sourceId === `server:${ms.id}`)
-      // v1.20 之前的缓存条目缺少媒体库归属（libraryName）：每台设备每个服务器只后台迁移一次，之后启动直接用缓存
-      const legacy = !readLibMetaMigrated().has(ms.id)
-        && cfg.library_index.some((i) => i.sourceId === `server:${ms.id}` && !i.libraryName)
-      if (!cached) {
-        void refreshServer(ms)
-      } else if (!syncIsFresh(ms.id) || legacy) {
-        if (legacy) markLibMetaMigrated(ms.id)
-        // 延迟到首屏缓存渲染 / 首图加载之后再后台刷新，启动不卡、不抢网络
-        window.setTimeout(() => { void refreshServer(ms, { silent: true }) }, legacy ? 300 : 1400)
-      } else {
-        markLibMetaMigrated(ms.id)
-      }
-      break
+      const schemaOk = (readMetaSchema()[ms.id] || 0) >= LIB_META_SCHEMA
+      const stale = !syncIsFresh(ms.id)
+      if (!cached || stale || !schemaOk || metaIncomplete(cfg.library_index, ms.id)) pending.push(ms)
     }
-  }, [cfg.media_servers, cfg.library_index])
+    if (!pending.length) return
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const ms of pending) {
+          if (cfgRef.current.media_servers.find((m) => m.id === ms.id)?.enabled === false) continue
+          await refreshServer(ms, { silent: true, force: true, quiet: true })
+        }
+      })()
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [cacheBooted, cfg.media_servers, cfg.library_index])
 
   const activeLibrary = cfg.media_servers.find((m) => m.enabled !== false)
   const activeName = activeLibrary ? serverDisplayName(activeLibrary) : '我的媒体库'
@@ -510,8 +569,24 @@ export default function App() {
     }
   }
 
+  // 切回「媒体库」首页时，如缓存仍不完整 / 过期则立即后台补拉一次（无需用户再手动点刷新）
+  const ensureHomeData = () => {
+    if (Date.now() - homeKickAt.current < 12_000 || importing.current) return
+    const cur = cfgRef.current
+    const target = cur.media_servers.find((m) => {
+      if (m.enabled === false) return false
+      const cached = cur.library_index.some((i) => i.sourceId === `server:${m.id}`)
+      return !cached || !syncIsFresh(m.id)
+        || (readMetaSchema()[m.id] || 0) < LIB_META_SCHEMA
+        || metaIncomplete(cur.library_index, m.id)
+    })
+    if (!target) return
+    homeKickAt.current = Date.now()
+    window.setTimeout(() => { void refreshServer(target, { silent: true, force: true, quiet: true }) }, 120)
+  }
   const switchTab = (t: Tab) => {
     setTab(t); setSection(null); setSearchOpen(false)
+    if (t === 'home') ensureHomeData()
     try { window.history.replaceState(null, '', t === 'home' ? location.pathname + location.search : '#' + t) } catch { /* 忽略 */ }
   }
   // 复刻 VidHub 的「···」/长按菜单，菜单项映射到真实动作
@@ -605,6 +680,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [player, searchOpen, linkOpen, loginOpen, detail, menu, section])
 
+
+  if (!cacheBooted) {
+    return (
+      <div className="app-shell boot-splash" aria-busy="true" aria-label="正在加载媒体库缓存">
+        <div className="boot-splash-logo">V</div>
+      </div>
+    )
+  }
 
   return (
     <div className="app-shell">
@@ -1006,7 +1089,7 @@ function HomePage(props: {
 
   return (
     <div className="home">
-      {hero && <section className="vh-hero" onClick={() => onOpen(hero)}
+      {hero && <section className="vh-hero" style={{ height: '100vh', minHeight: '600px' }} onClick={() => onOpen(hero)}
         onMouseEnter={() => setHeroPaused(true)} onMouseLeave={() => setHeroPaused(false)}>
         <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         <div className="vh-hero-shade" aria-hidden="true" />

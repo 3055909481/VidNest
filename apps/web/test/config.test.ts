@@ -38,7 +38,7 @@ const memStorage = {
 }
 
 // window 需在 import api.ts（判断 isTauri）之前就绪，所以用动态导入
-const { loadConfig, saveConfig, clearLocalCache, emptyConfig, compactIndex, storageStats } =
+const { loadConfig, saveConfig, clearLocalCache, emptyConfig, compactIndex, storageStats, pickRicherItem } =
   await import('../src/config.ts')
 
 const KEY = 'vidnest-client-config'
@@ -193,12 +193,32 @@ test('旧版超大主配置占满配额时，先释放索引空间再写分片',
   assert.equal(events.length, 0)
 })
 
-test('compactIndex 精简体积但保留播放所需字段', () => {
-  const items = makeItems(2)
+test('compactIndex 精简体积但保留播放与分类所需字段（genres / tags / libraryName / backdrop）', () => {
+  const items = makeItems(2).map((x, i) => ({
+    ...x, libraryName: i === 0 ? '华语电影' : '动画电影', libraryOrder: i, tags: ['4K'], backdrop: 'http://nas.local/bd.jpg',
+  }))
   const light = compactIndex(items)
   assert.equal(light[0].cast, undefined)
-  assert.equal(light[0].genres, undefined)
+  assert.deepEqual(light[0].genres, ['动作', '科幻'], '重启后首页分类仍可回退 genres')
+  assert.deepEqual(light[0].tags, ['4K'])
+  assert.equal(light[0].libraryName, '华语电影')
+  assert.equal(light[0].backdrop, 'http://nas.local/bd.jpg')
   assert.ok((light[0].overview || '').length <= 320)
   assert.equal(light[0].poster, items[0].poster)
   assert.equal(light[0].path, items[0].path)
+})
+
+test('pickRicherItem：同一条目合并时保留更完整的 libraryName / backdrop / genres', () => {
+  const base = makeItems(1)[0]
+  const old = { ...base, libraryName: undefined, backdrop: undefined, genres: undefined }
+  const newer = { ...base, libraryName: '华语电影', backdrop: 'http://nas.local/backdrop.jpg', genres: ['剧情'] }
+  assert.equal(pickRicherItem(undefined, newer)?.id, newer.id)
+  assert.equal(pickRicherItem(old, undefined)?.id, base.id)
+  assert.equal(pickRicherItem(old, newer)?.libraryName, '华语电影')
+  assert.equal(pickRicherItem(newer, old)?.backdrop, 'http://nas.local/backdrop.jpg')
+  assert.equal(pickRicherItem(newer, old)?.genres?.[0], '剧情')
+  // 信息量相同时取 addedAt 更新的一份
+  const t1 = { ...base, addedAt: 1 }
+  const t2 = { ...base, addedAt: 9, overview: '更新' }
+  assert.equal(pickRicherItem(t1, t2)?.addedAt, 9)
 })

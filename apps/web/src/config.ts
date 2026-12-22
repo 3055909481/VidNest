@@ -135,6 +135,9 @@ export interface ClientConfig {
 }
 
 const STORAGE_KEY = 'vidnest-client-config'
+/** 媒体库缓存结构版本：升级后旧缓存缺 libraryName / backdrop 时自动后台重读一次（成功才记版本） */
+export const LIB_META_SCHEMA = 2
+export const META_SCHEMA_KEY = 'vidnest-meta-schema'
 /**
  * 媒体库索引分片存储：主配置保持小巧（源 / 服务器 / 偏好 / 进度），
  * 索引按片写入独立的 localStorage 键，避免整库序列化一次撑爆 WebView 的配额。
@@ -211,11 +214,11 @@ const MAX_INDEX_ITEMS = 4000
 const MAX_OVERVIEW = 320
 
 export function compactIndex(items: LibraryItem[]): LibraryItem[] {
+  // 仅裁剪体积大的简介与演员表；genres / tags / libraryName / backdrop 是首页分类与轮播的关键字段，必须保留
   return items.slice(0, MAX_INDEX_ITEMS).map((x) => ({
     ...x,
     overview: (x.overview || '').slice(0, MAX_OVERVIEW) || undefined,
     cast: undefined,
-    genres: undefined,
   }))
 }
 
@@ -294,6 +297,8 @@ function emitTrim(level: number, message: string, raw: string): void {
  */
 export function saveConfig(cfg: ClientConfig): SaveResult {
   const total = cfg.library_index.length
+  const fullCache = idbCacheAvailable()
+  scheduleLibraryCache(cfg.library_index)
   // 旧版本主配置内嵌了完整索引，会挤占配额；先只清掉主键里的索引释放空间（保留源/服务器/偏好）
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -313,7 +318,8 @@ export function saveConfig(cfg: ClientConfig): SaveResult {
       const raw = JSON.stringify(variants[i])
       localStorage.setItem(STORAGE_KEY, raw)
       const truncated = !lib.ok || lib.trimmed || i > 0
-      if (truncated) {
+      // 有 IndexedDB 全量缓存时，localStorage 分片只是首屏快照，精简不影响数据完整性，不再打扰用户
+      if (truncated && !fullCache) {
         emitTrim(1 + i, '媒体库较大，本地缓存已自动精简（不影响观看，可随时重新读取）', lib.reason || reason)
       }
       return {
@@ -336,9 +342,172 @@ export function clearLocalCache(): void {
     }
   } catch { /* 忽略 */ }
   removeLibraryChunks()
-  for (const k of ['vidnest-server-diag', 'vidnest-search-history']) {
+  for (const k of ['vidnest-server-diag', 'vidnest-search-history', META_SCHEMA_KEY]) {
     try { localStorage.removeItem(k) } catch { /* 忽略 */ }
   }
+  void clearLibraryCache()
+}
+
+// ============================================================================
+// IndexedDB 完整媒体库缓存：突破 localStorage 5MB / 4000 条上限，所有条目完整保存
+// （含 genres / tags / libraryName / backdrop），启动时在首屏渲染前读回，避免只显示少量分类。
+// 不支持 IndexedDB 的环境（单元测试 / 极旧 WebView）自动退回 localStorage 分片。
+// ============================================================================
+const CACHE_DB = 'vidnest-cache'
+const CACHE_STORE = 'kv'
+const CACHE_LIB_KEY = 'library'
+
+export function idbCacheAvailable(): boolean {
+  return typeof indexedDB !== 'undefined'
+}
+
+let cacheDbPromise: Promise<IDBDatabase | null> | null = null
+function openCacheDb(): Promise<IDBDatabase | null> {
+  if (!idbCacheAvailable()) return Promise.resolve(null)
+  if (cacheDbPromise) return cacheDbPromise
+  cacheDbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    let settled = false
+    const done = (db: IDBDatabase | null) => { if (!settled) { settled = true; resolve(db) } }
+    try {
+      const req = indexedDB.open(CACHE_DB, 1)
+      req.onupgradeneeded = () => {
+        try { if (!req.result.objectStoreNames.contains(CACHE_STORE)) req.result.createObjectStore(CACHE_STORE) } catch { /* 忽略 */ }
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        // 其它标签页/进程升级或关闭数据库时释放连接，下次重新打开
+        db.onversionchange = () => { try { db.close() } catch { /* 忽略 */ }; cacheDbPromise = null }
+        done(db)
+      }
+      req.onerror = () => done(null)
+      req.onblocked = () => done(null)
+      setTimeout(() => done(null), 2500)
+    } catch {
+      done(null)
+    }
+  })
+  return cacheDbPromise
+}
+
+function idbGetLibrary(db: IDBDatabase): Promise<LibraryItem[] | null> {
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(CACHE_STORE, 'readonly').objectStore(CACHE_STORE).get(CACHE_LIB_KEY)
+      req.onsuccess = () => {
+        const v = req.result
+        if (v && Array.isArray(v.items)) resolve(v.items as LibraryItem[])
+        else resolve(Array.isArray(v) ? v as LibraryItem[] : null)
+      }
+      req.onerror = () => resolve(null)
+    } catch { resolve(null) }
+  })
+}
+
+/** 启动时读取完整媒体库缓存；弹窗/加载最多等 timeoutMs，超时返回 null 不阻塞启动 */
+export async function loadLibraryCache(timeoutMs = 1500): Promise<LibraryItem[] | null> {
+  if (!idbCacheAvailable()) return null
+  const reader = (async () => {
+    const db = await openCacheDb()
+    if (!db) return null
+    return idbGetLibrary(db)
+  })()
+  return Promise.race([
+    reader.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ])
+}
+
+/** 保存完整媒体库到 IDB（不截断条数、不丢 genres 等分类字段） */
+export async function saveLibraryCache(items: LibraryItem[]): Promise<boolean> {
+  const db = await openCacheDb()
+  if (!db) return false
+  return new Promise<boolean>((resolve) => {
+    try {
+      const tx = db.transaction(CACHE_STORE, 'readwrite')
+      tx.objectStore(CACHE_STORE).put({ at: Date.now(), items }, CACHE_LIB_KEY)
+      tx.oncomplete = () => resolve(true)
+      tx.onerror = () => resolve(false)
+      tx.onabort = () => resolve(false)
+    } catch { resolve(false) }
+  })
+}
+
+export async function clearLibraryCache(): Promise<void> {
+  try {
+    const db = await openCacheDb()
+    if (!db) return
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(CACHE_STORE, 'readwrite')
+        tx.objectStore(CACHE_STORE).delete(CACHE_LIB_KEY)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+        tx.onabort = () => resolve()
+      } catch { resolve() }
+    })
+  } catch { /* 忽略 */ }
+}
+
+let pendingLibrary: LibraryItem[] | null = null
+let pendingTimer: ReturnType<typeof setTimeout> | null = null
+let lastLibraryFp = ''
+
+/** 内容指纹：只有媒体库本身变化才写 IDB，避免播放进度等无关配置更新导致反复整库写入 */
+function libraryFingerprint(items: LibraryItem[]): string {
+  let h = 2166136261 >>> 0
+  const mix = (v: string): void => {
+    for (let i = 0; i < v.length; i++) h = Math.imul(h ^ v.charCodeAt(i), 16777619) >>> 0
+    h = Math.imul(h ^ 31, 16777619) >>> 0
+  }
+  mix(String(items.length))
+  for (const it of items) {
+    mix(it.id)
+    mix(it.sourceId)
+    mix(it.title || '')
+    mix(it.libraryName || '')
+    mix(String(it.libraryOrder ?? ''))
+    mix((it.poster ? 'p' : '') + (it.backdrop ? 'b' : ''))
+    mix((it.genres || []).join(','))
+    mix((it.tags || []).join(','))
+    mix(String(it.addedAt || ''))
+  }
+  return `${items.length}:${h}`
+}
+function scheduleLibraryCache(items: LibraryItem[]): void {
+  if (!idbCacheAvailable()) return
+  const fp = libraryFingerprint(items)
+  if (fp === lastLibraryFp && !pendingLibrary && !pendingTimer) return
+  lastLibraryFp = fp
+  pendingLibrary = items
+  if (pendingTimer) clearTimeout(pendingTimer)
+  pendingTimer = setTimeout(() => { void flushLibraryCache() }, 80)
+}
+
+/** 立即落盘待写入的完整缓存（页面隐藏/关闭前调用，避免防抖窗口内丢最新数据） */
+export async function flushLibraryCache(): Promise<void> {
+  if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null }
+  const items = pendingLibrary
+  pendingLibrary = null
+  if (!items) return
+  await saveLibraryCache(items)
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  try {
+    window.addEventListener('pagehide', () => { void flushLibraryCache() })
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void flushLibraryCache() })
+  } catch { /* 忽略 */ }
+}
+
+/** 合并两批索引：同 id 取信息更完整的一条（有 backdrop / libraryName / genres 优先），不丢任一侧条目 */
+export function pickRicherItem(a: LibraryItem | undefined, b: LibraryItem | undefined): LibraryItem | undefined {
+  if (!a) return b
+  if (!b) return a
+  const score = (x: LibraryItem): number =>
+    (x.backdrop ? 8 : 0) + (x.libraryName ? 4 : 0) + ((x.genres?.length || 0) > 0 ? 2 : 0) + (x.overview ? 1 : 0)
+  const sa = score(a), sb = score(b)
+  if (sa !== sb) return sb > sa ? b : a
+  return (b.addedAt || 0) >= (a.addedAt || 0) ? b : a
 }
 
 // 同步开关：不同步的源/服务器只留在本机，不进入云端配置

@@ -717,8 +717,10 @@ class HttpMediaServerGateway implements MediaServerGateway {
   }
 }
 
-/// 启动时轻量同步服务器真实名称（不加载媒体库）：Emby/Jellyfin 优先 Public，Plex 读 /identity
-Future<String> fetchRemoteServerName(
+/// 读取服务器真实名称（含各来源与令牌状态）：Public → 带令牌 Info → 管理员 Configuration；
+/// 令牌为空 / 失效而配置了账号密码时自动重新登录后重读，避免只拿到 Public 的主机名（如「这只猫emby」）。
+/// 返回的 token 非空且与配置不同时，调用方应写回以便后续请求复用。
+Future<({String name, String token})> resolveRemoteServerName(
   MediaServer ms, {
   http.Client? client,
   String deviceId = MediaServerUrls.defaultDeviceId,
@@ -730,22 +732,26 @@ Future<String> fetchRemoteServerName(
     final headers = MediaServerUrls.headers(ms, deviceId: deviceId);
     if (ms.kind == ServerKind.plex) {
       final token = (ms.token ?? '').trim();
-      if (token.isEmpty) return '';
+      if (token.isEmpty) return (name: '', token: '');
       final r = await c
           .get(Uri.parse('$base/identity'), headers: {...headers, 'X-Plex-Token': token})
           .timeout(const Duration(seconds: 8));
-      if (r.statusCode < 200 || r.statusCode >= 300) return '';
+      if (r.statusCode < 200 || r.statusCode >= 300) return (name: '', token: token);
       final body = utf8.decode(r.bodyBytes);
       try {
         final j = jsonDecode(body);
         final mc = j is Map ? j['MediaContainer'] : null;
         if (mc is Map) {
-          return decodeXmlEntities(str(mc['friendlyName'] ?? mc['machineIdentifier'])).trim();
+          return (
+            name: decodeXmlEntities(str(mc['friendlyName'] ?? mc['machineIdentifier'])).trim(),
+            token: token,
+          );
         }
       } catch (_) {}
       final m = RegExp(r'friendlyName="([^"]*)"').firstMatch(body);
-      return decodeXmlEntities(m?.group(1) ?? '').trim();
+      return (name: decodeXmlEntities(m?.group(1) ?? '').trim(), token: token);
     }
+
     var publicName = '';
     try {
       final r = await c
@@ -756,37 +762,76 @@ Future<String> fetchRemoteServerName(
         publicName = j is Map ? str(j['ServerName']) : '';
       }
     } catch (_) {}
+
+    var token = (ms.token ?? '').trim();
     var infoName = '';
-    final token = (ms.token ?? '').trim();
-    if (token.isNotEmpty) {
+    var configName = '';
+
+    Future<void> readAuth(String tk) async {
+      infoName = '';
+      configName = '';
       try {
         final r = await c
             .get(Uri.parse('$base/System/Info'),
-                headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId))
+                headers: MediaServerUrls.headers(ms, token: tk, deviceId: deviceId))
             .timeout(const Duration(seconds: 8));
         if (r.statusCode >= 200 && r.statusCode < 300) {
           final j = jsonDecode(utf8.decode(r.bodyBytes));
           infoName = j is Map ? str(j['ServerName'], str(j['FriendlyName'])) : '';
         }
       } catch (_) {}
+      if (tk.isNotEmpty) {
+        try {
+          final r = await c
+              .get(Uri.parse('$base/System/Configuration'),
+                  headers: MediaServerUrls.headers(ms, token: tk, deviceId: deviceId))
+              .timeout(const Duration(seconds: 8));
+          if (r.statusCode >= 200 && r.statusCode < 300) {
+            final j = jsonDecode(utf8.decode(r.bodyBytes));
+            configName = j is Map ? str(j['ServerName']) : '';
+          }
+        } catch (_) {}
+      }
     }
-    var configName = '';
-    if (token.isNotEmpty) {
-      try {
-        final r = await c
-            .get(Uri.parse('$base/System/Configuration'),
-                headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId))
-            .timeout(const Duration(seconds: 8));
-        if (r.statusCode >= 200 && r.statusCode < 300) {
-          final j = jsonDecode(utf8.decode(r.bodyBytes));
-          configName = j is Map ? str(j['ServerName']) : '';
-        }
-      } catch (_) {}
+
+    if (token.isNotEmpty) await readAuth(token);
+    if (infoName.isEmpty && configName.isEmpty) {
+      final username = (ms.username ?? '').trim();
+      final password = ms.password ?? '';
+      if (username.isNotEmpty || password.isNotEmpty) {
+        try {
+          final r = await c
+              .post(
+                Uri.parse('$base/Users/AuthenticateByName'),
+                headers: {...MediaServerUrls.headers(ms, deviceId: deviceId), 'Content-Type': 'application/json'},
+                body: jsonEncode({'Username': username, 'Pw': password}),
+              )
+              .timeout(const Duration(seconds: 8));
+          if (r.statusCode >= 200 && r.statusCode < 300) {
+            final j = jsonDecode(utf8.decode(r.bodyBytes));
+            final fresh = j is Map ? str(j['AccessToken'], str(j['access_token'])).trim() : '';
+            if (fresh.isNotEmpty) {
+              token = fresh;
+              await readAuth(fresh);
+            }
+          }
+        } catch (_) {}
+      }
     }
-    return pickServerName(publicName, infoName, configName: configName);
+    return (name: pickServerName(publicName, infoName, configName: configName), token: token);
   } catch (_) {
-    return '';
+    return (name: '', token: '');
   } finally {
     if (own) c.close();
   }
+}
+
+/// 启动时轻量同步服务器真实名称（不加载媒体库）；保留旧签名供测试/调用方使用
+Future<String> fetchRemoteServerName(
+  MediaServer ms, {
+  http.Client? client,
+  String deviceId = MediaServerUrls.defaultDeviceId,
+}) async {
+  final res = await resolveRemoteServerName(ms, client: client, deviceId: deviceId);
+  return res.name;
 }

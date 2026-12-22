@@ -655,36 +655,109 @@ export async function serverTest(ms: MediaServer): Promise<{ token: string; fold
   return { token, folders: folders.length, protocolInfo }
 }
 
-/** 读取服务器真实名称：Emby/Jellyfin 优先 /System/Info（带鉴权），兜底 /System/Info/Public；Plex 用 /identity 的 friendlyName */
-export async function fetchServerName(ms: MediaServer, token: string): Promise<string> {
-  try {
-    if (isCustomAdapter(ms)) return ''
-    if (isPlex(ms)) {
-      const j = (await serverCall(ms, '/identity', token)).json()
-      return decodeXmlEntities(String(j?.MediaContainer?.friendlyName || j?.MediaContainer?.machineIdentifier || '')).trim()
-    }
-    let publicName = ''
-    try {
-      const j = (await serverCall(ms, '/System/Info/Public', token)).json()
-      publicName = String(j?.ServerName || '')
-    } catch { /* 继续尝试带鉴权的系统信息 */ }
-    let infoName = ''
-    try {
-      const j = (await serverCall(ms, '/System/Info', token)).json()
-      infoName = String(j?.ServerName || j?.FriendlyName || '')
-    } catch { /* 未登录/接口受限时保留 Public 结果 */ }
-    let configName = ''
-    if ((token || '').trim()) {
-      try {
-        // 管理员令牌可读 /System/Configuration：ServerName 才是 Dashboard 里真正保存的友好名称（可含 emoji）
-        const j = (await serverCall(ms, '/System/Configuration', token)).json()
-        if (j && typeof j === 'object' && typeof j.ServerName === 'string') configName = j.ServerName
-      } catch { /* 非管理员 / 接口受限 */ }
-    }
-    return pickServerName(publicName, infoName, configName)
-  } catch {
-    return ''
+export interface ServerNameProbe {
+  /** 最终采用的展示名（Configuration.ServerName > Info.ServerName > Public.ServerName） */
+  name: string
+  /** 本次探测有效 / 新登录得到的令牌；调用方应写回配置，供后续请求复用 */
+  token: string
+  publicName: string
+  infoName: string
+  configName: string
+  /** 令牌来源：existing=沿用配置；login=自动用账号密码重新登录；none=无令牌；failed=登录失败 */
+  auth: 'existing' | 'login' | 'none' | 'failed'
+  /** 各接口失败原因（诊断用，不含令牌） */
+  errors: string[]
+}
+
+async function freshEmbyLogin(ms: MediaServer): Promise<string> {
+  const username = (ms.username || '').trim()
+  const password = ms.password || ''
+  if (!username && !password) return ''
+  const r = await serverCall(ms, '/Users/AuthenticateByName', '', {
+    method: 'POST', body: JSON.stringify({ Username: username, Pw: password }),
+  })
+  const j = r.json()
+  return String(j?.AccessToken || j?.access_token || '').trim()
+}
+
+/**
+ * 读取服务器真实名称（含各来源原始值与令牌状态，便于诊断）：
+ * - Emby/Jellyfin：/System/Info/Public → 带令牌 /System/Info → 管理员 /System/Configuration；
+ *   令牌为空 / 失效（401）而配置了账号密码时自动重新登录后重读，避免只拿到 Public 的主机名（如「这只猫emby」）。
+ * - Plex：/identity 的 friendlyName。
+ */
+export async function probeServerName(ms: MediaServer, token = ''): Promise<ServerNameProbe> {
+  const out: ServerNameProbe = {
+    name: '', token: (token || ms.token || '').trim(), publicName: '', infoName: '', configName: '',
+    auth: (token || ms.token || '').trim() ? 'existing' : 'none', errors: [],
   }
+  if (isCustomAdapter(ms)) return out
+  try {
+    if (isPlex(ms)) {
+      if (!out.token) { out.auth = 'none'; return out }
+      const j = (await serverCall(ms, '/identity', out.token)).json()
+      out.name = decodeXmlEntities(String(j?.MediaContainer?.friendlyName || j?.MediaContainer?.machineIdentifier || '')).trim()
+      return out
+    }
+
+    // 1) 免鉴权 Public（部分版本/反代会返回主机名）
+    try {
+      const j = (await serverCall(ms, '/System/Info/Public', '')).json()
+      out.publicName = String(j?.ServerName || '').trim()
+    } catch (e) { out.errors.push(`Public: ${String(e).slice(0, 120)}`) }
+
+    const readWithToken = async (tk: string): Promise<void> => {
+      // 每次重读前清空旧结果，避免用过期令牌留下的空值覆盖
+      out.infoName = ''
+      out.configName = ''
+      try {
+        const j = (await serverCall(ms, '/System/Info', tk)).json()
+        out.infoName = String(j?.ServerName || j?.FriendlyName || '').trim()
+      } catch (e) { out.errors.push(`Info: ${String(e).slice(0, 120)}`) }
+      if (tk) {
+        try {
+          const j = (await serverCall(ms, '/System/Configuration', tk)).json()
+          if (j && typeof j === 'object' && typeof j.ServerName === 'string') out.configName = j.ServerName.trim()
+        } catch (e) { out.errors.push(`Config: ${String(e).slice(0, 120)}`) }
+      }
+    }
+
+    if (out.token) await readWithToken(out.token)
+    // 2) 令牌缺失 / 失效 / 读不到任何带鉴权名称：用账号密码重新登录后再读一次
+    const gotAuthName = !!(out.configName || out.infoName)
+    if (!gotAuthName && (ms.username || ms.password)) {
+      try {
+        const fresh = await freshEmbyLogin(ms)
+        if (fresh) {
+          out.token = fresh
+          out.auth = 'login'
+          out.errors.length = 0
+          // 重读 Public 也刷新一次（登录后可能返回更完整名称）
+          try {
+            const j = (await serverCall(ms, '/System/Info/Public', '')).json()
+            const n = String(j?.ServerName || '').trim()
+            if (n) out.publicName = n
+          } catch { /* 保留旧 Public */ }
+          await readWithToken(fresh)
+        } else if (!out.token) {
+          out.auth = 'failed'
+        }
+      } catch (e) {
+        out.auth = 'failed'
+        out.errors.push(`Login: ${String(e).slice(0, 120)}`)
+      }
+    }
+    out.name = pickServerName(out.publicName, out.infoName, out.configName)
+    return out
+  } catch (e) {
+    out.errors.push(String(e).slice(0, 120))
+    return out
+  }
+}
+
+/** 读取服务器真实名称（Emby/Jellyfin 优先 Configuration/Info，兜底 Public；Plex 用 identity）；失败返回 '' */
+export async function fetchServerName(ms: MediaServer, token = ''): Promise<string> {
+  try { return (await probeServerName(ms, token)).name } catch { return '' }
 }
 
 export async function serverFolders(ms: MediaServer, token: string): Promise<ServerMediaFolder[]> {
@@ -818,8 +891,8 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     const backdropId = ownBd ? x.Id : (parentBd ? (x.ParentBackdropItemId || seriesId) : '')
     const baseUrl = serverBase(ms)
     const backdrop = backdropId
-      ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90`
-      : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=1280&quality=90${tag}`
+      ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}&maxWidth=3840&quality=90`
+      : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90${tag}`
     return {
       path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
       size: x.MediaSources?.[0]?.Size ?? 0,

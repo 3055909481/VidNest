@@ -1685,3 +1685,25 @@
 /* 图标选择器在桌面的圆角与滚动条 */
 :root[data-platform="desktop"] .icon-pack-scroll { scrollbar-width: thin; }
 :root[data-platform="desktop"] .icon-cell-name { font-size: 11px; }
+
+/* ==========================================================================
+   v1.23：Hero 始终占满整个窗口（内联高度兜底，不受任何媒体查询 / 缩放影响）；
+   启动缓存读取阶段显示轻量品牌启动页，避免先闪现残缺分类
+   ========================================================================== */
+:root[data-platform="desktop"] .home > .vh-hero {
+  height: 100vh !important; min-height: 600px !important; max-height: none !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg { background-position: center 28%; }
+
+.boot-splash { min-height: 100vh; display: grid !important; place-items: center; background: #070b10; }
+.boot-splash-logo {
+  width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center;
+  font-weight: 800; font-size: 30px; color: #fff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: linear-gradient(145deg, #14c4ba, #0d7e88);
+  box-shadow: 0 14px 44px rgba(20, 196, 186, .34);
+  animation: bootPulse 1.2s ease-in-out infinite;
+}
+@keyframes bootPulse {
+  0%, 100% { opacity: .5; transform: scale(.95); }
+  50% { opacity: 1; transform: scale(1); }
+}
