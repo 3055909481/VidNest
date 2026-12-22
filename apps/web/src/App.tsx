@@ -299,12 +299,17 @@ export default function App() {
     })
     return () => { active = false }
   }, [cfg.preferences.theme, heroIndex, heroes.length, hero])
-  // 后台预热全部轮播海报的主色，切换时直接命中缓存，颜色过渡即时且平滑
+  // 后台预热全部轮播海报的主色 + 预加载下一张海报，切换时不闪黑、颜色即时可用
   useEffect(() => {
     const id = window.setTimeout(() => {
       for (const h of heroes) {
         const u = backdropOf(h)
-        if (u) void extractAmbient(u)
+        if (u) {
+          void extractAmbient(u)
+          const pre = new Image()
+          pre.decoding = 'async'
+          pre.src = u
+        }
       }
     }, 600)
     return () => clearTimeout(id)
@@ -1081,6 +1086,22 @@ function HomePage(props: {
     return () => window.clearInterval(timer)
   }, [heroes.length, heroIndex, heroPaused, setHeroIndex])
 
+  // 横排滚轮横滚：鼠标在横向行上滚动时把纵向滚轮转成横向位移（触控板横向手势不受影响）
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      const row = (e.target as HTMLElement | null)?.closest?.('.row-scroll') as HTMLElement | null
+      if (!row || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      const max = row.scrollWidth - row.clientWidth
+      if (max <= 0) return
+      const next = Math.max(0, Math.min(max, row.scrollLeft + e.deltaY))
+      if (next === row.scrollLeft) return // 已到端点，放行页面纵向滚动
+      e.preventDefault()
+      row.scrollLeft = next
+    }
+    document.addEventListener('wheel', onWheel, { passive: false })
+    return () => document.removeEventListener('wheel', onWheel)
+  }, [])
+
   // 拖拽/滑动轮播：底色按位移比例在相邻两张海报主色之间连续插值（类似 Pager 偏移驱动）
   const heroRef = useRef<HTMLElement | null>(null)
   const heroDrag = useRef<{ id: number; startX: number; dx: number; dir: number; moved: boolean } | null>(null)
@@ -1167,6 +1188,31 @@ function HomePage(props: {
     finishHeroDrag(false)
   }
 
+  // 滚动视差：海报以 scrollY*0.18 缓动下移（视觉上移更慢）并微降亮度；
+  // rAF 节流，prefers-reduced-motion 时关闭
+  useEffect(() => {
+    const el = heroRef.current
+    if (!el) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    let raf = 0
+    const apply = () => {
+      raf = 0
+      const y = Math.max(0, window.scrollY || 0)
+      const v = Math.min(y, 900)
+      el.style.setProperty('--vh-parallax', `${(v * 0.18).toFixed(1)}px`)
+      el.style.setProperty('--vh-dim', Math.min(0.22, v / 2800).toFixed(3))
+    }
+    const onScroll = () => { if (!raf) raf = window.requestAnimationFrame(apply) }
+    apply()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (raf) window.cancelAnimationFrame(raf)
+      el.style.removeProperty('--vh-parallax')
+      el.style.removeProperty('--vh-dim')
+    }
+  }, [hero?.id])
+
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
@@ -1223,6 +1269,7 @@ function HomePage(props: {
           return th ? <div className="vh-hero-bg vh-hero-bg-next" data-dir={dragDir} style={{ backgroundImage: `url(${backdropOf(th)})` }} /> : null
         })()}
         <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
+        <div key={`soft-${hero.id}`} className="vh-hero-bg vh-hero-bg-soft" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         <div className="vh-hero-shade" aria-hidden="true" />
         {heroes.length > 1 && <>
           <button type="button" className="vh-hero-arrow prev" aria-label="上一张"

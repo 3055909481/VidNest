@@ -853,14 +853,14 @@
 :root[data-platform="desktop"] .vh-hero-bg {
   position: absolute; inset: 0; z-index: 0;
   background-size: cover; background-position: center 22%;
-  opacity: 1; filter: saturate(1.06);
+  opacity: 1; filter: saturate(1.04) brightness(calc(1 - var(--vh-dim, 0)));
   mask-image: none; -webkit-mask-image: none;
-  transform: scale(1.03);
-  animation: vhHeroIn .9s cubic-bezier(.32, .72, 0, 1) both;
+  transform: translate3d(0, var(--vh-parallax, 0px), 0) scale(1);
+  animation: vhHeroIn .8s cubic-bezier(.22, 1, .36, 1) backwards;
 }
 @keyframes vhHeroIn {
-  from { opacity: 0; transform: scale(1.07); }
-  to { opacity: 1; transform: scale(1.03); }
+  from { opacity: 0; transform: scale(1.045); }
+  to { opacity: 1; transform: scale(1); }
 }
 :root[data-platform="desktop"] .vh-hero::after { display: none; }
 :root[data-platform="desktop"] .vh-hero-shade {
@@ -952,7 +952,7 @@
 /* 轮播圆点：右下角，Netflix 式拉伸指示条 */
 :root[data-platform="desktop"] .vh-hero .hero-dots {
   position: absolute; z-index: 3; left: auto; right: clamp(32px, 4vw, 72px);
-  bottom: clamp(64px, 8.5vh, 96px); margin: 0; padding: 0; gap: 8px;
+  bottom: clamp(96px, 11.5vh, 128px); margin: 0; padding: 0; gap: 8px;
   justify-content: flex-end;
 }
 :root[data-platform="desktop"] .vh-hero .hero-dots .dot {
@@ -1063,7 +1063,7 @@
     linear-gradient(0deg, var(--amb-bg, #f3f5f9) 0%, var(--amb-bg, #f3f5f9) 6%, color-mix(in srgb, var(--amb-bg, #f3f5f9) 74%, transparent) 20%, color-mix(in srgb, var(--amb-bg, #f3f5f9) 30%, transparent) 42%, transparent 66%),
     linear-gradient(180deg, rgba(5, 8, 12, .55) 0%, rgba(5, 8, 12, .1) 16%, transparent 30%);
 }
-:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row { margin-top: 20px; }
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row { margin-top: -64px; }
 :root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots { bottom: 38px; }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-info { padding-bottom: clamp(42px, 6vh, 64px); }
 
@@ -1075,16 +1075,16 @@
 :root[data-platform="desktop"] {
   --glass-bg: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 46%),
     linear-gradient(180deg, rgba(255, 255, 255, .085) 0%, rgba(255, 255, 255, .028) 52%, rgba(255, 255, 255, .015) 100%),
-    rgba(14, 18, 26, .56);
+    rgba(0, 0, 0, .30);
   --glass-bg-hover: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .24) 0%, rgba(255, 255, 255, 0) 46%),
     linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, .045) 52%, rgba(255, 255, 255, .025) 100%),
-    rgba(18, 23, 32, .6);
+    rgba(0, 0, 0, .38);
   --glass-border: rgba(255, 255, 255, .13);
   --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 0 1px rgba(255, 255, 255, .045),
     inset 0 -1px 0 rgba(0, 0, 0, .32), 0 12px 32px rgba(0, 0, 0, .36);
   --glass-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 0 0 1px rgba(255, 255, 255, .07),
     inset 0 -1px 0 rgba(0, 0, 0, .32), 0 16px 38px rgba(0, 0, 0, .44);
-  --glass-blur: blur(28px) saturate(190%) brightness(1.05);
+  --glass-blur: blur(16px) saturate(140%);
 }
 :root[data-platform="desktop"][data-theme="light"] {
   --glass-bg: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .95) 0%, rgba(255, 255, 255, 0) 48%),
@@ -1099,13 +1099,31 @@
   --glass-blur: blur(26px) saturate(185%) brightness(1.02);
 }
 
-/* 背景：整页即环境底色（海报主色的深色版，随轮播平滑过渡），与 hero 底部无缝衔接 */
+/* 背景：整页即环境底色（OKLCH 压暗后的深色版）+ 两个低透明度径向光晕（右上/左下），
+   叠 2.5% 胶片噪点消除大面积暗色渐变的色带；hero 出血渐隐后直接露出这层背景，无接缝 */
 :root[data-platform="desktop"] .app-shell {
-  background: var(--amb-bg, var(--d-bg));
+  background-color: var(--amb-bg, var(--d-bg));
+  background-image:
+    radial-gradient(1100px 620px at 82% 6%, var(--amb-glow), transparent 66%),
+    radial-gradient(940px 560px at 4% 88%, var(--amb-glow), transparent 68%);
+  background-attachment: fixed;
 }
-/* 桌面端不显示模糊海报层：保持整页均匀深色，避免与 hero 渐隐处产生色差（示例图观感） */
+:root[data-platform="desktop"] .app-shell::after {
+  content: ''; position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  opacity: .035; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+:root[data-platform="desktop"][data-theme="light"] .app-shell::after { opacity: .018; }
+/* 桌面端不显示模糊海报层：整页底色均匀，避免与 hero 渐隐处产生色差 */
 :root[data-platform="desktop"] .ambient { display: none; }
 :root[data-platform="desktop"][data-player="mpv"] .app-shell { background: transparent !important; }
+/* 顶部导航单独一条 120px 高黑色渐变，保证初始海报上的胶囊可读（换海报不调色） */
+:root[data-platform="desktop"] .topbar::before {
+  content: ''; position: absolute; left: -20px; right: -20px; top: -14px; height: 120px;
+  z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, rgba(2, 4, 8, .62) 0%, rgba(2, 4, 8, .32) 46%, transparent 100%);
+}
 
 /* ---------- 顶部固定条：透明容器，内部元素各自为玻璃胶囊 ---------- */
 :root[data-platform="desktop"] .topbar {
@@ -1581,10 +1599,10 @@
 /* 弹出菜单不超出窗口底部 */
 :root[data-platform="desktop"] .vh-menu { max-height: calc(100% - 96px); overflow-y: auto; box-sizing: border-box; }
 
-/* 首页：Hero 与首行内容不再重叠（避免「查看全部」与行标题压在亮画面上显得错位） */
+/* 首页：下方首行内容上提 64px，让「继续观看」标题与卡片跨过海报余晖（元素压过交界线，人眼不再追踪横线） */
 :root[data-platform="desktop"] .home > .vh-hero + .vh-row,
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row {
-  position: relative; z-index: 3; margin-top: 6px;
+  position: relative; z-index: 3; margin-top: -64px;
 }
 /* Hero 底部过渡更干净：紧贴页面底色，不露硬边（铺开板块：文字区更暗、过渡更柔和）
    底部渐隐到环境底色 --amb-bg，与整页染色无缝衔接（示例图效果） */
@@ -1644,59 +1662,83 @@
   box-shadow: none !important;
 }
 :root[data-platform="desktop"] .home > .vh-hero {
-  width: 100%; margin: 0 0 10px; padding: 0; border: none; border-radius: 0;
-  height: clamp(600px, 84vh, 960px); min-height: 0;
-  box-shadow: none; overflow: hidden;
+  width: 100%; margin: 0; padding: 0; border: none; border-radius: 0;
+  height: clamp(560px, 64vh, 760px); min-height: 560px;
+  box-shadow: none; overflow: visible; background: transparent;
+  touch-action: pan-y; user-select: none;
 }
+/* 海报层向下出血 20vh：钻到「继续观看」标题与卡片背后，用 mask 溶进页面底色（交界不再是横线） */
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg {
-  position: absolute; inset: 0; z-index: 0;
-  background-size: cover; background-position: center 24%;
-  transform: scale(1.02);
-  animation: vhHeroIn .9s cubic-bezier(.32, .72, 0, 1) both;
+  position: absolute; inset: 0 0 -20vh 0; z-index: 0;
+  background-size: cover; background-position: center 28%;
+  filter: saturate(1.04) brightness(calc(1 - var(--vh-dim, 0)));
+  transform: translate3d(0, var(--vh-parallax, 0px), 0) scale(1);
+  transition: transform .28s cubic-bezier(.32, .72, 0, 1);
+  animation: vhHeroIn .8s cubic-bezier(.22, 1, .36, 1) backwards;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 40%, rgba(0, 0, 0, .92) 58%, rgba(0, 0, 0, .62) 74%, rgba(0, 0, 0, .26) 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 40%, rgba(0, 0, 0, .92) 58%, rgba(0, 0, 0, .62) 74%, rgba(0, 0, 0, .26) 88%, transparent 100%);
 }
+/* 模糊副本：肩线/电线等细节先化开再消失，只在下半部显现（压在清晰图之上） */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg-soft {
+  z-index: 0;
+  filter: blur(28px) brightness(.75) saturate(1.05);
+  transform: translate3d(0, var(--vh-parallax, 0px), 0) scale(1.04);
+  animation: vhHeroIn .8s cubic-bezier(.22, 1, .36, 1) backwards;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 38%, rgba(0, 0, 0, .5) 56%, rgba(0, 0, 0, .82) 74%, rgba(0, 0, 0, .4) 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, transparent 38%, rgba(0, 0, 0, .5) 56%, rgba(0, 0, 0, .82) 74%, rgba(0, 0, 0, .4) 88%, transparent 100%);
+}
+/* 遮罩：多段缓动曲线 + OKLab 插值（避免橙→棕中间发灰的脏色带），末端透明露出整页底色 */
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
   display: block;
-  position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  /* 底部渐变：0–45% 透明露海报，70% 底色 45%，88% 底色 85%，100% 底色 100%；
-     终点与页面背景同一个 --amb-bg 变量，交界处零接缝（多段 stops 避免明显分界带） */
+  position: absolute; inset: 0 0 -20vh 0; z-index: 1; pointer-events: none;
   background:
-    linear-gradient(180deg,
-      transparent 0%,
-      transparent 45%,
-      color-mix(in srgb, var(--amb-bg, var(--d-bg)) 45%, transparent) 70%,
-      color-mix(in srgb, var(--amb-bg, var(--d-bg)) 85%, transparent) 88%,
-      var(--amb-bg, var(--d-bg)) 100%);
+    linear-gradient(to bottom in oklab,
+      transparent 36%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 10%, transparent) 48%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 28%, transparent) 60%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 52%, transparent) 72%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 76%, transparent) 84%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 93%, transparent) 93%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 98%, transparent) 97%,
+      transparent 100%);
 }
-/* 左侧文字压暗：独立层并在底部前淡出（否则残余暗色会压暗渐变终点，形成水平接缝线） */
+/* 左侧文字压暗：独立层，并在出血中段淡出（底部零残留，不产生横向色差） */
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
   content: ''; position: absolute; inset: 0;
-  background: linear-gradient(90deg, rgba(5, 8, 12, .52) 0%, rgba(5, 8, 12, .26) 28%, transparent 54%);
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 82%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 82%);
+  background: linear-gradient(90deg, rgba(0, 0, 0, .52), transparent 55%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 78%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 78%);
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
-  padding-bottom: clamp(64px, 8vh, 96px);
-  animation: vhInfoIn .55s cubic-bezier(.22, .72, 0, 1) both;
+  padding-bottom: clamp(112px, 13vh, 148px);
 }
+/* 标题/评分/简介/提示：错开 60ms 依次淡入上移 12px（整块不跟图横滑） */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info > * {
+  animation: vhInfoIn .55s cubic-bezier(.22, 1, .36, 1) backwards;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info > :nth-child(1) { animation-delay: 0s; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info > :nth-child(2) { animation-delay: .06s; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info > :nth-child(3) { animation-delay: .12s; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info > :nth-child(4) { animation-delay: .18s; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info > :nth-child(5) { animation-delay: .24s; }
 @keyframes vhInfoIn {
-  from { opacity: 0; transform: translateY(14px); }
+  from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
 }
 /* 拖动轮播：海报跟随手指位移，相邻海报从另一侧滑入；底色由 JS 每帧连续插值 */
-:root[data-platform="desktop"] .home > .vh-hero { touch-action: pan-y; user-select: none; }
-:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg { transition: transform .28s cubic-bezier(.32, .72, 0, 1); }
 :root[data-platform="desktop"] .home > .vh-hero[data-dragging="1"] .vh-hero-bg {
   animation: none !important; transition: none;
-  transform: translateX(var(--vh-drag, 0px)) scale(1.02);
+  transform: translate3d(var(--vh-drag, 0px), var(--vh-parallax, 0px), 0) scale(1);
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next {
   animation: none !important; transition: none; z-index: 0;
+  -webkit-mask-image: none; mask-image: none;
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next[data-dir="1"] {
-  transform: translateX(calc(100% + var(--vh-drag, 0px))) scale(1.02);
+  transform: translateX(calc(100% + var(--vh-drag, 0px))) translateY(var(--vh-parallax, 0px)) scale(1);
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next[data-dir="-1"] {
-  transform: translateX(calc(-100% + var(--vh-drag, 0px))) scale(1.02);
+  transform: translateX(calc(-100% + var(--vh-drag, 0px))) translateY(var(--vh-parallax, 0px)) scale(1);
 }
 :root[data-platform="desktop"] .home .vh-hero-arrow {
   display: grid; place-items: center; position: absolute; top: 50%; transform: translateY(-50%);
@@ -1746,7 +1788,7 @@
    启动缓存读取阶段显示轻量品牌启动页，避免先闪现残缺分类
    ========================================================================== */
 :root[data-platform="desktop"] .home > .vh-hero {
-  height: clamp(460px, 62vh, 680px) !important; min-height: 0 !important; max-height: none !important;
+  height: clamp(560px, 64vh, 760px) !important; min-height: 560px !important; max-height: none !important;
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg { background-position: center 28%; }
 
@@ -1762,3 +1804,25 @@
   0%, 100% { opacity: .5; transform: scale(.95); }
   50% { opacity: 1; transform: scale(1); }
 }
+
+/* ==========================================================================
+   PR #1 保留细节：圆角 token / 首行标题投影 / 海报卡 hover 播放钮
+   （出血过渡采用统一 mask 方案，已移除独立的 .vh-hero-bleed 亮带）
+   ========================================================================== */
+:root[data-platform="desktop"] {
+  --vh-space-page: clamp(32px, 4vw, 72px);
+  --vh-radius-card: 12px;
+}
+:root[data-platform="desktop"] .home > .vh-hero + .vh-row .vh-row-head h2 {
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .55);
+}
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row .vh-row-head h2 { text-shadow: none; }
+:root[data-platform="desktop"] .home .poster-box { border-radius: var(--vh-radius-card); }
+:root[data-platform="desktop"] .home .poster-box::after {
+  content: '▶'; position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 15px; color: #fff; opacity: 0; transform: scale(.82);
+  background: radial-gradient(circle at center, rgba(8, 12, 18, .52) 0 26px, transparent 27px);
+  transition: opacity .18s ease, transform .22s cubic-bezier(.32, .72, 0, 1);
+  pointer-events: none;
+}
+:root[data-platform="desktop"] .home .poster-card:hover .poster-box::after { opacity: 1; transform: scale(1); }

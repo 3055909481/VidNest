@@ -23,6 +23,54 @@ class VidColors {
   static const lightStroke = Color(0x14000000);
 }
 
+/// 三端共用间距 token（TV 端在此基础上放大使用）
+class VidSpace {
+  static const xs = 6.0;
+  static const sm = 10.0;
+  static const md = 16.0;
+  static const lg = 24.0;
+  static const xl = 36.0;
+  static const pageMobile = 16.0;
+  static const pageTv = 56.0; // TV 安全边距（防过扫描裁切）
+}
+
+/// 环境色过渡：Hero 海报下缘溶入整页底色的多段 smoothstep 渐变。
+/// 终点色与页面背景一致，交界零接缝；与桌面端 desktop.css v1.23 同参数。
+class VidAmbient {
+  /// 底色渐变（透明 → base）：stops 对应 smoothstep 透明度曲线
+  static LinearGradient scrimTo(Color base) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          base.withValues(alpha: 0),
+          base.withValues(alpha: 0),
+          base.withValues(alpha: 0.10),
+          base.withValues(alpha: 0.28),
+          base.withValues(alpha: 0.52),
+          base.withValues(alpha: 0.76),
+          base.withValues(alpha: 0.93),
+          base,
+        ],
+        stops: const [0, 0.36, 0.48, 0.60, 0.72, 0.84, 0.93, 1],
+      );
+
+  /// 左侧文字压暗（底部前淡出，避免残余暗色压暗渐变终点形成接缝线）
+  static const leftShade = LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: [Color(0xB305080C), Color(0x4205080C), Color(0x0005080C)],
+    stops: [0, 0.34, 0.62],
+  );
+
+  /// 顶部导航压暗
+  static const topShade = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x6105080C), Color(0x0F05080C), Color(0x0005080C)],
+    stops: [0, 0.16, 0.30],
+  );
+}
+
 class VidRadius {
   static const sm = 10.0;
   static const md = 14.0;

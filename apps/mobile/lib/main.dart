@@ -128,6 +128,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
+  String? _ambientUrl; // 当前轮播海报 → 整页环境色（模糊铺底）
 
   VidNestAppState get state => widget.state;
 
@@ -178,6 +179,7 @@ class _HomeShellState extends State<HomeShell> {
       animation: state,
       builder: (context, _) {
         return AmbientBackground(
+          imageUrl: _tab == 0 ? _ambientUrl : null,
           child: Scaffold(
             backgroundColor: Colors.transparent,
             extendBody: true,
@@ -192,6 +194,9 @@ class _HomeShellState extends State<HomeShell> {
                     onAddServer: _openAddServer,
                     onAddStorage: _openAddStorage,
                     onGoDiscover: () => setState(() => _tab = 1),
+                    onAmbient: (url) {
+                      if (url != _ambientUrl) setState(() => _ambientUrl = url);
+                    },
                   ),
                   _DiscoverTab(state: state, onOpenDetail: _openDetail),
                   _SourcesTab(state: state, onAdd: _openAddStorage, onGoServers: () => setState(() => _tab = 3)),
@@ -295,12 +300,14 @@ class _HomeTab extends StatelessWidget {
   final Future<void> Function({MediaServer? existing, ServerKind? initialKind}) onAddServer;
   final Future<void> Function() onAddStorage;
   final VoidCallback onGoDiscover;
+  final ValueChanged<String?>? onAmbient;
   const _HomeTab({
     required this.state,
     required this.onOpenDetail,
     required this.onAddServer,
     required this.onAddStorage,
     required this.onGoDiscover,
+    this.onAmbient,
   });
 
   @override
@@ -395,6 +402,7 @@ class _HomeTab extends StatelessWidget {
               child: _HeroCarousel(
                 items: heroItems,
                 onTap: onOpenDetail,
+                onAmbient: onAmbient,
               ),
             ),
           if (continueList.isNotEmpty) ...[
@@ -642,19 +650,51 @@ class _ImportBanner extends StatelessWidget {
 class _HeroCarousel extends StatefulWidget {
   final List<LibraryItem> items;
   final Future<void> Function(LibraryItem) onTap;
-  const _HeroCarousel({required this.items, required this.onTap});
+  final ValueChanged<String?>? onAmbient;
+  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient});
 
   @override
   State<_HeroCarousel> createState() => _HeroCarouselState();
 }
 
 class _HeroCarouselState extends State<_HeroCarousel> {
-  // 全幅海报背景轮播：不留相邻卡片缝隙，海报直接铺满作为背景
+  // 全幅海报轮播：约占屏高 52%，海报下缘以多段渐变 + 模糊出血溶入整页底色；
+  // 居中标题（VidHub 式），自动轮播 6.5s，用户拖动时暂停并按 Pager 偏移驱动圆点
   final _controller = PageController(viewportFraction: 1.0);
   int _index = 0;
+  double _page = 0;
+  Timer? _timer;
+  bool _dragging = false;
+
+  String _imageOf(LibraryItem item) =>
+      (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(() {
+      final page = _controller.page ?? _index.toDouble();
+      if ((page - _page).abs() > 0.001) setState(() => _page = page);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.items.isNotEmpty) widget.onAmbient?.call(_imageOf(widget.items[_index]));
+    });
+    _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    if (widget.items.length < 2) return;
+    _timer = Timer.periodic(const Duration(milliseconds: 6500), (_) {
+      if (_dragging || !mounted) return;
+      final next = (_index + 1) % widget.items.length;
+      _controller.animateToPage(next, duration: const Duration(milliseconds: 720), curve: Curves.easeOutCubic);
+    });
+  }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -662,34 +702,92 @@ class _HeroCarouselState extends State<_HeroCarousel> {
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
-    return Column(
+    final screenH = MediaQuery.of(context).size.height;
+    final heroH = (screenH * 0.52).clamp(340.0, 540.0).toDouble();
+    final bleedH = screenH * 0.16;
+    final current = widget.items[_index < widget.items.length ? _index : widget.items.length - 1];
+    final bleedUrl = _imageOf(current);
+    return Stack(
+      clipBehavior: Clip.none,
       children: [
+        // 出血层：当前海报模糊副本探到下方内容背后，多段遮罩溶入底色
+        if (p.dark && bleedUrl.isNotEmpty)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: heroH - 2,
+            height: bleedH,
+            child: IgnorePointer(
+              child: ShaderMask(
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xE6000000), Color(0x9E000000), Color(0x4D000000), Color(0x00000000)],
+                  stops: [0, 0.34, 0.62, 1],
+                ).createShader(rect),
+                blendMode: BlendMode.dstIn,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 900),
+                  child: ImageFiltered(
+                    key: ValueKey(bleedUrl),
+                    imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                    child: Image.network(
+                      bleedUrl,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.bottomCenter,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         SizedBox(
-          height: 300,
-          child: PageView.builder(
-            controller: _controller,
-            itemCount: widget.items.length,
-            onPageChanged: (i) => setState(() => _index = i),
-            itemBuilder: (context, i) => _HeroSlide(item: widget.items[i], onTap: () => widget.onTap(widget.items[i])),
+          height: heroH,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n is ScrollStartNotification && n.dragDetails != null) {
+                _dragging = true;
+                _timer?.cancel();
+              } else if (n is ScrollEndNotification) {
+                _dragging = false;
+                _startTimer();
+              }
+              return false;
+            },
+            child: PageView.builder(
+              controller: _controller,
+              itemCount: widget.items.length,
+              onPageChanged: (i) {
+                setState(() => _index = i);
+                widget.onAmbient?.call(_imageOf(widget.items[i]));
+              },
+              itemBuilder: (context, i) => _HeroSlide(item: widget.items[i], onTap: () => widget.onTap(widget.items[i])),
+            ),
           ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(widget.items.length, (i) {
-            final active = i == _index;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: active ? 18 : 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: active ? p.accent : p.muted.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            );
-          }),
-        ),
+        // 圆点：叠在海报下缘居中，宽度按 Pager 偏移连续插值（拖到一半就是中间态）
+        if (widget.items.length > 1)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 14,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(widget.items.length, (i) {
+                final t = (1 - (_page - i).abs()).clamp(0.0, 1.0);
+                return Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: 6 + 14 * t,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: Color.lerp(Colors.white.withValues(alpha: 0.38), Colors.white, t),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                );
+              }),
+            ),
+          ),
       ],
     );
   }
@@ -702,8 +800,9 @@ class _HeroSlide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = VidPalette.of(context);
     final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
-    // 海报直接铺满整个轮播区域作为背景；信息叠加其上，无播放/更多按钮
+    // 海报铺满轮播区；底部多段 smoothstep 渐变终点 = 整页底色，居中标题
     return GestureDetector(
       onTap: onTap,
       child: Stack(
@@ -715,24 +814,17 @@ class _HeroSlide extends StatelessWidget {
             const DecoratedBox(
               decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1B2333), Color(0xFF0E1118)])),
             ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Colors.transparent, Colors.black.withValues(alpha: 0.2), Colors.black.withValues(alpha: 0.82)],
-                stops: const [0.28, 0.62, 1],
-              ),
-            ),
-          ),
+          DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.scrimTo(p.bg))),
+          const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
           Positioned(
-            left: 20,
-            right: 20,
-            bottom: 18,
+            left: 28,
+            right: 28,
+            bottom: 44,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -752,13 +844,21 @@ class _HeroSlide extends StatelessWidget {
                     ],
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(item.title,
                     maxLines: 2,
+                    textAlign: TextAlign.center,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -0.4)),
-                const SizedBox(height: 8),
-                const Text('查看详情 ›', style: TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -0.4,
+                        shadows: [Shadow(color: Color(0x99000000), blurRadius: 16, offset: Offset(0, 2))])),
+                if ((item.overview ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(item.overview!,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 12.5, height: 1.55)),
+                ],
               ],
             ),
           ),
@@ -815,7 +915,7 @@ class _ContinueCard extends StatelessWidget {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(99),
                       child: LinearProgressIndicator(
-                        value: progress.clamp(0.02, 1.0),
+                        value: progress.clamp(0.02, 1.0).toDouble(),
                         minHeight: 3,
                         backgroundColor: Colors.white.withValues(alpha: 0.22),
                         valueColor: const AlwaysStoppedAnimation(VidColors.accentBright),

@@ -74,6 +74,52 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${to(r)}${to(g)}${to(b)}`
 }
 
+/** sRGB(0-255) → OKLCH（L 0-1, C, H 角度） */
+function rgbToOklch(r: number, g: number, b: number): [number, number, number] {
+  const lin = (v: number) => {
+    const c = v / 255
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+  }
+  const lr = lin(r), lg = lin(g), lb = lin(b)
+  const l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb
+  const m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb
+  const s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb
+  const l_ = Math.cbrt(l), m_ = Math.cbrt(m), s_ = Math.cbrt(s)
+  const L = 0.2104542553 * l_ + 0.793617785 * m_ - 0.0040720468 * s_
+  const a = 1.9779984951 * l_ - 2.428592205 * m_ + 0.4505937099 * s_
+  const bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_
+  const C = Math.sqrt(a * a + bb * bb)
+  let H = (Math.atan2(bb, a) * 180) / Math.PI
+  if (H < 0) H += 360
+  return [L, C, H]
+}
+
+/** OKLCH → sRGB(0-255)，越界通道按需钳制 */
+function oklchToRgb(L: number, C: number, H: number): [number, number, number] {
+  const hr = (H * Math.PI) / 180
+  const a = C * Math.cos(hr)
+  const b = C * Math.sin(hr)
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b
+  const l = l_ * l_ * l_
+  const m = m_ * m_ * m_
+  const s = s_ * s_ * s_
+  const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+  const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+  const lb = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+  const gam = (v: number) => {
+    const c = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(Math.max(v, 0), 1 / 2.4) - 0.055
+    return Math.round(clamp(c, 0, 1) * 255)
+  }
+  return [gam(lr), gam(lg), gam(lb)]
+}
+
+function oklchToHex(L: number, C: number, H: number): string {
+  const [r, g, b] = oklchToRgb(L, C, H)
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
+
 /** 把 #rrggbb 兜底色转成 AmbientSource */
 export function paletteFromHex(hex: string): AmbientSource {
   const m = /^#?([\da-f]{6})$/i.exec(hex.trim())
@@ -123,10 +169,13 @@ export async function extractAmbient(url: string): Promise<AmbientSource | null>
     ctx.drawImage(img, 0, 0, W, H)
     const data = ctx.getImageData(0, 0, W, H).data
 
-    // 12 个色相桶，按「饱和度 × 亮度适中度」加权，取权重最高的桶
+    // 12 个色相桶，按「饱和度 × 亮度适中度 × 下半部权重」加权，取权重最高的桶。
+    // 海报下半部决定底部渐隐衔接处的色调，因此纵向加权（底部权重约为顶部 4~5 倍）。
     const buckets = new Array<number>(12).fill(0)
     const bucketRGB = new Array<[number, number, number]>(12).fill([0, 0, 0])
-    for (let i = 0; i < data.length; i += 4) {
+    const pxCount = W * H
+    for (let idx = 0; idx < pxCount; idx++) {
+      const i = idx * 4
       const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3]
       if (a < 200) continue
       const [h, s, l] = rgbToHsl(r, g, b)
@@ -134,7 +183,9 @@ export async function extractAmbient(url: string): Promise<AmbientSource | null>
       const bi = Math.min(11, Math.floor(h / 30))
       // 亮度适中（0.3~0.65）权重最高，过暗过亮都降权；饱和度越高权重越高
       const brightWeight = 1 - Math.abs(l - 0.48) * 1.4
-      const w = Math.max(0.05, brightWeight) * (0.4 + s)
+      const y = Math.floor(idx / W)
+      const vw = 0.25 + 1.9 * Math.pow(y / (H - 1), 1.5)
+      const w = Math.max(0.05, brightWeight) * (0.4 + s) * vw
       buckets[bi] += w
       bucketRGB[bi][0] += r * w
       bucketRGB[bi][1] += g * w
@@ -171,19 +222,20 @@ export function buildPalette(src: AmbientSource, light: boolean): AmbientPalette
   const h = src.h
   const [r, g, b] = src.rgb
   const rgb = `${r}, ${g}, ${b}`
-  // 页面底色（类 Palette darkMuted 做法）：保留海报色相，饱和度封顶、明度钳制在 0.20–0.28，
-  // 与示例图的 #464158 / #364242 / #573b2d 处于同一明度水平，白字对比度足够
-  const bgS = clamp(src.s * 0.40, 0.08, 0.30)
-  const bgL = clamp(0.10 + src.l * 0.34, 0.20, 0.28)
+  // 页面底色：转到 OKLCH 后只保留色相，明度与彩度钳制（对应 spec: base = oklch(clamp(L*0.62, .24, .30), min(C*.55, .05), H)）
+  // 桌面端面积大，压得比手机端更暗一些才有影院感；《奥本海默》落到约 #38251c
+  const [okL, okC, okH] = rgbToOklch(r, g, b)
   const bg = light
-    ? hslToHex(h, clamp(src.s * 0.30, 0.05, 0.18), 0.955)
-    : hslToHex(h, bgS, bgL)
+    ? oklchToHex(0.955, Math.min(okC * 0.25, 0.025), okH)
+    : oklchToHex(clamp(okL * 0.60, 0.24, 0.29), Math.min(okC * 0.42, 0.04), okH)
+  // 环境光晕色：中等明度、更低彩度，仅以低透明度用于内容区径向光
+  const [gr, gg, gb] = oklchToRgb(0.48, Math.min(okC, 0.10), okH)
   return {
     rgb,
     accent: hslToHex(h, s, light ? 0.40 : 0.63),
     accentBright: hslToHex(h, s, light ? 0.33 : 0.72),
     accentSoft: `rgba(${rgb}, ${light ? 0.13 : 0.20})`,
-    glow: `rgba(${rgb}, ${light ? 0.10 : 0.17})`,
+    glow: `rgba(${gr}, ${gg}, ${gb}, ${light ? 0.10 : 0.16})`,
     bg,
   }
 }
