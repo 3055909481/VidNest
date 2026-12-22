@@ -47,10 +47,13 @@ class VidPalette {
   }
 }
 
-/// 深色影院氛围背景：纯色底 + 两团低饱和光晕（不抢内容）
+/// 深色影院氛围背景：纯色底 + 两团低饱和光晕（不抢内容）。
+/// 传入 [imageUrl] 时叠加当前海报的模糊副本作为环境色（约 0.9s 交叉淡入），
+/// 整页色调随轮播海报走，与桌面端环境色 / TV 端模糊铺底同一思路。
 class AmbientBackground extends StatelessWidget {
   final Widget child;
-  const AmbientBackground({super.key, required this.child});
+  final String? imageUrl;
+  const AmbientBackground({super.key, required this.child, this.imageUrl});
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +61,40 @@ class AmbientBackground extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(child: ColoredBox(color: p.bg)),
+        if (p.dark && imageUrl != null && imageUrl!.isNotEmpty)
+          Positioned.fill(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 900),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              child: ImageFiltered(
+                key: ValueKey(imageUrl),
+                imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
+                child: Image.network(
+                  imageUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        if (p.dark && imageUrl != null && imageUrl!.isNotEmpty)
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    p.bg.withValues(alpha: 0.62),
+                    p.bg.withValues(alpha: 0.84),
+                    p.bg.withValues(alpha: 0.97),
+                  ],
+                  stops: const [0, 0.5, 1],
+                ),
+              ),
+            ),
+          ),
         if (p.dark) ...[
           Positioned(
             top: -160,

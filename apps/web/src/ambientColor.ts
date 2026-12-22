@@ -128,13 +128,16 @@ export async function extractAmbient(url: string): Promise<AmbientSource | null>
     const bucketRGB = new Array<[number, number, number]>(12).fill([0, 0, 0])
     for (let i = 0; i < data.length; i += 4) {
       const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3]
+      // 下半部像素加权：底色要与海报下缘衔接，取色以画面下半部为准
+      const row = Math.floor(i / 4 / W)
+      const lowerWeight = 0.55 + (row / Math.max(1, H - 1)) * 1.15
       if (a < 200) continue
       const [h, s, l] = rgbToHsl(r, g, b)
       if (l < 0.14 || l > 0.9 || s < 0.16) continue
       const bi = Math.min(11, Math.floor(h / 30))
       // 亮度适中（0.3~0.65）权重最高，过暗过亮都降权；饱和度越高权重越高
       const brightWeight = 1 - Math.abs(l - 0.48) * 1.4
-      const w = Math.max(0.05, brightWeight) * (0.4 + s)
+      const w = Math.max(0.05, brightWeight) * (0.4 + s) * lowerWeight
       buckets[bi] += w
       bucketRGB[bi][0] += r * w
       bucketRGB[bi][1] += g * w
@@ -171,10 +174,11 @@ export function buildPalette(src: AmbientSource, light: boolean): AmbientPalette
   const h = src.h
   const [r, g, b] = src.rgb
   const rgb = `${r}, ${g}, ${b}`
-  // 页面底色（类 Palette darkMuted 做法）：保留海报色相，饱和度封顶、明度钳制在 0.20–0.28，
-  // 与示例图的 #464158 / #364242 / #573b2d 处于同一明度水平，白字对比度足够
-  const bgS = clamp(src.s * 0.40, 0.08, 0.30)
-  const bgL = clamp(0.10 + src.l * 0.34, 0.20, 0.28)
+  // 页面底色（类 Palette darkMuted 做法）：保留海报色相，饱和度封顶、明度压到 0.15–0.22。
+  // 旧版 0.20–0.28 偏亮偏灰（如橙红海报底色约 #52392c），与海报下缘交界显生硬；
+  // 压暗降饱和后整页更沉，海报出血溶入时过渡带更长、更柔。
+  const bgS = clamp(src.s * 0.34, 0.07, 0.24)
+  const bgL = clamp(0.07 + src.l * 0.26, 0.15, 0.22)
   const bg = light
     ? hslToHex(h, clamp(src.s * 0.30, 0.05, 0.18), 0.955)
     : hslToHex(h, bgS, bgL)

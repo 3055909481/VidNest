@@ -35,7 +35,10 @@ class TvFocusable extends StatefulWidget {
   final VoidCallback? onTap;
   final ValueChanged<bool>? onFocusChange;
   final bool autofocus;
-  const TvFocusable({super.key, required this.builder, this.onTap, this.onFocusChange, this.autofocus = false});
+  final VoidCallback? onArrowLeft; // 焦点在本组件时左右键（Hero 切海报用），返回即消费按键
+  final VoidCallback? onArrowRight;
+  final bool ensureVisibleOnFocus; // 横排行卡片：聚焦时滚动跟随
+  const TvFocusable({super.key, required this.builder, this.onTap, this.onFocusChange, this.autofocus = false, this.onArrowLeft, this.onArrowRight, this.ensureVisibleOnFocus = false});
 
   @override
   State<TvFocusable> createState() => _TvFocusableState();
@@ -51,10 +54,22 @@ class _TvFocusableState extends State<TvFocusable> {
       onFocusChange: (f) {
         setState(() => _focused = f);
         widget.onFocusChange?.call(f);
+        if (f && widget.ensureVisibleOnFocus) {
+          Scrollable.ensureVisible(context,
+              alignment: 0.5, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
+        }
       },
       onKeyEvent: (node, e) {
         if (e is KeyDownEvent && _activateKey(e.logicalKey)) {
           widget.onTap?.call();
+          return KeyEventResult.handled;
+        }
+        if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowLeft && widget.onArrowLeft != null) {
+          widget.onArrowLeft!.call();
+          return KeyEventResult.handled;
+        }
+        if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowRight && widget.onArrowRight != null) {
+          widget.onArrowRight!.call();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -289,7 +304,7 @@ class _TvShellState extends State<TvShell> {
                     padding: EdgeInsets.symmetric(horizontal: compact ? (focused ? 16 : 12) : (focused ? 22 : 18)),
                     decoration: BoxDecoration(
                       color: active ? VidColors.accent.withValues(alpha: 0.2) : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.zero,
                       border: Border.all(
                         color: focused ? Colors.white : (active ? VidColors.accent.withValues(alpha: 0.55) : Colors.transparent),
                         width: focused ? 2 : 1,
@@ -413,6 +428,7 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
     _timer = Timer.periodic(const Duration(seconds: 7), (_) {
       if (_focused || !mounted) return;
       setState(() => _index = (_index + 1) % widget.items.length);
+      widget.onAmbient(_heroImage(widget.items[_index]));
     });
   }
 
@@ -420,12 +436,17 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
     if (_focused == focused) return;
     setState(() => _focused = focused);
     if (focused) {
-      _timer?.cancel();
+      _timer?.cancel(); // 焦点在 Hero：停播，左右键手动切
       widget.onAmbient(_heroImage(widget.items[_index]));
     } else {
-      widget.onAmbient(null);
-      _startTimer();
+      _startTimer(); // 焦点下移到内容行：恢复轮播，环境色继续跟随当前海报
     }
+  }
+
+  void _step(int dir) {
+    if (widget.items.length < 2) return;
+    setState(() => _index = (_index + dir) % widget.items.length);
+    widget.onAmbient(_heroImage(widget.items[_index]));
   }
 
   String _heroImage(LibraryItem item) =>
@@ -439,25 +460,25 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(52, 4, 52, 8),
-      child: SizedBox(
-        height: 430,
+    final heroH = (MediaQuery.of(context).size.height * 0.58).clamp(380.0, 540.0).toDouble();
+    return SizedBox(
+        height: heroH,
         child: TvFocusable(
           autofocus: false,
           onTap: () => widget.onOpen(widget.items[_index]),
           onFocusChange: _onFocus,
+          onArrowLeft: () => _step(-1),
+          onArrowRight: () => _step(1),
           builder: (context, focused) => AnimatedContainer(
             duration: const Duration(milliseconds: 170),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.zero,
               border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 3 : 0),
               boxShadow: focused
                   ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.42), blurRadius: 34, spreadRadius: 2)]
                   : [BoxShadow(color: Colors.black.withValues(alpha: 0.42), blurRadius: 20, offset: const Offset(0, 10))],
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(19),
+            child: ClipRect(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -467,30 +488,14 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                     switchInCurve: Curves.easeOut,
                     child: _TvHeroBackdrop(key: ValueKey(widget.items[_index].id), item: widget.items[_index]),
                   ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x3307080C), Color(0x6607080C), Color(0xF207080C)],
-                        stops: [0, 0.45, 1],
-                      ),
-                    ),
-                  ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: [Color(0xC007080C), Color(0x3307080C), Color(0x0007080C)],
-                        stops: [0, 0.42, 0.78],
-                      ),
-                    ),
-                  ),
+                  // 多段 smoothstep 渐变溶入整页底色 + 左侧文字压暗 + 顶部压暗
+                  DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.scrimTo(VidColors.bg))),
+                  const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade)),
+                  const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
                   Positioned(
-                    left: 40,
-                    right: 40,
-                    bottom: 34,
+                    left: VidSpace.pageTv,
+                    right: VidSpace.pageTv,
+                    bottom: 40,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -556,8 +561,8 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                   ),
                   if (widget.items.length > 1)
                     Positioned(
-                      right: 40,
-                      bottom: 40,
+                      right: VidSpace.pageTv,
+                      bottom: 44,
                       child: Row(
                         children: List.generate(widget.items.length, (i) {
                           final active = i == _index;
@@ -579,7 +584,6 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
             ),
           ),
         ),
-      ),
     );
   }
 }
@@ -613,9 +617,10 @@ class TvPosterCard extends StatelessWidget {
     return TvFocusable(
       onTap: onTap,
       autofocus: autofocus,
+      ensureVisibleOnFocus: true,
       onFocusChange: (f) => onFocusImage?.call(f ? ambient : null),
       builder: (context, focused) => AnimatedScale(
-        scale: focused ? 1.085 : 1.0,
+        scale: focused ? 1.06 : 1.0,
         duration: const Duration(milliseconds: 170),
         curve: Curves.easeOutCubic,
         child: Column(
@@ -926,6 +931,7 @@ class _TvContinueCard extends StatelessWidget {
     final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
     return TvFocusable(
       onTap: onTap,
+      ensureVisibleOnFocus: true,
       onFocusChange: (f) => onFocusImage(f ? url : null),
       builder: (context, focused) => AnimatedScale(
         scale: focused ? 1.06 : 1.0,

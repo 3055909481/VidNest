@@ -1762,3 +1762,87 @@
   0%, 100% { opacity: .5; transform: scale(.95); }
   50% { opacity: 1; transform: scale(1); }
 }
+
+/* ==========================================================================
+   v1.23 Hero 过渡精修：海报出血 + smoothstep 底色渐变 + 噪点 + 内容上提
+   思路：底色由 ambientColor 压暗降饱和（下半部取色）；海报下缘以模糊副本
+   向下出血约 20vh 溶入整页底色；渐变终点与页面背景同为 --amb-bg 变量，
+   切换海报时 @property 过渡约 0.9s 同步插值，交界零接缝。
+   ========================================================================== */
+:root[data-platform="desktop"] {
+  --vh-space-page: clamp(32px, 4vw, 72px);
+  --vh-radius-card: 12px;
+  --vh-hero-h: clamp(480px, 64vh, 720px);
+}
+:root[data-platform="desktop"] .home { position: relative; }
+:root[data-platform="desktop"] .home > .vh-hero {
+  height: var(--vh-hero-h) !important;
+  overflow: visible; /* 允许出血层探到下方内容背后；横向溢出由 .home 的 overflow-x: clip 兜底 */
+  z-index: 1;
+}
+/* 出血层：同一张海报的模糊压暗副本，贴在 Hero 下方，多段 mask 溶入底色 */
+:root[data-platform="desktop"] .vh-hero-bleed {
+  position: absolute; left: 0; right: 0; top: calc(100% - 2px);
+  height: 20vh; z-index: 0; pointer-events: none;
+  background-size: cover; background-position: center 88%;
+  filter: blur(28px) saturate(1.12) brightness(.72);
+  transform: scale(1.06);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,.62) 34%, rgba(0,0,0,.3) 62%, rgba(0,0,0,.1) 84%, transparent 100%);
+  mask-image: linear-gradient(180deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,.62) 34%, rgba(0,0,0,.3) 62%, rgba(0,0,0,.1) 84%, transparent 100%);
+  animation: vhBleedIn .9s ease both;
+}
+@keyframes vhBleedIn { from { opacity: 0; } to { opacity: 1; } }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-bleed { display: none; }
+/* 底色渐变：smoothstep 多段透明度 + oklab 插值，避免单层线性渐变的斜率突变带 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  background:
+    linear-gradient(180deg in oklab,
+      transparent 0%,
+      transparent 36%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 10%, transparent) 48%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 28%, transparent) 60%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 52%, transparent) 72%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 76%, transparent) 84%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 93%, transparent) 93%,
+      var(--amb-bg, var(--d-bg)) 100%),
+    linear-gradient(180deg, rgba(5, 8, 12, .38) 0%, rgba(5, 8, 12, .06) 16%, transparent 30%);
+}
+/* 细噪点：打散大面积渐变的色带（banding），透明度极低不抢画面 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  -webkit-mask-image: linear-gradient(180deg, transparent 30%, #000 78%);
+  mask-image: linear-gradient(180deg, transparent 30%, #000 78%);
+}
+/* 环境光晕：整页底色之上叠一团跟随海报主色的低透明径向光，避免下半页纯平 */
+:root[data-platform="desktop"] .home::before {
+  content: ''; position: absolute; z-index: 0; pointer-events: none;
+  top: calc(var(--vh-hero-h) - 120px); right: -12vw; width: 62vw; height: 52vh;
+  background: radial-gradient(closest-side, var(--amb-glow, rgba(16,185,176,.14)), transparent 72%);
+  filter: blur(10px);
+}
+:root[data-platform="desktop"][data-theme="light"] .home::before { display: none; }
+/* 首行内容上提压过过渡带（出血层之上），行标题加投影保证可读 */
+:root[data-platform="desktop"] .home > .vh-hero + .vh-row {
+  position: relative; z-index: 3; margin-top: -64px;
+}
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row { margin-top: -18px; }
+:root[data-platform="desktop"] .home > .vh-hero + .vh-row .vh-row-head h2 {
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .55);
+}
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row .vh-row-head h2 { text-shadow: none; }
+/* 海报卡 hover 播放钮 + 统一圆角 token */
+:root[data-platform="desktop"] .home .poster-box { border-radius: var(--vh-radius-card); }
+:root[data-platform="desktop"] .home .poster-box::after {
+  content: '▶'; position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 15px; color: #fff; opacity: 0; transform: scale(.82);
+  background: radial-gradient(circle at center, rgba(8, 12, 18, .52) 0 26px, transparent 27px);
+  transition: opacity .18s ease, transform .22s cubic-bezier(.32, .72, 0, 1);
+  pointer-events: none;
+}
+:root[data-platform="desktop"] .home .poster-card:hover .poster-box::after { opacity: 1; transform: scale(1); }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-platform="desktop"] .vh-hero-bleed,
+  :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg,
+  :root[data-platform="desktop"] .home > .vh-hero .vh-hero-info { animation: none !important; }
+}

@@ -1081,6 +1081,22 @@ function HomePage(props: {
     return () => window.clearInterval(timer)
   }, [heroes.length, heroIndex, heroPaused, setHeroIndex])
 
+  // 横排滚轮横滚：鼠标在横向行上滚动时把纵向滚轮转成横向位移（触控板横向手势不受影响）
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      const row = (e.target as HTMLElement | null)?.closest?.('.row-scroll') as HTMLElement | null
+      if (!row || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      const max = row.scrollWidth - row.clientWidth
+      if (max <= 0) return
+      const next = Math.max(0, Math.min(max, row.scrollLeft + e.deltaY))
+      if (next === row.scrollLeft) return // 已到端点，放行页面纵向滚动
+      e.preventDefault()
+      row.scrollLeft = next
+    }
+    document.addEventListener('wheel', onWheel, { passive: false })
+    return () => document.removeEventListener('wheel', onWheel)
+  }, [])
+
   // 拖拽/滑动轮播：底色按位移比例在相邻两张海报主色之间连续插值（类似 Pager 偏移驱动）
   const heroRef = useRef<HTMLElement | null>(null)
   const heroDrag = useRef<{ id: number; startX: number; dx: number; dir: number; moved: boolean } | null>(null)
@@ -1224,6 +1240,7 @@ function HomePage(props: {
         })()}
         <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         <div className="vh-hero-shade" aria-hidden="true" />
+        <div key={`bleed-${hero.id}`} className="vh-hero-bleed" aria-hidden="true" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         {heroes.length > 1 && <>
           <button type="button" className="vh-hero-arrow prev" aria-label="上一张"
             onClick={(e) => { e.stopPropagation(); setHeroIndex((heroIndex - 1 + heroes.length) % heroes.length) }}>‹</button>
