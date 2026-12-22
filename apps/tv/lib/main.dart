@@ -304,7 +304,7 @@ class _TvShellState extends State<TvShell> {
                     padding: EdgeInsets.symmetric(horizontal: compact ? (focused ? 16 : 12) : (focused ? 22 : 18)),
                     decoration: BoxDecoration(
                       color: active ? VidColors.accent.withValues(alpha: 0.2) : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
-                      borderRadius: BorderRadius.zero,
+                      borderRadius: BorderRadius.circular(22),
                       border: Border.all(
                         color: focused ? Colors.white : (active ? VidColors.accent.withValues(alpha: 0.55) : Colors.transparent),
                         width: focused ? 2 : 1,

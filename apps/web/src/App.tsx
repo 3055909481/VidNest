@@ -299,12 +299,17 @@ export default function App() {
     })
     return () => { active = false }
   }, [cfg.preferences.theme, heroIndex, heroes.length, hero])
-  // 后台预热全部轮播海报的主色，切换时直接命中缓存，颜色过渡即时且平滑
+  // 后台预热全部轮播海报的主色 + 预加载下一张海报，切换时不闪黑、颜色即时可用
   useEffect(() => {
     const id = window.setTimeout(() => {
       for (const h of heroes) {
         const u = backdropOf(h)
-        if (u) void extractAmbient(u)
+        if (u) {
+          void extractAmbient(u)
+          const pre = new Image()
+          pre.decoding = 'async'
+          pre.src = u
+        }
       }
     }, 600)
     return () => clearTimeout(id)
@@ -1183,6 +1188,31 @@ function HomePage(props: {
     finishHeroDrag(false)
   }
 
+  // 滚动视差：海报以 scrollY*0.18 缓动下移（视觉上移更慢）并微降亮度；
+  // rAF 节流，prefers-reduced-motion 时关闭
+  useEffect(() => {
+    const el = heroRef.current
+    if (!el) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    let raf = 0
+    const apply = () => {
+      raf = 0
+      const y = Math.max(0, window.scrollY || 0)
+      const v = Math.min(y, 900)
+      el.style.setProperty('--vh-parallax', `${(v * 0.18).toFixed(1)}px`)
+      el.style.setProperty('--vh-dim', Math.min(0.22, v / 2800).toFixed(3))
+    }
+    const onScroll = () => { if (!raf) raf = window.requestAnimationFrame(apply) }
+    apply()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (raf) window.cancelAnimationFrame(raf)
+      el.style.removeProperty('--vh-parallax')
+      el.style.removeProperty('--vh-dim')
+    }
+  }, [hero?.id])
+
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
@@ -1239,8 +1269,8 @@ function HomePage(props: {
           return th ? <div className="vh-hero-bg vh-hero-bg-next" data-dir={dragDir} style={{ backgroundImage: `url(${backdropOf(th)})` }} /> : null
         })()}
         <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
+        <div key={`soft-${hero.id}`} className="vh-hero-bg vh-hero-bg-soft" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         <div className="vh-hero-shade" aria-hidden="true" />
-        <div key={`bleed-${hero.id}`} className="vh-hero-bleed" aria-hidden="true" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         {heroes.length > 1 && <>
           <button type="button" className="vh-hero-arrow prev" aria-label="上一张"
             onClick={(e) => { e.stopPropagation(); setHeroIndex((heroIndex - 1 + heroes.length) % heroes.length) }}>‹</button>
