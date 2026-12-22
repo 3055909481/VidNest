@@ -14,6 +14,10 @@ export interface EmbyItem {
   GenreItems?: { Name?: string }[]
   /** 服务器标签（Emby Tags，默认随条目返回） */
   Tags?: string[]
+  /** 宽屏背景图（Backdrop）标记与剧集父级背景归属 */
+  BackdropImageTags?: string[]
+  ParentBackdropItemId?: string
+  ParentBackdropImageTags?: string[]
   Chapters?: { StartPositionTicks?: number; Name?: string }[]
   MediaSources?: {
     Id?: string; Size?: number
@@ -88,6 +92,16 @@ export function decodeXmlEntities(raw: string): string {
     })
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+}
+
+/**
+ * 选择服务器展示名：带鉴权的 /System/Info 是 Dashboard 的「友好名称」（可含 emoji / 特殊字符）；
+ * 部分 Emby 版本/反代的 /System/Info/Public 会回落主机名（如 这只猫emby），因此 Info 优先、Public 兜底。
+ */
+export function pickServerName(publicName: string | undefined | null, infoName: string | undefined | null): string {
+  const info = decodeXmlEntities(String(infoName || '')).trim()
+  if (info) return info
+  return decodeXmlEntities(String(publicName || '')).trim()
 }
 
 /** Emby 字幕转码为 VTT 的接口地址 */

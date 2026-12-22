@@ -297,6 +297,23 @@ export function applyServerName(
   return changed
 }
 
+/**
+ * 服务器最新名称是否已经体现在配置里：
+ * serverName 已记录为 latest，且再执行一次 applyServerName 也不会改动 name（自动名已更新 / 自定义名保持）。
+ * 用于启动同步避免重复请求；云端拉取覆盖旧配置后会返回 false，从而再次同步修正。
+ */
+export function serverNameApplied(
+  ms: { name: string; kind: MediaServer['kind']; serverName?: string },
+  latest: string | undefined | null,
+): boolean {
+  const next = String(latest || '').trim()
+  if (!next) return true
+  if ((ms.serverName || '').trim() !== next) return false
+  // probe 视为已记录最新 serverName，只判断 name 是否还需要按自动名规则更新
+  const probe: { name: string; kind: MediaServer['kind']; serverName?: string } = { name: ms.name, kind: ms.kind, serverName: next }
+  return !applyServerName(probe, next)
+}
+
 export function serverDisplayName(ms: Pick<MediaServer, 'name' | 'kind'> & { serverName?: string }): string {
   const clean = cleanServerName(ms.name)
   const srv = (ms.serverName || '').trim()

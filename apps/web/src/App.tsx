@@ -14,7 +14,7 @@ import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
 import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
-import { applyServerName, serverDisplayName } from './storageCatalog'
+import { applyServerName, serverDisplayName, serverNameApplied } from './storageCatalog'
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
 import { buildCategoryRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
@@ -47,7 +47,26 @@ function fmtSize(n: number): string {
 }
 
 function posterOf(it: LibraryItem): string {
+  // 竖版海报优先（卡片 / 列表缩略图）
+  return it.poster || it.backdrop || ''
+}
+
+function backdropOf(it: LibraryItem): string {
+  // 宽屏背景图优先（Hero 轮播 / 继续观看 16:9 / 详情头图）
   return it.backdrop || it.poster || ''
+}
+
+/** 旧缓存媒体库归属迁移标记（每台设备每个服务器只迁移一次，避免每次启动重复重读） */
+const LIB_META_MIGRATED_KEY = 'vidnest-libmeta-migrated'
+function readLibMetaMigrated(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(LIB_META_MIGRATED_KEY) || '[]') as string[]) } catch { return new Set() }
+}
+function markLibMetaMigrated(id: string): void {
+  try {
+    const set = readLibMetaMigrated()
+    set.add(id)
+    localStorage.setItem(LIB_META_MIGRATED_KEY, JSON.stringify([...set]))
+  } catch { /* 忽略 */ }
 }
 
 export default function App() {
@@ -83,7 +102,7 @@ export default function App() {
   const [localBusy, setLocalBusy] = useState(false)
   const [localErr, setLocalErr] = useState('')
   const autoImported = useRef<Set<string>>(new Set())
-  const nameSynced = useRef<Set<string>>(new Set())
+  const nameFetched = useRef<Map<string, string>>(new Map())
   const importing = useRef(false)
   const cfgRef = useRef(cfg)
   const [serverError, setServerError] = useState('')
@@ -368,6 +387,7 @@ export default function App() {
         },
       })
       writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
+      markLibMetaMigrated(ms.id)
       void pushConfig('library_index', cfgRef.current)
       const proto = r.protocolInfo ? `；已识别 ${r.protocolInfo}` : ''
       const text = r.items.length
@@ -401,12 +421,16 @@ export default function App() {
   // 修正旧缓存名 / 表情与大小写差异，不重读媒体库、不阻塞界面
   useEffect(() => {
     for (const ms of cfg.media_servers) {
-      if (ms.enabled === false || nameSynced.current.has(ms.id)) continue
-      nameSynced.current.add(ms.id)
+      if (ms.enabled === false) continue
+      // 已同步过且配置里已生效（含自定义名保持）→ 跳过；云同步覆盖旧配置后会重新同步
+      const fetched = nameFetched.current.get(ms.id)
+      if (fetched && serverNameApplied(ms, fetched)) continue
       void (async () => {
         try {
           const latest = (await fetchServerName(ms, ms.token || '')).trim()
           if (!latest) return
+          nameFetched.current.set(ms.id, latest)
+          setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '服务器名称', detail: `服务器返回「${latest}」，当前显示「${serverDisplayName(ms)}」` }]))
           const cur = cfgRef.current.media_servers.find((m) => m.id === ms.id)
           if (!cur) return
           const probe = { ...cur }
@@ -427,10 +451,18 @@ export default function App() {
       if (ms.enabled === false || autoImported.current.has(ms.id)) continue
       autoImported.current.add(ms.id)
       const cached = cfg.library_index.some((i) => i.sourceId === `server:${ms.id}`)
-      // v1.19 及更早缓存的条目没有媒体库归属（libraryName）：启动后台静默重读一次，升级后自动出现媒体库分类行
-      const legacy = cfg.library_index.some((i) => i.sourceId === `server:${ms.id}` && !i.libraryName)
-      if (!cached) void refreshServer(ms)
-      else if (!syncIsFresh(ms.id) || legacy) void refreshServer(ms, { silent: true })
+      // v1.20 之前的缓存条目缺少媒体库归属（libraryName）：每台设备每个服务器只后台迁移一次，之后启动直接用缓存
+      const legacy = !readLibMetaMigrated().has(ms.id)
+        && cfg.library_index.some((i) => i.sourceId === `server:${ms.id}` && !i.libraryName)
+      if (!cached) {
+        void refreshServer(ms)
+      } else if (!syncIsFresh(ms.id) || legacy) {
+        if (legacy) markLibMetaMigrated(ms.id)
+        // 延迟到首屏缓存渲染 / 首图加载之后再后台刷新，启动不卡、不抢网络
+        window.setTimeout(() => { void refreshServer(ms, { silent: true }) }, legacy ? 300 : 1400)
+      } else {
+        markLibMetaMigrated(ms.id)
+      }
       break
     }
   }, [cfg.media_servers, cfg.library_index])
@@ -576,7 +608,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {hero && <div className="ambient" style={{ backgroundImage: `url(${posterOf(hero)})` }} />}
+      {hero && <div className="ambient" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />}
       <header className="topbar" data-tab={tab} data-scrolled={scrolled ? '1' : '0'}>
         <button className="d-brand-pill" onClick={() => setMenu('account')} aria-label="媒体库与账号" title="切换媒体库 / 账号">
           <span className="side-mark">V</span>
@@ -975,7 +1007,7 @@ function HomePage(props: {
     <div className="home">
       {hero && <section className="vh-hero" onClick={() => onOpen(hero)}
         onMouseEnter={() => setHeroPaused(true)} onMouseLeave={() => setHeroPaused(false)}>
-        <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${posterOf(hero)})` }} />
+        <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         <div className="vh-hero-shade" aria-hidden="true" />
         <div className="vh-hero-info">
           <div className="vh-hero-kicker">{heroes.length > 1 ? '本周热门 · 精选推荐' : '精选推荐'}</div>
@@ -1017,7 +1049,7 @@ function HomePage(props: {
             const fmt = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
             return (
               <button className="vh-continue" key={it.id} onClick={() => onPlay(it)}>
-                <div className="vh-continue-box" style={{ backgroundImage: `url(${posterOf(it)})` }}>
+                <div className="vh-continue-box" style={{ backgroundImage: `url(${backdropOf(it)})` }}>
                   <span className="vh-play-badge">▶</span>
                   {pos > 0 && <span className="vh-time">{fmt(pos)} / {fmt(dur)}</span>}
                   <div className="vh-continue-bar"><i style={{ width: `${Math.min(95, dur ? pos / dur * 100 : 0)}%` }} /></div>
@@ -1168,7 +1200,7 @@ function DetailView(props: {
   const note = (s: string) => notify?.(s)
   return (
     <div className="overlay detail-overlay vh-detail">
-      <div className="vh-detail-bg" style={{ backgroundImage: `url(${posterOf(item)})` }} />
+      <div className="vh-detail-bg" style={{ backgroundImage: `url(${backdropOf(item)})` }} />
       <div className="vh-detail-scroll">
         <div className="vh-detail-hero">
           <div className="vh-detail-top">

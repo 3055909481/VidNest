@@ -551,6 +551,14 @@ void main() {
       expect(serverDisplayName(base.copyWith(name: '我的影院')), '我的影院');
     });
 
+    test('pickServerName：带鉴权 Info 的友好名称优先于 Public（可能是主机名）', () {
+      expect(pickServerName('这只猫emby', '这只猫🐱Emby'), '这只猫🐱Emby');
+      expect(pickServerName('这只猫emby', ''), '这只猫emby');
+      expect(pickServerName('', '客厅 Emby'), '客厅 Emby');
+      expect(pickServerName('host', ' &#x8FD9;只猫🐱Emby '), '这只猫🐱Emby');
+      expect(pickServerName('', ''), '');
+    });
+
     test('Emby Episode：优先使用 Series 海报与 SeriesId showId，并合并剧集分类', () {
       final ms = MediaServer(
         id: 'ms1', name: 'Emby', kind: ServerKind.emby,
@@ -569,6 +577,28 @@ void main() {
       expect(out.poster, contains('tag=tag1'));
       expect(out.genres, containsAll(['悬疑', '国产剧']));
       expect(out.tags, ['4K', '家庭影院']);
+      // 无背图时回退高清竖版海报（1280 宽），不再返回 440 小图给 Hero
+      expect(out.backdrop, contains('/Items/s1/Images/Primary'));
+      expect(out.backdrop, contains('maxWidth=1280'));
+    });
+
+    test('Emby 条目映射：Backdrop 2560 高清；剧集父级背图归属到 Series', () {
+      final ms = MediaServer(
+        id: 'ms1', name: 'Emby', kind: ServerKind.emby,
+        host: '192.168.1.10', port: 8096, scheme: 'http', addedAt: 0,
+      );
+      final own = MediaServerUrls.embyItemToLibraryItem(ms, 'tk', {
+        'Id': 'mv1', 'Name': '电影', 'Type': 'Movie', 'BackdropImageTags': ['bd'],
+      })!;
+      expect(own.backdrop, contains('/Items/mv1/Images/Backdrop'));
+      expect(own.backdrop, contains('maxWidth=2560'));
+      final ep = MediaServerUrls.embyItemToLibraryItem(ms, 'tk', {
+        'Id': 'ep2', 'Name': '第2集', 'Type': 'Episode', 'SeriesId': 's2', 'SeriesName': '剧2',
+        'ParentBackdropItemId': 's2', 'ParentBackdropImageTags': ['pb'],
+      })!;
+      expect(ep.backdrop, contains('/Items/s2/Images/Backdrop'));
+      expect(ep.backdrop, contains('maxWidth=2560'));
+      expect(ep.poster, contains('maxHeight=440'));
     });
   });
 }

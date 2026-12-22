@@ -10,7 +10,7 @@ import {
   serverBaseCandidates, serviceReachable, mapLimit, candidateConfig, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
 import type { FileSource, MediaChapter, MediaServer, SubtitleTrack } from './config'
-import { decodeXmlEntities, embyChapters, embyGenres, embySubtitles, embySubtitleUrl, normalizeTags, type EmbyItem } from './embyMeta'
+import { decodeXmlEntities, embyChapters, embyGenres, embySubtitles, embySubtitleUrl, normalizeTags, pickServerName, type EmbyItem } from './embyMeta'
 import {
   detectProtocol, parseRetryAfter, cooldownRemaining, rateLimitMessage, privateProtocolHint,
   probePaths, protocolLabel, type ServerProtocol,
@@ -33,6 +33,8 @@ export interface VideoFile {
   genres?: string[]
   /** 服务器标签（Emby Tags / Plex Label） */
   tags?: string[]
+  /** 宽屏背景图 URL（Hero / 详情头图；优先 2560 高清，无背图时回退高清竖版海报） */
+  backdrop?: string
   chapters?: MediaChapter[]
   subtitles?: SubtitleTrack[]
   mediaSourceId?: string
@@ -644,7 +646,7 @@ export async function serverTest(ms: MediaServer): Promise<{ token: string; fold
   return { token, folders: folders.length, protocolInfo }
 }
 
-/** 读取服务器真实名称：Emby/Jellyfin 用 /System/Info/Public 的 ServerName（兜底 /System/Info），Plex 用 /identity 的 friendlyName */
+/** 读取服务器真实名称：Emby/Jellyfin 优先 /System/Info（带鉴权），兜底 /System/Info/Public；Plex 用 /identity 的 friendlyName */
 export async function fetchServerName(ms: MediaServer, token: string): Promise<string> {
   try {
     if (isCustomAdapter(ms)) return ''
@@ -652,13 +654,17 @@ export async function fetchServerName(ms: MediaServer, token: string): Promise<s
       const j = (await serverCall(ms, '/identity', token)).json()
       return decodeXmlEntities(String(j?.MediaContainer?.friendlyName || j?.MediaContainer?.machineIdentifier || '')).trim()
     }
+    let publicName = ''
     try {
       const j = (await serverCall(ms, '/System/Info/Public', token)).json()
-      const n = decodeXmlEntities(String(j?.ServerName || '')).trim()
-      if (n) return n
+      publicName = String(j?.ServerName || '')
     } catch { /* 继续尝试带鉴权的系统信息 */ }
-    const j = (await serverCall(ms, '/System/Info', token)).json()
-    return decodeXmlEntities(String(j?.ServerName || j?.FriendlyName || '')).trim()
+    let infoName = ''
+    try {
+      const j = (await serverCall(ms, '/System/Info', token)).json()
+      infoName = String(j?.ServerName || j?.FriendlyName || '')
+    } catch { /* 未登录/接口受限时保留 Public 结果 */ }
+    return pickServerName(publicName, infoName)
   } catch {
     return ''
   }
@@ -730,11 +736,13 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       const genres = (x.Genre ?? []).map((g) => (g?.tag || '').trim()).filter((g, i, arr) => !!g && arr.indexOf(g) === i)
       const isEp = x.type === 'episode'
       const posterPath = isEp && x.grandparentThumb ? x.grandparentThumb : x.thumb
+      const artPath = (isEp && x.grandparentArt) ? x.grandparentArt : (x.art || '')
       return [{
         path: part.key, name: x.title || part.key.split('/').pop() || '', size: part.size ?? 0,
         title: x.title, year: x.year, rating: x.rating, overview: x.summary, genres,
         tags: normalizeTags(x.Label),
         poster: posterPath ? `${serverBase(ms)}${posterPath}?X-Plex-Token=${encodeURIComponent(token)}` : '',
+        backdrop: artPath ? `${serverBase(ms)}${artPath}?X-Plex-Token=${encodeURIComponent(token)}` : '',
         kind: isEp ? 'episode' : 'movie',
         showId: isEp ? (x.grandparentRatingKey || x.grandparentTitle || undefined) : undefined,
         season: isEp ? (x.parentIndex ?? 1) : undefined,
@@ -787,12 +795,21 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     const posterId = isEp && seriesId ? seriesId : x.Id
     const tag = isEp && seriesId && x.SeriesPrimaryImageTag
       ? `&tag=${encodeURIComponent(x.SeriesPrimaryImageTag)}` : ''
+    // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop；都没有则用高清竖版海报兜底（避免 440 小图放大发糊）
+    const ownBd = Array.isArray(x.BackdropImageTags) && x.BackdropImageTags.length > 0
+    const parentBd = Array.isArray(x.ParentBackdropImageTags) && x.ParentBackdropImageTags.length > 0
+    const backdropId = ownBd ? x.Id : (parentBd ? (x.ParentBackdropItemId || seriesId) : '')
+    const baseUrl = serverBase(ms)
+    const backdrop = backdropId
+      ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90`
+      : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=1280&quality=90${tag}`
     return {
       path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
       size: x.MediaSources?.[0]?.Size ?? 0,
       title: isEp && seriesName ? seriesName : x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
       genres,
       tags: normalizeTags(x.Tags),
+      backdrop,
       poster: `${serverBase(ms)}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440${tag}`,
       chapters: embyChapters(x),
       subtitles: embySubtitles(x),

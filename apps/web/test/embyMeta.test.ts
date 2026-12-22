@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeXmlEntities, embyChapters, embySubtitles, embySubtitleUrl } from '../src/embyMeta.ts'
+import { decodeXmlEntities, embyChapters, embySubtitles, embySubtitleUrl, pickServerName } from '../src/embyMeta.ts'
 
 test('章节：ticks 换算为秒、排序、空名回落', () => {
   const list = embyChapters({
@@ -60,4 +60,15 @@ test('decodeXmlEntities：还原 emoji 数字实体与常见转义，普通文�
   assert.equal(decodeXmlEntities('客厅 Emby 🎬'), '客厅 Emby 🎬')
   assert.equal(decodeXmlEntities(''), '')
   assert.equal(decodeXmlEntities('&#x110000;bad'), '&#x110000;bad')
+})
+
+test('pickServerName：带鉴权 Info 的友好名称优先于 Public（Public 可能是主机名），空值兜底与实体解码', () => {
+  // Public 返回主机名，Info 返回带 emoji 的友好名称 → 选 Info
+  assert.equal(pickServerName('这只猫emby', '这只猫🐱Emby'), '这只猫🐱Emby')
+  // Info 不可用 → 回退 Public
+  assert.equal(pickServerName('这只猫emby', ''), '这只猫emby')
+  assert.equal(pickServerName('', '客厅 Emby'), '客厅 Emby')
+  // HTML 实体 / 前后空白
+  assert.equal(pickServerName('host', ' &#x8FD9;只猫🐱Emby '), '这只猫🐱Emby')
+  assert.equal(pickServerName('', ''), '')
 })

@@ -21,7 +21,7 @@ function serverMeta(v: VideoFile): MetaResult | null {
   return {
     tmdbId: 0, // 0 为假值，makeItem 会回落到文件名里的 [tmdbid=]
     title: v.title || v.name,
-    year: v.year, poster: v.poster, backdrop: v.poster,
+    year: v.year, poster: v.poster, backdrop: v.backdrop || v.poster,
     overview: v.overview, rating: v.rating, genres, cast: [],
   }
 }

@@ -51,6 +51,14 @@ List<String> _rawGenreList(Map<String, dynamic> x) {
   return out;
 }
 
+/// 选择服务器展示名：带鉴权的 /System/Info 是 Dashboard 的友好名称（可含 emoji / 特殊字符）；
+/// 部分 Emby 版本 / 反代的 /System/Info/Public 会回落主机名（如 这只猫emby），因此 Info 优先、Public 兜底。
+String pickServerName(String publicName, String infoName) {
+  final info = decodeXmlEntities(infoName).trim();
+  if (info.isNotEmpty) return info;
+  return decodeXmlEntities(publicName).trim();
+}
+
 class ServerException implements Exception {
   final String message;
   const ServerException(this.message);
@@ -194,6 +202,9 @@ class MediaServerUrls {
     }
     final backdropTags = x['BackdropImageTags'];
     final hasBackdrop = backdropTags is List && backdropTags.isNotEmpty;
+    final parentBackdropTags = x['ParentBackdropImageTags'];
+    final hasParentBackdrop = parentBackdropTags is List && parentBackdropTags.isNotEmpty;
+    final parentBackdropId = str(x['ParentBackdropItemId'] ?? x['parentBackdropItemId']);
     final root = base(ms);
     // 剧集优先用所属 Series 的竖版海报，而不是单集截图
     final posterId = isEpisode && seriesId.isNotEmpty ? seriesId : id;
@@ -202,6 +213,15 @@ class MediaServerUrls {
         : '';
     final poster = '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
         '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=440$posterTag';
+    // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop；都没有则回退高清竖版海报（避免 440 小图放大发糊）
+    final backdropId = hasBackdrop
+        ? id
+        : (hasParentBackdrop ? (parentBackdropId.isNotEmpty ? parentBackdropId : seriesId) : '');
+    final backdrop = backdropId.isNotEmpty
+        ? '$root/Items/${Uri.encodeComponent(backdropId)}/Images/Backdrop'
+            '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=2560&quality=90'
+        : '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
+            '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280&quality=90$posterTag';
     final overview = str(x['Overview'] ?? x['overview']).trim();
     final rawGenres = x['Genres'] ?? x['genres'];
     final ownGenres = rawGenres is List
@@ -229,9 +249,7 @@ class MediaServerUrls {
       episode: kind == 'episode' ? (episodeNo > 0 ? episodeNo : parsed.episode) : null,
       showId: kind == 'episode' && showKey.isNotEmpty ? 'server:${ms.id}:$showKey' : null,
       poster: poster,
-      backdrop: hasBackdrop
-          ? '$root/Items/${Uri.encodeComponent(id)}/Images/Backdrop?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280'
-          : null,
+      backdrop: backdrop,
       overview: overview.isEmpty ? null : overview,
       rating: asDouble(x['CommunityRating']),
       genres: genres.isEmpty ? null : genres,
@@ -483,13 +501,13 @@ class HttpMediaServerGateway implements MediaServerGateway {
       if (token.isEmpty) throw const ServerException('登录失败：服务器未返回访问令牌');
     }
 
-    // 用令牌读取系统信息，确认令牌有效并补全服务器名称
+    // 用令牌读取系统信息，确认令牌有效并补全服务器名称（Info 的友好名称优先于 Public）
+    var infoName = '';
     try {
       final r = await _send('$base/System/Info', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
       if (r.statusCode >= 200 && r.statusCode < 300) {
         final j = await _json(r, '读取服务器信息');
-        final infoName = decodeXmlEntities(str(j['ServerName'], str(j['FriendlyName']))).trim();
-        serverName = serverName.isNotEmpty ? serverName : infoName;
+        infoName = str(j['ServerName'], str(j['FriendlyName'])).trim();
         version = version.isNotEmpty ? version : str(j['Version']);
         product = str(j['ProductName'], product);
       } else if (r.statusCode == 401) {
@@ -498,6 +516,7 @@ class HttpMediaServerGateway implements MediaServerGateway {
     } catch (e) {
       if (e is ServerException && e.message.contains('401')) rethrow;
     }
+    serverName = pickServerName(serverName, infoName);
 
     if (userId.isEmpty) {
       try {
@@ -715,25 +734,31 @@ Future<String> fetchRemoteServerName(
       final m = RegExp(r'friendlyName="([^"]*)"').firstMatch(body);
       return decodeXmlEntities(m?.group(1) ?? '').trim();
     }
+    var publicName = '';
     try {
       final r = await c
           .get(Uri.parse('$base/System/Info/Public'), headers: headers)
           .timeout(const Duration(seconds: 8));
       if (r.statusCode >= 200 && r.statusCode < 300) {
         final j = jsonDecode(utf8.decode(r.bodyBytes));
-        final n = decodeXmlEntities(j is Map ? str(j['ServerName']) : '').trim();
-        if (n.isNotEmpty) return n;
+        publicName = j is Map ? str(j['ServerName']) : '';
       }
     } catch (_) {}
+    var infoName = '';
     final token = (ms.token ?? '').trim();
-    if (token.isEmpty) return '';
-    final r = await c
-        .get(Uri.parse('$base/System/Info'),
-            headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId))
-        .timeout(const Duration(seconds: 8));
-    if (r.statusCode < 200 || r.statusCode >= 300) return '';
-    final j = jsonDecode(utf8.decode(r.bodyBytes));
-    return decodeXmlEntities(j is Map ? str(j['ServerName'], str(j['FriendlyName'])) : '').trim();
+    if (token.isNotEmpty) {
+      try {
+        final r = await c
+            .get(Uri.parse('$base/System/Info'),
+                headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId))
+            .timeout(const Duration(seconds: 8));
+        if (r.statusCode >= 200 && r.statusCode < 300) {
+          final j = jsonDecode(utf8.decode(r.bodyBytes));
+          infoName = j is Map ? str(j['ServerName'], str(j['FriendlyName'])) : '';
+        }
+      } catch (_) {}
+    }
+    return pickServerName(publicName, infoName);
   } catch (_) {
     return '';
   } finally {

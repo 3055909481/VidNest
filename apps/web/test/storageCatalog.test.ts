@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   KIND_SPECS, KIND_GROUPS, CLOUD_PROVIDERS, SERVER_SPECS, SERVER_FIELDS,
   specOf, visibleFields, defaultsOf, validateFields, serverSpecOf, serverDisplayName, normalizeUrl, joinHostPort, parseServerAddress,
-  applyServerName, isStaleServerName, normalizeServerNameKey,
+  applyServerName, isStaleServerName, normalizeServerNameKey, serverNameApplied,
 } from '../src/storageCatalog.ts'
 
 test('目录覆盖截图中的三个分组且 kind 唯一', () => {
@@ -143,4 +143,20 @@ test('serverDisplayName：已保存的 serverName 可纠正旧缓存名 / 空名
   assert.equal(serverDisplayName({ name: '这只猫emby', kind: 'emby', serverName: '这只猫🐱Emby' }), '这只猫🐱Emby')
   assert.equal(serverDisplayName({ name: '', kind: 'emby', serverName: '这只猫🐱Emby' }), '这只猫🐱Emby')
   assert.equal(serverDisplayName({ name: '我的影院', kind: 'emby', serverName: '这只猫🐱Emby' }), '我的影院')
+})
+
+test('serverNameApplied：云同步覆盖旧名 / 名称未生效时判定为 false，可触发重新同步', () => {
+  // 未记录 serverName → 未生效
+  assert.equal(serverNameApplied({ name: '我的影院', kind: 'emby' }, '客厅 Emby'), false)
+  // 自定义名 + 已记录最新 serverName → 已生效（保持自定义名）
+  const custom: { name: string; kind: 'emby'; serverName?: string } = { name: '我的影院', kind: 'emby' }
+  applyServerName(custom, '客厅 Emby')
+  assert.equal(custom.name, '我的影院')
+  assert.equal(serverNameApplied(custom, '客厅 Emby'), true)
+  // 自动名已更新为最新 → 已生效
+  assert.equal(serverNameApplied({ name: '客厅 Emby', kind: 'emby', serverName: '客厅 Emby' }, '客厅 Emby'), true)
+  // serverName 是最新但 name 还是旧缓存名（如被云同步覆盖）→ 未生效，需再次回填
+  assert.equal(serverNameApplied({ name: '这只猫emby', kind: 'emby', serverName: '这只猫🐱Emby' }, '这只猫🐱Emby'), false)
+  // 云端记录的是旧 serverName → 未生效
+  assert.equal(serverNameApplied({ name: '客厅 Emby', kind: 'emby', serverName: '旧名字' }, '客厅 Emby'), false)
 })

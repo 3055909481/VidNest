@@ -100,21 +100,27 @@ class VidNestAppState extends ChangeNotifier {
     await _refreshLegacyCategoriesQuietly();
   }
 
-  /// 旧缓存条目缺少媒体库归属（libraryName）：启动后台静默重读一次，升级后自动出现媒体库分类行
+  static const _libMetaMigratedKey = 'vidnest-libmeta-migrated';
+
+  /// 旧缓存条目缺少媒体库归属（libraryName）：每台设备只后台迁移重读一次，之后启动直接用缓存
   Future<void> _refreshLegacyCategoriesQuietly() async {
+    if (storage.kv.getString(_libMetaMigratedKey) == '1') return;
     final ids = <String>{};
     for (final it in cfg.libraryIndex) {
       if (it.sourceId.startsWith('server:') && (it.libraryName ?? '').isEmpty) {
         ids.add(it.sourceId.substring('server:'.length));
       }
     }
+    await storage.kv.setString(_libMetaMigratedKey, '1');
     if (ids.isEmpty) return;
+    // 延迟到首屏渲染后再后台重读，启动不卡
+    await Future<void>.delayed(const Duration(milliseconds: 900));
     for (final ms in List<MediaServer>.of(cfg.mediaServers)) {
       if (!ms.enabled || !ids.contains(ms.id)) continue;
       try {
         await refreshServer(ms);
       } catch (_) {
-        // 离线 / 失败：保留现有数据，下次启动再试
+        // 离线 / 失败：保留现有数据，可在首页下拉手动刷新
       }
     }
   }
@@ -192,6 +198,8 @@ class VidNestAppState extends ChangeNotifier {
         applyRemoteConfig(cfg, row);
       }
       await _persist();
+      // 云端旧配置可能覆盖本地已修正的服务器名：拉取后再次轻量同步名称
+      unawaited(_refreshServerNamesQuietly());
       return true;
     } catch (_) {
       return false;
