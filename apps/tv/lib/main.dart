@@ -383,6 +383,221 @@ class TvActionButton extends StatelessWidget {
   }
 }
 
+/// TV 首页全幅 Hero 轮播：海报直接铺满作为背景，标题/评分/简介叠加其上。
+/// 整块聚焦后按 OK 进详情（详情内可播放），不放「播放 / 更多信息」按钮；
+/// 自动轮播、聚焦时暂停，聚焦期间把当前海报交给 shell 作为环境背景。
+class _TvHeroCarousel extends StatefulWidget {
+  final List<LibraryItem> items;
+  final Future<void> Function(LibraryItem) onOpen;
+  final ValueChanged<String?> onAmbient;
+  const _TvHeroCarousel({super.key, required this.items, required this.onOpen, required this.onAmbient});
+
+  @override
+  State<_TvHeroCarousel> createState() => _TvHeroCarouselState();
+}
+
+class _TvHeroCarouselState extends State<_TvHeroCarousel> {
+  int _index = 0;
+  bool _focused = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    if (widget.items.length < 2) return;
+    _timer = Timer.periodic(const Duration(seconds: 7), (_) {
+      if (_focused || !mounted) return;
+      setState(() => _index = (_index + 1) % widget.items.length);
+    });
+  }
+
+  void _onFocus(bool focused) {
+    if (_focused == focused) return;
+    setState(() => _focused = focused);
+    if (focused) {
+      _timer?.cancel();
+      widget.onAmbient(_heroImage(widget.items[_index]));
+    } else {
+      widget.onAmbient(null);
+      _startTimer();
+    }
+  }
+
+  String _heroImage(LibraryItem item) =>
+      (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(52, 4, 52, 8),
+      child: SizedBox(
+        height: 430,
+        child: TvFocusable(
+          autofocus: false,
+          onTap: () => widget.onOpen(widget.items[_index]),
+          onFocusChange: _onFocus,
+          builder: (context, focused) => AnimatedContainer(
+            duration: const Duration(milliseconds: 170),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 3 : 0),
+              boxShadow: focused
+                  ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.42), blurRadius: 34, spreadRadius: 2)]
+                  : [BoxShadow(color: Colors.black.withValues(alpha: 0.42), blurRadius: 20, offset: const Offset(0, 10))],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(19),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 当前海报直接铺满整幅作为背景
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 480),
+                    switchInCurve: Curves.easeOut,
+                    child: _TvHeroBackdrop(key: ValueKey(widget.items[_index].id), item: widget.items[_index]),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x3307080C), Color(0x6607080C), Color(0xF207080C)],
+                        stops: [0, 0.45, 1],
+                      ),
+                    ),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [Color(0xC007080C), Color(0x3307080C), Color(0x0007080C)],
+                        stops: [0, 0.42, 0.78],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 40,
+                    right: 40,
+                    bottom: 34,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(color: VidColors.accent, borderRadius: BorderRadius.circular(7)),
+                              child: const Text('精选推荐', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+                            ),
+                            const SizedBox(width: 12),
+                            const Text('本周热门 · 自动轮播', style: TextStyle(color: Color(0xFFCFD8E6), fontSize: 14, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 320),
+                          child: Text(
+                            widget.items[_index].title,
+                            key: ValueKey('title-${widget.items[_index].id}'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800, height: 1.12, letterSpacing: -0.6),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            if (widget.items[_index].rating != null && widget.items[_index].rating! > 0) ...[
+                              const Icon(Icons.star_rounded, color: VidColors.gold, size: 20),
+                              const SizedBox(width: 4),
+                              Text(widget.items[_index].rating!.toStringAsFixed(1), style: const TextStyle(color: VidColors.gold, fontSize: 17, fontWeight: FontWeight.w700)),
+                              const SizedBox(width: 16),
+                            ],
+                            if (widget.items[_index].year != null) ...[
+                              Text('${widget.items[_index].year}', style: const TextStyle(color: Color(0xFFD7DEE9), fontSize: 16, fontWeight: FontWeight.w600)),
+                              const SizedBox(width: 16),
+                            ],
+                            Text(widget.items[_index].kind == 'episode' ? '电视剧' : '电影', style: const TextStyle(color: Color(0xFFD7DEE9), fontSize: 16, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 320),
+                          child: Text(
+                            widget.items[_index].overview ?? '按 OK 查看详情与播放。',
+                            key: ValueKey('ov-${widget.items[_index].id}'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Color(0xFFC4CEDC), fontSize: 15, height: 1.55),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Row(
+                          children: [
+                            Icon(Icons.info_outline_rounded, color: Colors.white, size: 17),
+                            SizedBox(width: 7),
+                            Text('按 OK 查看详情', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (widget.items.length > 1)
+                    Positioned(
+                      right: 40,
+                      bottom: 40,
+                      child: Row(
+                        children: List.generate(widget.items.length, (i) {
+                          final active = i == _index;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 240),
+                            margin: const EdgeInsets.only(left: 8),
+                            width: active ? 30 : 10,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: active ? Colors.white : Colors.white.withValues(alpha: 0.38),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TvHeroBackdrop extends StatelessWidget {
+  final LibraryItem item;
+  const _TvHeroBackdrop({super.key, required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
+    if (url.isEmpty) {
+      return const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1E2A3B), Color(0xFF10141C)])));
+    }
+    return Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)));
+  }
+}
+
 /// TV 海报卡：聚焦放大 + 白边光晕
 class TvPosterCard extends StatelessWidget {
   final LibraryItem item;
@@ -533,6 +748,10 @@ class _TvHomeTab extends StatelessWidget {
     final cols = width >= 1700 ? 6 : (width >= 1200 ? 5 : 4);
     final genreRows = buildCategoryRows(items, maxRows: 14);
     final deduped = dedupeBrowseItems(items);
+    final picked = pickHeroItems(items, limit: 5);
+    final heroItems = picked.isNotEmpty
+        ? picked
+        : ([...items]..sort((a, b) => b.addedAt.compareTo(a.addedAt))).take(5).toList();
 
     if (items.isEmpty) {
       return SingleChildScrollView(
@@ -617,6 +836,14 @@ class _TvHomeTab extends StatelessWidget {
             ],
           ),
         ),
+        if (heroItems.isNotEmpty)
+          SliverToBoxAdapter(
+            child: _TvHeroCarousel(
+              items: heroItems,
+              onOpen: onOpenDetail,
+              onAmbient: onAmbient,
+            ),
+          ),
         if (continueList.isNotEmpty) ...[
           const SliverToBoxAdapter(child: _TvSectionTitle('继续观看')),
           SliverToBoxAdapter(

@@ -141,7 +141,7 @@ button:active { transform: scale(.97); }
   --apple-hairline: rgba(0, 0, 0, .08); --apple-shadow: 0 16px 42px rgba(31, 41, 55, .14);
 }
 :root[data-platform="desktop"][data-theme="light"] body,
-:root[data-platform="desktop"][data-theme="light"] .app-shell { background: #f2f3f7; }
+:root[data-platform="desktop"][data-theme="light"] .app-shell { background: var(--amb-bg, #f2f3f7); }
 :root[data-platform="desktop"][data-theme="light"] .topbar { background: rgba(250, 250, 252, .74); }
 :root[data-platform="desktop"][data-theme="light"] .tabbar { background: rgba(246, 247, 250, .82); }
 :root[data-platform="desktop"][data-theme="light"] .tabbar .tab { color: #6b7280; }

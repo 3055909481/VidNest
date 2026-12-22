@@ -1,7 +1,21 @@
 /* VidNest 3.0 风格：媒体库为中心、毛玻璃背景、跟随海报的强调色、极简 Tab */
+/* 环境色（海报主色驱动）：注册为 <color> 后可被 CSS transition 平滑插值 */
+@property --amb-bg { syntax: '<color>'; inherits: true; initial-value: #0a0d12; }
+@property --amb-accent { syntax: '<color>'; inherits: true; initial-value: #2fd6cc; }
+@property --amb-accent-bright { syntax: '<color>'; inherits: true; initial-value: #5fe6dd; }
+@property --amb-accent-soft { syntax: '<color>'; inherits: true; initial-value: rgba(16, 185, 176, .2); }
+@property --amb-glow { syntax: '<color>'; inherits: true; initial-value: rgba(16, 185, 176, .1); }
 :root {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --accent: #3b82f6;
+  --amb-bg: #0a0d12;
+  --amb-accent: #2fd6cc;
+  --amb-accent-bright: #5fe6dd;
+  --amb-accent-soft: rgba(16, 185, 176, .2);
+  --amb-glow: rgba(16, 185, 176, .1);
+  transition: --amb-bg .85s cubic-bezier(.32, .72, 0, 1), --amb-accent .85s cubic-bezier(.32, .72, 0, 1),
+    --amb-accent-bright .85s cubic-bezier(.32, .72, 0, 1), --amb-accent-soft .85s cubic-bezier(.32, .72, 0, 1),
+    --amb-glow .85s cubic-bezier(.32, .72, 0, 1);
+  --accent: var(--amb-accent, #3b82f6);
   --bg: #0d1016;
   --bg-soft: #151922;
   --card: rgba(255, 255, 255, .055);
@@ -11,6 +25,8 @@
   --muted: #9aa3b2;
   --glass: rgba(18, 22, 30, .74);
 }
+/* 拖动轮播时关闭 CSS 过渡：底色由 JS 每帧直接写入插值结果，保证跟手 */
+:root[data-amb-drag="1"] { transition: none !important; }
 :root[data-theme="light"] {
   --bg: #f4f6fa;
   --bg-soft: #ffffff;

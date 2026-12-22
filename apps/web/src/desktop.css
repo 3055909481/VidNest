@@ -19,9 +19,9 @@
   --d-line-strong: rgba(255, 255, 255, .13);
   --d-text: #eef2f7;
   --d-muted: #8a94a6;
-  --d-teal: #10b9b0;
-  --d-teal-bright: #2fd6cc;
-  --d-teal-soft: rgba(16, 185, 176, .14);
+  --d-teal: var(--amb-accent, #10b9b0);
+  --d-teal-bright: var(--amb-accent-bright, #2fd6cc);
+  --d-teal-soft: var(--amb-accent-soft, rgba(16, 185, 176, .14));
   --d-shadow: 0 18px 50px rgba(0, 0, 0, .45);
   --d-page-max: 1480px;
   /* 让仍在使用 --vh-* 的组件自动继承桌面配色 */
@@ -32,6 +32,13 @@
   --vh-text: var(--d-text);
   --vh-muted: var(--d-muted);
   --vh-teal: var(--d-teal);
+  /* 环境色（由当前轮播海报主色动态注入；此处为取色前的兜底青色） */
+  --amb-rgb: 16, 185, 176;
+  --amb-bg: #0a0d12;
+  --amb-accent: #2fd6cc;
+  --amb-accent-bright: #5fe6dd;
+  --amb-accent-soft: rgba(16, 185, 176, .2);
+  --amb-glow: rgba(16, 185, 176, .17);
 }
 
 :root[data-platform="desktop"][data-theme="light"] {
@@ -46,9 +53,9 @@
   --d-line-strong: rgba(15, 23, 42, .14);
   --d-text: #0f172a;
   --d-muted: #64748b;
-  --d-teal: #0e9e96;
-  --d-teal-bright: #0b8c84;
-  --d-teal-soft: rgba(14, 158, 150, .1);
+  --d-teal: var(--amb-accent, #0e9e96);
+  --d-teal-bright: var(--amb-accent-bright, #0b8c84);
+  --d-teal-soft: var(--amb-accent-soft, rgba(14, 158, 150, .1));
   --d-shadow: 0 18px 50px rgba(15, 23, 42, .12);
   --vh-bg: var(--d-bg);
   --vh-card: var(--d-card);
@@ -60,14 +67,14 @@
 }
 
 :root[data-platform="desktop"] body {
-  background: var(--d-bg);
+  background: var(--amb-bg, var(--d-bg));
   color: var(--d-text);
   overflow-y: scroll;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 :root[data-platform="desktop"] .app-shell {
-  max-width: none; margin: 0; box-shadow: none; background: var(--d-bg);
+  max-width: none; margin: 0; box-shadow: none; background: var(--amb-bg, var(--d-bg));
   min-height: 100vh;
 }
 :root[data-platform="desktop"] .ambient { opacity: .1; filter: blur(120px) saturate(1.1); }
@@ -857,11 +864,12 @@
 }
 :root[data-platform="desktop"] .vh-hero::after { display: none; }
 :root[data-platform="desktop"] .vh-hero-shade {
+  display: block;
   position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(5, 8, 12, .96) 0%, rgba(5, 8, 12, .84) 20%, rgba(5, 8, 12, .46) 46%, rgba(5, 8, 12, .08) 72%, transparent 100%),
-    linear-gradient(0deg, var(--d-bg) 0%, rgba(5, 8, 12, .9) 7%, rgba(5, 8, 12, .42) 24%, transparent 52%),
-    linear-gradient(180deg, rgba(5, 8, 12, .6) 0%, rgba(5, 8, 12, .12) 16%, transparent 30%);
+    linear-gradient(90deg, rgba(5, 8, 12, .88) 0%, rgba(5, 8, 12, .74) 20%, rgba(5, 8, 12, .36) 44%, rgba(5, 8, 12, .06) 64%, transparent 82%),
+    linear-gradient(0deg, var(--amb-bg, var(--d-bg)) 0%, var(--amb-bg, var(--d-bg)) 6%, color-mix(in srgb, var(--amb-bg, #0a0d12) 78%, transparent) 20%, color-mix(in srgb, var(--amb-bg, #0a0d12) 36%, transparent) 42%, transparent 72%),
+    linear-gradient(180deg, rgba(5, 8, 12, .34) 0%, rgba(5, 8, 12, .06) 16%, transparent 32%);
 }
 :root[data-platform="desktop"] .vh-hero-info {
   position: relative; z-index: 2; margin: 0; max-width: min(780px, 64vw);
@@ -904,6 +912,20 @@
   -webkit-line-clamp: 3;
   text-shadow: 0 1px 10px rgba(0, 0, 0, .6);
 }
+/* 整块可点击：轻量"查看详情"文字提示，替代原播放/更多信息按钮 */
+:root[data-platform="desktop"] .vh-hero-hint {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px;
+  color: #fff; font-size: 13.5px; font-weight: 700; letter-spacing: .02em;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, .7);
+  padding: 8px 14px; border: 1px solid rgba(255, 255, 255, .34); border-radius: 999px;
+  background: rgba(8, 12, 18, .26); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .vh-hero:hover .vh-hero-hint,
+:root[data-platform="desktop"] .vh-hero:focus-visible .vh-hero-hint {
+  background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .62); transform: translateY(-1px);
+}
+:root[data-platform="desktop"] .vh-hero:focus-visible { outline: 2px solid var(--d-teal-bright); outline-offset: -4px; }
 :root[data-platform="desktop"] .vh-hero-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 :root[data-platform="desktop"] .vh-hero-play,
 :root[data-platform="desktop"] .vh-hero-more {
@@ -930,12 +952,12 @@
 /* 轮播圆点：右下角，Netflix 式拉伸指示条 */
 :root[data-platform="desktop"] .vh-hero .hero-dots {
   position: absolute; z-index: 3; left: auto; right: clamp(32px, 4vw, 72px);
-  bottom: clamp(104px, 13vh, 138px); margin: 0; padding: 0; gap: 8px;
+  bottom: clamp(64px, 8.5vh, 96px); margin: 0; padding: 0; gap: 8px;
   justify-content: flex-end;
 }
 :root[data-platform="desktop"] .vh-hero .hero-dots .dot {
   width: 8px; height: 8px; padding: 0; border: none; border-radius: 99px;
-  background: rgba(255, 255, 255, .34); transition: width .25s ease, background .2s ease;
+  background: rgba(255, 255, 255, .34); transition: width .32s cubic-bezier(.32, .72, 0, 1), background .2s ease;
 }
 :root[data-platform="desktop"] .vh-hero .hero-dots .dot.active { width: 28px; background: #fff; }
 
@@ -1038,7 +1060,7 @@
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-shade {
   background:
     linear-gradient(90deg, rgba(5, 8, 12, .94) 0%, rgba(5, 8, 12, .78) 20%, rgba(5, 8, 12, .38) 46%, rgba(5, 8, 12, .05) 72%, transparent 100%),
-    linear-gradient(0deg, #f3f5f9 0%, rgba(5, 8, 12, .74) 9%, rgba(5, 8, 12, .3) 24%, transparent 50%),
+    linear-gradient(0deg, var(--amb-bg, #f3f5f9) 0%, var(--amb-bg, #f3f5f9) 6%, color-mix(in srgb, var(--amb-bg, #f3f5f9) 74%, transparent) 20%, color-mix(in srgb, var(--amb-bg, #f3f5f9) 30%, transparent) 42%, transparent 66%),
     linear-gradient(180deg, rgba(5, 8, 12, .55) 0%, rgba(5, 8, 12, .1) 16%, transparent 30%);
 }
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row { margin-top: 20px; }
@@ -1077,15 +1099,12 @@
   --glass-blur: blur(26px) saturate(185%) brightness(1.02);
 }
 
-/* 背景：更柔和的氛围光 + 暗角 */
+/* 背景：整页即环境底色（海报主色的深色版，随轮播平滑过渡），与 hero 底部无缝衔接 */
 :root[data-platform="desktop"] .app-shell {
-  background:
-    radial-gradient(1100px 640px at 82% -6%, rgba(16, 185, 176, .055), transparent 62%),
-    radial-gradient(900px 600px at 4% 100%, rgba(59, 130, 246, .045), transparent 64%),
-    var(--d-bg);
+  background: var(--amb-bg, var(--d-bg));
 }
-:root[data-platform="desktop"] .ambient { opacity: .17; filter: blur(130px) saturate(1.25); inset: -18%; }
-:root[data-platform="desktop"][data-theme="light"] .ambient { opacity: .07; }
+/* 桌面端不显示模糊海报层：保持整页均匀深色，避免与 hero 渐隐处产生色差（示例图观感） */
+:root[data-platform="desktop"] .ambient { display: none; }
 :root[data-platform="desktop"][data-player="mpv"] .app-shell { background: transparent !important; }
 
 /* ---------- 顶部固定条：透明容器，内部元素各自为玻璃胶囊 ---------- */
@@ -1567,12 +1586,13 @@
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row {
   position: relative; z-index: 3; margin-top: 6px;
 }
-/* Hero 底部过渡更干净：紧贴页面底色，不露硬边 */
+/* Hero 底部过渡更干净：紧贴页面底色，不露硬边（铺开板块：文字区更暗、过渡更柔和）
+   底部渐隐到环境底色 --amb-bg，与整页染色无缝衔接（示例图效果） */
 :root[data-platform="desktop"] .vh-hero-shade {
   background:
-    linear-gradient(90deg, rgba(5, 8, 12, .96) 0%, rgba(5, 8, 12, .84) 20%, rgba(5, 8, 12, .46) 46%, rgba(5, 8, 12, .08) 72%, transparent 100%),
-    linear-gradient(0deg, var(--d-bg) 0%, rgba(5, 8, 12, .86) 8%, rgba(5, 8, 12, .38) 26%, transparent 54%),
-    linear-gradient(180deg, rgba(5, 8, 12, .6) 0%, rgba(5, 8, 12, .12) 16%, transparent 30%);
+    linear-gradient(90deg, rgba(5, 8, 12, .95) 0%, rgba(5, 8, 12, .85) 20%, rgba(5, 8, 12, .6) 38%, rgba(5, 8, 12, .2) 60%, transparent 82%),
+    linear-gradient(0deg, var(--amb-bg, var(--d-bg)) 0%, var(--amb-bg, var(--d-bg)) 6%, color-mix(in srgb, var(--amb-bg, #0a0d12) 78%, transparent) 20%, color-mix(in srgb, var(--amb-bg, #0a0d12) 36%, transparent) 42%, transparent 72%),
+    linear-gradient(180deg, rgba(5, 8, 12, .44) 0%, rgba(5, 8, 12, .08) 18%, transparent 34%);
 }
 
 /* 快捷分类 chips：克制的单层胶囊（去渐变/重投影/上浮，图标与文字同色系） */
@@ -1635,14 +1655,48 @@
   animation: vhHeroIn .9s cubic-bezier(.32, .72, 0, 1) both;
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  display: block;
   position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  /* 底部渐变：0–45% 透明露海报，70% 底色 45%，88% 底色 85%，100% 底色 100%；
+     终点与页面背景同一个 --amb-bg 变量，交界处零接缝（多段 stops 避免明显分界带） */
   background:
-    linear-gradient(90deg, rgba(5, 8, 12, .94) 0%, rgba(5, 8, 12, .78) 22%, rgba(5, 8, 12, .32) 50%, rgba(5, 8, 12, .04) 78%, transparent 100%),
-    linear-gradient(0deg, var(--d-bg) 0%, rgba(5, 8, 12, .86) 7%, rgba(5, 8, 12, .34) 26%, transparent 56%),
-    linear-gradient(180deg, rgba(5, 8, 12, .34) 0%, transparent 20%);
+    linear-gradient(180deg,
+      transparent 0%,
+      transparent 45%,
+      color-mix(in srgb, var(--amb-bg, var(--d-bg)) 45%, transparent) 70%,
+      color-mix(in srgb, var(--amb-bg, var(--d-bg)) 85%, transparent) 88%,
+      var(--amb-bg, var(--d-bg)) 100%);
+}
+/* 左侧文字压暗：独立层并在底部前淡出（否则残余暗色会压暗渐变终点，形成水平接缝线） */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(5, 8, 12, .52) 0%, rgba(5, 8, 12, .26) 28%, transparent 54%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 82%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 82%);
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
-  padding-bottom: clamp(104px, 12vh, 136px);
+  padding-bottom: clamp(64px, 8vh, 96px);
+  animation: vhInfoIn .55s cubic-bezier(.22, .72, 0, 1) both;
+}
+@keyframes vhInfoIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* 拖动轮播：海报跟随手指位移，相邻海报从另一侧滑入；底色由 JS 每帧连续插值 */
+:root[data-platform="desktop"] .home > .vh-hero { touch-action: pan-y; user-select: none; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg { transition: transform .28s cubic-bezier(.32, .72, 0, 1); }
+:root[data-platform="desktop"] .home > .vh-hero[data-dragging="1"] .vh-hero-bg {
+  animation: none !important; transition: none;
+  transform: translateX(var(--vh-drag, 0px)) scale(1.02);
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next {
+  animation: none !important; transition: none; z-index: 0;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next[data-dir="1"] {
+  transform: translateX(calc(100% + var(--vh-drag, 0px))) scale(1.02);
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next[data-dir="-1"] {
+  transform: translateX(calc(-100% + var(--vh-drag, 0px))) scale(1.02);
 }
 :root[data-platform="desktop"] .home .vh-hero-arrow {
   display: grid; place-items: center; position: absolute; top: 50%; transform: translateY(-50%);
@@ -1687,11 +1741,12 @@
 :root[data-platform="desktop"] .icon-cell-name { font-size: 11px; }
 
 /* ==========================================================================
-   v1.23：Hero 始终占满整个窗口（内联高度兜底，不受任何媒体查询 / 缩放影响）；
+   Hero 作为首页顶部「铺开」的板块：海报铺满整块宽度、标题叠加其上，
+   下方横排（继续观看等）轻微上叠，首屏即可见，界面和谐不独占整屏。
    启动缓存读取阶段显示轻量品牌启动页，避免先闪现残缺分类
    ========================================================================== */
 :root[data-platform="desktop"] .home > .vh-hero {
-  height: 100vh !important; min-height: 600px !important; max-height: none !important;
+  height: clamp(460px, 62vh, 680px) !important; min-height: 0 !important; max-height: none !important;
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg { background-position: center 28%; }
 

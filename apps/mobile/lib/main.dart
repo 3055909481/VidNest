@@ -649,7 +649,8 @@ class _HeroCarousel extends StatefulWidget {
 }
 
 class _HeroCarouselState extends State<_HeroCarousel> {
-  final _controller = PageController(viewportFraction: 0.92);
+  // 全幅海报背景轮播：不留相邻卡片缝隙，海报直接铺满作为背景
+  final _controller = PageController(viewportFraction: 1.0);
   int _index = 0;
 
   @override
@@ -663,9 +664,8 @@ class _HeroCarouselState extends State<_HeroCarousel> {
     final p = VidPalette.of(context);
     return Column(
       children: [
-        const SizedBox(height: 6),
         SizedBox(
-          height: 250,
+          height: 300,
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.items.length,
@@ -703,77 +703,66 @@ class _HeroSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: GestureDetector(
-        onTap: onTap,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (url.isNotEmpty)
-                Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
-              else
-                const DecoratedBox(
-                  decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1B2333), Color(0xFF0E1118)])),
-                ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.black.withValues(alpha: 0.28), Colors.black.withValues(alpha: 0.86)],
-                    stops: const [0.2, 0.58, 1],
-                  ),
-                ),
+    // 海报直接铺满整个轮播区域作为背景；信息叠加其上，无播放/更多按钮
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (url.isNotEmpty)
+            Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+          else
+            const DecoratedBox(
+              decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1B2333), Color(0xFF0E1118)])),
+            ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.black.withValues(alpha: 0.2), Colors.black.withValues(alpha: 0.82)],
+                stops: const [0.28, 0.62, 1],
               ),
-              Positioned(
-                left: 18,
-                right: 18,
-                bottom: 16,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 18,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(color: VidColors.accent.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(6)),
-                          child: Text(item.kind == 'episode' ? '剧集' : '电影',
-                              style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                        ),
-                        if (item.year != null) ...[
-                          const SizedBox(width: 8),
-                          Text('${item.year}', style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
-                        ],
-                        if (item.rating != null) ...[
-                          const SizedBox(width: 8),
-                          const Icon(Icons.star_rounded, color: VidColors.gold, size: 14),
-                          const SizedBox(width: 2),
-                          Text(item.rating!.toStringAsFixed(1), style: const TextStyle(color: VidColors.gold, fontSize: 12, fontWeight: FontWeight.w700)),
-                        ],
-                      ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(color: VidColors.accent.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(6)),
+                      child: Text(item.kind == 'episode' ? '剧集' : '电影',
+                          style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
                     ),
-                    const SizedBox(height: 8),
-                    Text(item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -0.4)),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 18),
-                        const SizedBox(width: 6),
-                        const Text('查看详情并播放', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                      ],
-                    ),
+                    if (item.year != null) ...[
+                      const SizedBox(width: 8),
+                      Text('${item.year}', style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ],
+                    if (item.rating != null) ...[
+                      const SizedBox(width: 8),
+                      const Icon(Icons.star_rounded, color: VidColors.gold, size: 14),
+                      const SizedBox(width: 2),
+                      Text(item.rating!.toStringAsFixed(1), style: const TextStyle(color: VidColors.gold, fontSize: 12, fontWeight: FontWeight.w700)),
+                    ],
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -0.4)),
+                const SizedBox(height: 8),
+                const Text('查看详情 ›', style: TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

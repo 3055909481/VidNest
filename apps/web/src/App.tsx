@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
 } from './api'
@@ -19,6 +19,7 @@ import { applyServerName, serverDisplayName, serverNameApplied } from './storage
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
 import { buildCategoryRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
+import { applyAmbient, buildPalette, extractAmbient, mixPalette, paletteFromHex, peekAmbient, type AmbientPalette } from './ambientColor'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
 import SettingsSubPage from './SettingsSubPage'
@@ -270,15 +271,44 @@ export default function App() {
   const hero = heroes[heroIndex % Math.max(1, heroes.length)]
   useEffect(() => {
     const root = document.documentElement
-    root.dataset.theme = cfg.preferences.theme === 'auto' ? 'dark' : cfg.preferences.theme
-    const idx = heroes.length ? heroIndex % heroes.length : 0
-    root.style.setProperty('--accent', PALETTE[idx % PALETTE.length])
-  }, [cfg.preferences.theme, heroIndex, heroes.length])
+    const theme = cfg.preferences.theme === 'auto' ? 'dark' : cfg.preferences.theme
+    root.dataset.theme = theme
+    const light = theme === 'light'
+    let active = true
+
+    const applyFallback = () => {
+      if (!active) return
+      const idx = heroes.length ? heroIndex % heroes.length : 0
+      // 取色失败兜底：固定色板（与海报无关的保底配色）
+      const pal = paletteFromHex(PALETTE[idx % PALETTE.length])
+      applyAmbient(root, buildPalette(pal, light))
+    }
+
+    const url = hero ? backdropOf(hero) : ''
+    // 已缓存：立即切换，由 CSS transition 平滑过渡到新色调
+    const cached = peekAmbient(url)
+    if (cached) {
+      applyAmbient(root, buildPalette(cached, light))
+      return
+    }
+    // 未缓存：保持当前色调直到取色完成，避免先闪固定色板造成跳色
+    void extractAmbient(url).then((src) => {
+      if (!active) return
+      if (src) applyAmbient(root, buildPalette(src, light))
+      else applyFallback()
+    })
+    return () => { active = false }
+  }, [cfg.preferences.theme, heroIndex, heroes.length, hero])
+  // 后台预热全部轮播海报的主色，切换时直接命中缓存，颜色过渡即时且平滑
   useEffect(() => {
-    if (heroes.length < 2) return
-    const t = window.setInterval(() => setHeroIndex((i) => (i + 1) % heroes.length), 7000)
-    return () => clearInterval(t)
-  }, [heroes.length])
+    const id = window.setTimeout(() => {
+      for (const h of heroes) {
+        const u = backdropOf(h)
+        if (u) void extractAmbient(u)
+      }
+    }, 600)
+    return () => clearTimeout(id)
+  }, [heroes])
 
   const logout = useCallback(() => {
     void api.logout().catch(() => {})
@@ -715,7 +745,10 @@ export default function App() {
               <span>{activeName}</span>
             </button>
             <span className="vh-spacer" />
+            {/* 桌面端右侧操作区：搜索 / 服务器切换 / 设置 / 更多（Windows 习惯：logo 左、操作右） */}
             <button className="vh-circle vh-search-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><IconSearch size={18} /></button>
+            <button className="vh-circle vh-top-action" onClick={() => setMenu('account')} aria-label="切换媒体库 / 服务器" title="切换媒体库 / 服务器"><IconServer size={18} /></button>
+            <button className="vh-circle vh-top-action" onClick={() => switchTab('settings')} aria-label="设置" title="设置"><IconSettings size={18} /></button>
             <button className="vh-circle" onClick={() => setMenu('more')} aria-label="更多"><IconMore size={19} /></button>
           </>
         ) : tab === 'discover' ? (
@@ -1048,6 +1081,92 @@ function HomePage(props: {
     return () => window.clearInterval(timer)
   }, [heroes.length, heroIndex, heroPaused, setHeroIndex])
 
+  // 拖拽/滑动轮播：底色按位移比例在相邻两张海报主色之间连续插值（类似 Pager 偏移驱动）
+  const heroRef = useRef<HTMLElement | null>(null)
+  const heroDrag = useRef<{ id: number; startX: number; dx: number; dir: number; moved: boolean } | null>(null)
+  const skipHeroClick = useRef(false)
+  const [dragDir, setDragDir] = useState(0)
+
+  const paletteAt = (idx: number): AmbientPalette => {
+    const len = heroes.length || 1
+    const i = ((idx % len) + len) % len
+    const light = document.documentElement.dataset.theme === 'light'
+    const url = heroes[i] ? backdropOf(heroes[i]) : ''
+    const src = peekAmbient(url)
+    return buildPalette(src ?? paletteFromHex(PALETTE[i % PALETTE.length]), light)
+  }
+
+  const finishHeroDrag = (commit: boolean) => {
+    const d = heroDrag.current
+    heroDrag.current = null
+    const el = heroRef.current
+    el?.removeAttribute('data-dragging')
+    el?.style.removeProperty('--vh-drag')
+    const root = document.documentElement
+    root.removeAttribute('data-amb-drag')
+    setDragDir(0)
+    setHeroPaused(false)
+    if (!d) return
+    if (d.moved) {
+      skipHeroClick.current = true
+      window.setTimeout(() => { skipHeroClick.current = false }, 360)
+    }
+    if (commit && d.moved && heroes.length > 1) {
+      // 提交切换：新海报的主色由 App 的 effect 写入，CSS 会从拖拽中间色平滑过渡到目标色
+      const len = heroes.length
+      setHeroIndex((((heroIndex + d.dir) % len) + len) % len)
+    } else {
+      // 回弹：底色从中间色平滑回到当前海报
+      applyAmbient(root, paletteAt(heroIndex))
+    }
+  }
+
+  const onHeroPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (heroes.length < 2 || e.button !== 0) return
+    if ((e.target as Element | null)?.closest('button')) return
+    heroDrag.current = { id: e.pointerId, startX: e.clientX, dx: 0, dir: 0, moved: false }
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
+    setHeroPaused(true)
+  }
+
+  const onHeroPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const d = heroDrag.current
+    if (!d || d.id !== e.pointerId) return
+    const dx = e.clientX - d.startX
+    d.dx = dx
+    if (!d.moved) {
+      if (Math.abs(dx) <= 6) return
+      d.moved = true
+    }
+    const dir = dx < 0 ? 1 : -1
+    if (dir !== d.dir) {
+      d.dir = dir
+      setDragDir(dir)
+    }
+    const w = e.currentTarget.clientWidth || 1200
+    const t = Math.min(1, Math.abs(dx) / w)
+    e.currentTarget.setAttribute('data-dragging', '1')
+    e.currentTarget.style.setProperty('--vh-drag', `${dx}px`)
+    const root = document.documentElement
+    root.setAttribute('data-amb-drag', '1')
+    applyAmbient(root, mixPalette(paletteAt(heroIndex), paletteAt(heroIndex + dir), t))
+  }
+
+  const onHeroPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
+    const d = heroDrag.current
+    if (!d || d.id !== e.pointerId) return
+    try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* noop */ }
+    const w = e.currentTarget.clientWidth || 1200
+    const commit = Math.abs(d.dx) > Math.min(140, w * 0.16)
+    finishHeroDrag(commit)
+  }
+
+  const onHeroPointerCancel = (e: ReactPointerEvent<HTMLElement>) => {
+    const d = heroDrag.current
+    if (!d || d.id !== e.pointerId) return
+    finishHeroDrag(false)
+  }
+
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
@@ -1089,8 +1208,20 @@ function HomePage(props: {
 
   return (
     <div className="home">
-      {hero && <section className="vh-hero" style={{ height: '100vh', minHeight: '600px' }} onClick={() => onOpen(hero)}
-        onMouseEnter={() => setHeroPaused(true)} onMouseLeave={() => setHeroPaused(false)}>
+      {hero && <section ref={heroRef} className="vh-hero"
+        onClick={() => { if (skipHeroClick.current) { skipHeroClick.current = false; return } onOpen(hero) }}
+        role="button" tabIndex={0} aria-label={`查看《${hero.title}》详情`}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(hero) } }}
+        onMouseEnter={() => setHeroPaused(true)} onMouseLeave={() => { if (!heroDrag.current) setHeroPaused(false) }}
+        onPointerDown={onHeroPointerDown} onPointerMove={onHeroPointerMove}
+        onPointerUp={onHeroPointerUp} onPointerCancel={onHeroPointerCancel}
+        data-dragging={dragDir !== 0 ? '1' : '0'}>
+        {dragDir !== 0 && (() => {
+          const len = heroes.length || 1
+          const ti = (((heroIndex + dragDir) % len) + len) % len
+          const th = heroes[ti]
+          return th ? <div className="vh-hero-bg vh-hero-bg-next" data-dir={dragDir} style={{ backgroundImage: `url(${backdropOf(th)})` }} /> : null
+        })()}
         <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         <div className="vh-hero-shade" aria-hidden="true" />
         {heroes.length > 1 && <>
@@ -1099,7 +1230,7 @@ function HomePage(props: {
           <button type="button" className="vh-hero-arrow next" aria-label="下一张"
             onClick={(e) => { e.stopPropagation(); setHeroIndex((heroIndex + 1) % heroes.length) }}>›</button>
         </>}
-        <div className="vh-hero-info">
+        <div key={`info-${hero.id}`} className="vh-hero-info">
           <div className="vh-hero-kicker">{heroes.length > 1 ? '本周热门 · 精选推荐' : '精选推荐'}</div>
           <h1 className="vh-hero-title">{hero.title}</h1>
           <div className="vh-hero-meta">
@@ -1108,19 +1239,8 @@ function HomePage(props: {
             <span>{hero.kind === 'episode' ? '电视剧' : '电影'}</span>
             {hero.genres?.slice(0, 2).map((g) => <span className="pill" key={g}>{g}</span>)}
           </div>
-          <p className="vh-hero-overview">{hero.overview || '点击海报查看详情与播放。'}</p>
-          <div className="vh-hero-actions">
-            <button className="vh-hero-play" onClick={(e) => { e.stopPropagation(); onPlay(hero) }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8v14.4L19.2 12z" /></svg>
-              <span>播放</span>
-            </button>
-            <button className="vh-hero-more" onClick={(e) => { e.stopPropagation(); onOpen(hero) }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" /><path d="M12 10.6v5.4M12 7.6v.2" />
-              </svg>
-              <span>更多信息</span>
-            </button>
-          </div>
+          <p className="vh-hero-overview">{hero.overview || '点击查看影片详情与播放。'}</p>
+          <span className="vh-hero-hint" aria-hidden="true">查看详情 ›</span>
         </div>
         {heroes.length > 1 && <div className="hero-dots">
           {heroes.map((h, i) => (
