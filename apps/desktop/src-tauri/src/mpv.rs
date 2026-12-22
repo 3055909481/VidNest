@@ -189,7 +189,9 @@ fn spawn_mpv(app: &AppHandle, state: &MpvState) -> Result<(Child, String), Strin
         "--no-terminal".to_string(),
         "--idle=yes".to_string(),
         "--force-window=yes".to_string(),
-        "--input-ipc-server".to_string(), pipe.clone(),
+        // Windows 版 mpv 只接受 `--opt=value` 写法：拆成两个参数会让 mpv 直接退出(1)，
+        // 导致 IPC 管道永不出现 → mpv_open 失败 → 播放页黑屏 00:00/00:00
+        format!("--input-ipc-server={}", pipe),
         format!("--title={}", WINDOW_TITLE),
         "--no-border".to_string(),
         "--no-osc".to_string(),
@@ -226,6 +228,21 @@ async fn connect_pipe(app: AppHandle, state: Arc<MpvState>, pipe: String) -> Res
         match ClientOptions::new().open(&pipe) {
             Ok(c) => break c,
             Err(e) => {
+                // mpv 启动后立即退出（参数错误 / 显卡驱动不支持等）时立刻报错，不再白等 6 秒超时
+                if let Ok(mut g) = lock_state(&state) {
+                    let exited = match g.child.as_mut() {
+                        Some(child) => child.try_wait().ok().flatten(),
+                        None => None,
+                    };
+                    if let Some(status) = exited {
+                        g.child = None;
+                        g.pid = None;
+                        return Err(format!(
+                            "mpv 启动后立即退出（{}）：请检查 mpv.exe 是否完整及显卡驱动是否支持 D3D11",
+                            status
+                        ));
+                    }
+                }
                 if tokio::time::Instant::now() >= deadline {
                     return Err(format!("无法连接 mpv IPC（{}）：{}", pipe, e));
                 }
@@ -497,6 +514,9 @@ pub async fn mpv_open(
 
     let mut load = vec![Value::String("loadfile".into()), Value::String(url), Value::String("replace".into())];
     if opts.start_sec > 0.5 {
+        // loadfile <url> <flags> <index> <options>：第 3 个参数是列表插入位置(-1)，
+        // start=... 必须放第 4 个参数；放第 3 个会被 mpv 判为 invalid parameter 而不播放
+        load.push(Value::from(-1));
         load.push(Value::String(format!("start={:.3}", opts.start_sec)));
     }
     send_line(&st, json!({ "command": load }))?;
