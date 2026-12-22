@@ -199,6 +199,9 @@ fn spawn_mpv(app: &AppHandle, state: &MpvState) -> Result<(Child, String), Strin
         "--no-input-builtin-bindings".to_string(),
         "--no-window-dragging".to_string(),
         "--focus-on=never".to_string(),
+        // 禁止 mpv 在载入/切换视频时把自身窗口改回视频原始分辨率（如 1280x720）：
+        // 画面窗口必须始终贴合透明主窗口，否则会缩成一块小画面、周围露出后面的其他窗口
+        "--auto-window-resize=no".to_string(),
         "--hwdec=auto-safe".to_string(),
         "--vo=gpu-next".to_string(),
         "--gpu-api=d3d11".to_string(),
@@ -266,6 +269,7 @@ async fn connect_pipe(app: AppHandle, state: Arc<MpvState>, pipe: String) -> Res
     for (id, name) in OBSERVED {
         let _ = tx.send(json!({ "command": ["observe_property", id, name] }).to_string());
     }
+    let state_for_sync = state.clone();
     tokio::spawn(async move {
         let mut lines = BufReader::new(read_half).lines();
         loop {
@@ -274,7 +278,17 @@ async fn connect_pipe(app: AppHandle, state: Arc<MpvState>, pipe: String) -> Res
                     let line = line.trim();
                     if line.is_empty() { continue; }
                     if let Ok(v) = serde_json::from_str::<Value>(line) {
-                        if v.get("event").is_some() {
+                        if let Some(ev) = v.get("event").and_then(|e| e.as_str()) {
+                            // 载入完成/视频分辨率变化后，把画面窗口重新贴回主窗口客户区（防尺寸/位置漂移）
+                            if matches!(ev, "file-loaded" | "video-reconfig") {
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let st = state_for_sync.clone();
+                                    let w = win.clone();
+                                    let _ = app.run_on_main_thread(move || {
+                                        win::sync_for_window(&w, &st);
+                                    });
+                                }
+                            }
                             let _ = app.emit(EVENT_NAME, &v);
                         }
                     }
