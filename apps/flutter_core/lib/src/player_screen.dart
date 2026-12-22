@@ -1,9 +1,11 @@
-// 沉浸式播放器：iOS 风自绘控制层（video_player 内核），支持触屏手势与 Android TV 遥控器
+// 沉浸式播放器：iOS 风自绘控制层（media_kit / libmpv 内核），支持触屏手势与 Android TV 遥控器
 import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit_video/media_kit_video.dart' show NoVideoControls, Video;
+
+import 'player_engine.dart';
 
 import 'app_state.dart';
 import 'media_utils.dart';
@@ -24,7 +26,7 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  VideoPlayerController? _controller;
+  VidPlayerController? _controller;
   bool _loading = true;
   String? _error;
   bool _locked = false;
@@ -68,23 +70,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
     try {
       final ticket = await widget.state.resolveTicket(widget.item);
-      final controller = VideoPlayerController.networkUrl(
-        Uri.parse(ticket.url),
-        httpHeaders: ticket.headers,
-      );
-      _controller = controller;
-      await controller.initialize();
-      final dur = controller.value.duration.inMilliseconds;
       final saved = widget.state.cfg.playback[widget.item.id];
-      if (saved != null && saved.positionMs > 5000 && dur > 0 && saved.positionMs < dur * 0.95) {
-        await controller.seekTo(Duration(milliseconds: saved.positionMs));
+      final startMs = saved?.positionMs ?? 0;
+      // media_kit（libmpv）内核：支持 MKV/HEVC/AC3/DTS 等格式，续播起点直接交给内核
+      final controller = await VidPlayerController.open(
+        ticket.url,
+        headers: ticket.headers,
+        start: startMs > 5000 ? Duration(milliseconds: startMs) : null,
+        rate: _speed,
+      );
+      if (!mounted) {
+        controller.dispose();
+        return;
       }
-      await controller.setPlaybackSpeed(_speed);
-      await controller.play();
-      if (!mounted) return;
-      setState(() => _loading = false);
+      _controller = controller;
       controller.addListener(_onValue);
+      if (controller.value.hasError) {
+        setState(() {
+          _loading = false;
+          _error = controller.value.errorDescription ?? '播放出错';
+        });
+        return;
+      }
+      setState(() => _loading = false);
       _scheduleHide();
+      _saveTimer?.cancel();
       _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
     } catch (e) {
       if (!mounted) return;
@@ -107,7 +117,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (v.hasError && !_loading && _error == null) {
       setState(() => _error = v.errorDescription ?? '播放出错');
     }
-    final completed = v.duration > Duration.zero && v.position >= v.duration - const Duration(milliseconds: 400);
+    final completed = v.isCompleted || (v.duration > Duration.zero && v.position >= v.duration - const Duration(milliseconds: 400));
     if (completed && !_completedHandled) {
       _completedHandled = true;
       widget.state.updatePlayback(widget.item.id, v.duration.inMilliseconds, v.duration.inMilliseconds, played: true);
@@ -321,7 +331,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
           Center(
             child: AspectRatio(
               aspectRatio: controller.value.aspectRatio == 0 ? 16 / 9 : controller.value.aspectRatio,
-              child: VideoPlayer(controller),
+              child: Video(
+                controller: controller.videoController,
+                controls: NoVideoControls,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
           // 顶部渐变
@@ -402,7 +416,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
           // 中央播放/暂停
           if (!_locked)
-            ValueListenableBuilder<VideoPlayerValue>(
+            ValueListenableBuilder<VidPlayerValue>(
               valueListenable: controller,
               builder: (context, v, _) {
                 final showCenter = !v.isPlaying || v.isBuffering || _completedHandled;
@@ -448,7 +462,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     alignment: Alignment.bottomCenter,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                      child: ValueListenableBuilder<VideoPlayerValue>(
+                      child: ValueListenableBuilder<VidPlayerValue>(
                         valueListenable: controller,
                         builder: (context, v, _) {
                           final durMs = v.duration.inMilliseconds;
@@ -541,12 +555,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  double _bufferedFraction(VideoPlayerValue v, int durMs) {
-    if (durMs <= 0 || v.buffered.isEmpty) return 0;
-    var end = 0;
-    for (final r in v.buffered) {
-      if (r.end.inMilliseconds > end) end = r.end.inMilliseconds;
-    }
+  double _bufferedFraction(VidPlayerValue v, int durMs) {
+    if (durMs <= 0) return 0;
+    final end = v.buffer.inMilliseconds;
+    if (end <= 0) return 0;
     return (end / durMs).clamp(0.0, 1.0);
   }
 

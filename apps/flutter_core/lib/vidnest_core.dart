@@ -13,6 +13,7 @@ export 'src/home_sections.dart';
 export 'src/login_page.dart';
 export 'src/media_utils.dart';
 export 'src/models.dart';
+export 'src/player_engine.dart';
 export 'src/player_screen.dart';
 export 'src/server_form.dart';
 export 'src/server_gateway.dart';

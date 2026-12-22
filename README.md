@@ -227,13 +227,13 @@ git tag -a v1.4.0 -m "VidNest v1.4.0" && git push origin v1.4.0
 | P1 私有品牌 | 飞牛 / 绿联 / 极空间 / KinoFlow 会依次尝试兼容路径（`/System/Info/Public`、`/emby/...`、`/jellyfin/...`），兼容模式可直连；原生私有接口未公开文档，不做猜测实现，界面给出对应操作路径（绿联媒体服务器开关与 9443、飞牛兼容层、极空间 SMB/WebDAV）并推荐改用文件层或自定义适配器。 |
 | P2 自定义适配器 | 新增「自定义适配器（高级）」类型：用 JSON 声明登录、库列表、条目、播放地址、海报地址模板（`{{username}} {{password}} {{token}} {{libraryId}} {{itemId}} {{base}}`，`|url` 编码），纯声明式 HTTP 映射、不执行脚本；带校验、示例模板、表单编辑与测试连接；随账号配置同步。 |
 
-**暂不实现（需要原生内核或第三方服务，浏览器端硬做就是假功能）**：libmpv/FVP 播放内核、补帧与 Anime4K 超分、ASS 图形字幕特效、弹弹play 聚合弹幕、Bangumi 同步/新番日历、JS 插件沙盒、多线程下载与分段预取。后续阶段 B/C 将优先做能在当前架构真实落地的部分（本地 XML/JSON 弹幕渲染、下载管理 UI、应用内更新检查、外挂字幕增强等）。
+**暂不实现（需要额外原生扩展或第三方服务，浏览器端硬做就是假功能）**：补帧与 Anime4K 超分、ASS 图形字幕特效、弹弹play 聚合弹幕、Bangumi 同步/新番日历、JS 插件沙盒、多线程下载与分段预取。后续阶段 B/C 将优先做能在当前架构真实落地的部分（本地 XML/JSON 弹幕渲染、下载管理 UI、应用内更新检查、外挂字幕增强等）。
 
 
 ## 已知限制
 
 - Android 手机/TV APK 由 `release.yml` 在打 tag 时构建并附加到 Release（默认 debug 签名，可安装；正式上架签名仍需配置 keystore）；当前不发布 iOS / macOS / Linux 客户端与服务端裸二进制
-- 桌面端（Tauri 2）仅复用 Web 前端，未实现本地文件直读 / mpv sidecar
+- 桌面端（Tauri 2）复用 Web 前端并内置 mpv sidecar（Windows 原生内核，安装包内含 mpv.exe）；Android 手机 / Android TV 使用 media_kit（libmpv）内核（支持 MKV / HEVC / AC3 / DTS 等格式，替代此前 video_player/ExoPlayer 内核）
 - HLS 媒体令牌 2 小时（直连 15 分钟）过期后播放器未自动续期：长时间暂停后需重新播放（重新换取令牌）
 - 多实例部署需共享 Redis；内存缓存模式下 access 黑名单与登录限流仅对单实例有效（refresh 吊销/重放检测走数据库，多实例一致）
 - 远程源回环源桥依赖 ffmpeg/ffprobe 与 server 同机/同容器可访问 `127.0.0.1`；源桥不可用时回退为整文件下载到转码目录（无大小上限）
