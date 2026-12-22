@@ -184,7 +184,9 @@ class VinBrandIcon extends StatelessWidget {
   final int color;
   final double size;
   final double fontSize;
-  const VinBrandIcon({super.key, required this.text, required this.color, this.size = 38, this.fontSize = 15});
+  /// 自定义服务器图标地址（Emby 图标库 / 自定义 URL）；加载失败自动回退品牌图标
+  final String? iconUrl;
+  const VinBrandIcon({super.key, required this.text, required this.color, this.size = 38, this.fontSize = 15, this.iconUrl});
 
   @override
   Widget build(BuildContext context) {
@@ -206,14 +208,24 @@ class VinBrandIcon extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: _brandAssetKeys.contains(key)
-            ? Image.asset(
-                'packages/vidnest_core/assets/brands/$key.png',
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.medium,
-                errorBuilder: (_, __, ___) => fallback,
-              )
-            : fallback,
+        child: () {
+          final base = _brandAssetKeys.contains(key)
+              ? Image.asset(
+                  'packages/vidnest_core/assets/brands/$key.png',
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.medium,
+                  errorBuilder: (_, __, ___) => fallback,
+                )
+              : fallback;
+          final custom = (iconUrl ?? '').trim();
+          if (custom.isEmpty) return base;
+          return Image.network(
+            custom,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, __, ___) => base,
+          );
+        }(),
       ),
     );
   }

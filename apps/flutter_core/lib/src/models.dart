@@ -114,6 +114,8 @@ class MediaServer {
   String? userId;
   /// 服务器返回的展示名（如 Emby 的 ServerName）。
   String? serverName;
+  /// 自定义服务器图标地址（Emby 图标库 / 自定义 URL；空则使用默认品牌图标）
+  String? icon;
   Map<String, dynamic>? adapter;
   int addedAt;
 
@@ -133,6 +135,7 @@ class MediaServer {
     this.enabled = true,
     this.userId,
     this.serverName,
+    this.icon,
     this.adapter,
     int? addedAt,
   }) : addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
@@ -153,6 +156,7 @@ class MediaServer {
         enabled: asBool(j['enabled'], true),
         userId: j['user_id'] == null ? null : str(j['user_id']),
         serverName: j['server_name'] == null ? null : str(j['server_name']),
+        icon: j['icon'] == null ? null : str(j['icon']),
         adapter: j['adapter'] is Map ? Map<String, dynamic>.from(j['adapter'] as Map) : null,
         addedAt: asInt(j['addedAt']),
       );
@@ -173,6 +177,7 @@ class MediaServer {
         'enabled': enabled,
         if (userId != null) 'user_id': userId,
         if (serverName != null && serverName!.isNotEmpty) 'server_name': serverName,
+        if (icon != null && icon!.isNotEmpty) 'icon': icon,
         if (adapter != null) 'adapter': adapter,
         'addedAt': addedAt,
       };
@@ -193,6 +198,7 @@ class MediaServer {
     bool? enabled,
     String? userId,
     String? serverName,
+    String? icon,
     Map<String, dynamic>? adapter,
     int? addedAt,
   }) =>
@@ -212,6 +218,7 @@ class MediaServer {
         enabled: enabled ?? this.enabled,
         userId: userId ?? this.userId,
         serverName: serverName ?? this.serverName,
+        icon: icon ?? this.icon,
         adapter: adapter ?? this.adapter,
         addedAt: addedAt ?? this.addedAt,
       );

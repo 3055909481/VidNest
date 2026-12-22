@@ -53,7 +53,11 @@ List<String> _rawGenreList(Map<String, dynamic> x) {
 
 /// 选择服务器展示名：带鉴权的 /System/Info 是 Dashboard 的友好名称（可含 emoji / 特殊字符）；
 /// 部分 Emby 版本 / 反代的 /System/Info/Public 会回落主机名（如 这只猫emby），因此 Info 优先、Public 兜底。
-String pickServerName(String publicName, String infoName) {
+String pickServerName(String publicName, String infoName, {String configName = ''}) {
+  // Dashboard 的友好服务器名称真正保存在 /System/Configuration.ServerName（可含 emoji），优先它；
+  // /System/Info 是派生视图（部分版本/反代只回主机名），最后用 Public 兜底。
+  final cfg = decodeXmlEntities(configName).trim();
+  if (cfg.isNotEmpty) return cfg;
   final info = decodeXmlEntities(infoName).trim();
   if (info.isNotEmpty) return info;
   return decodeXmlEntities(publicName).trim();
@@ -516,7 +520,15 @@ class HttpMediaServerGateway implements MediaServerGateway {
     } catch (e) {
       if (e is ServerException && e.message.contains('401')) rethrow;
     }
-    serverName = pickServerName(serverName, infoName);
+    var configName = '';
+    try {
+      final r = await _send('$base/System/Configuration', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        final j = await _json(r, '读取服务器配置');
+        configName = str(j['ServerName']);
+      }
+    } catch (_) {}
+    serverName = pickServerName(serverName, infoName, configName: configName);
 
     if (userId.isEmpty) {
       try {
@@ -758,7 +770,20 @@ Future<String> fetchRemoteServerName(
         }
       } catch (_) {}
     }
-    return pickServerName(publicName, infoName);
+    var configName = '';
+    if (token.isNotEmpty) {
+      try {
+        final r = await c
+            .get(Uri.parse('$base/System/Configuration'),
+                headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId))
+            .timeout(const Duration(seconds: 8));
+        if (r.statusCode >= 200 && r.statusCode < 300) {
+          final j = jsonDecode(utf8.decode(r.bodyBytes));
+          configName = j is Map ? str(j['ServerName']) : '';
+        }
+      } catch (_) {}
+    }
+    return pickServerName(publicName, infoName, configName: configName);
   } catch (_) {
     return '';
   } finally {

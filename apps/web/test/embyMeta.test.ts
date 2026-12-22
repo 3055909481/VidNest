@@ -71,4 +71,8 @@ test('pickServerName：带鉴权 Info 的友好名称优先于 Public（Public �
   // HTML 实体 / 前后空白
   assert.equal(pickServerName('host', ' &#x8FD9;只猫🐱Emby '), '这只猫🐱Emby')
   assert.equal(pickServerName('', ''), '')
+  // 管理员读到的 /System/Configuration.ServerName 优先级最高
+  assert.equal(pickServerName('host', 'host', '这只猫🐱Emby'), '这只猫🐱Emby')
+  assert.equal(pickServerName('host', '这只猫🐱Emby', ''), '这只猫🐱Emby')
+  assert.equal(pickServerName('host', '', '这只猫🐱Emby'), '这只猫🐱Emby')
 })

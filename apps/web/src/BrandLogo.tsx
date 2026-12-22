@@ -263,13 +263,30 @@ export function brandLabel(brand: string): string {
   return (BRANDS[brand] || BRANDS.other).label
 }
 
-export default function BrandLogo({ brand, className, size = 24, style }: {
+export function BrandLogoView({ brand, className, size = 24, style, src }: {
   brand: string; className?: string; size?: number; style?: CSSProperties
+  /** 自定义服务器图标地址（优先于品牌图标；加载失败自动回退默认图标） */
+  src?: string
 }) {
   const key = BRANDS[brand] ? brand : 'other'
   const b = BRANDS[key]
   const [failedKey, setFailedKey] = useState<string | null>(null)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const cls = className ? `brand-logo ${className}` : 'brand-logo'
+  const custom = (src || '').trim()
+
+  if (custom && failedSrc !== custom) {
+    return (
+      <span
+        className={cls}
+        role="img"
+        aria-label={b.label}
+        style={{ ['--bl-size' as string]: `${size}px`, ...style }}
+      >
+        <img src={custom} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setFailedSrc(custom)} />
+      </span>
+    )
+  }
 
   if (REAL_ICONS.has(key) && failedKey !== key) {
     return (
@@ -299,3 +316,5 @@ export default function BrandLogo({ brand, className, size = 24, style }: {
     </svg>
   )
 }
+
+export default BrandLogoView

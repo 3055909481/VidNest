@@ -12,6 +12,7 @@ import {
 import PopupMenu, { type MenuItem } from './PopupMenu'
 import { IconChevronLeft, IconClose } from './uiIcons'
 import BrandLogo from './BrandLogo'
+import IconPicker from './IconPicker'
 
 const PICK_GROUPS: { title: string; kinds: ServerKind[] }[] = [
   { title: '主流媒体服务器', kinds: ['emby', 'jellyfin', 'plex'] },
@@ -19,8 +20,8 @@ const PICK_GROUPS: { title: string; kinds: ServerKind[] }[] = [
   { title: '高级', kinds: ['custom'] },
 ]
 
-function BrandTile({ kind, large }: { kind: ServerKind; large?: boolean }) {
-  return <BrandLogo brand={kind} size={large ? 46 : 34} className={`vh-icon srv-brand ${large ? 'lg' : ''}`} />
+function BrandTile({ kind, large, icon }: { kind: ServerKind; large?: boolean; icon?: string }) {
+  return <BrandLogo brand={kind} src={icon} size={large ? 46 : 34} className={`vh-icon srv-brand ${large ? 'lg' : ''}`} />
 }
 
 export default function ServersPage(props: {
@@ -42,6 +43,8 @@ export default function ServersPage(props: {
   const [error, setError] = useState('')
   const [ok, setOk] = useState('')
   const [cardMenu, setCardMenu] = useState<MediaServer | null>(null)
+  const [icon, setIcon] = useState('')
+  const [iconPickOpen, setIconPickOpen] = useState(false)
 
   const spec = serverSpecOf(kind)
   const auth = authChoiceOf(spec, form)
@@ -51,6 +54,8 @@ export default function ServersPage(props: {
     const sp = serverSpecOf(k)
     setKind(k)
     setEditingId(existing?.id ?? null)
+    setIcon(existing?.icon || '')
+    setIconPickOpen(false)
     if (existing) {
       setForm(serverFormFrom(existing))
       setAdvOpen(k === 'custom' || !!existing.path || existing.scheme !== sp.defaultScheme || String(existing.port) !== sp.defaultPort)
@@ -91,7 +96,7 @@ export default function ServersPage(props: {
     e.preventDefault()
     const bad = validateServerForm(kind, form)
     if (bad) { setError(bad); return }
-    onSave(serverFormDraft(kind, form), editingId || undefined)
+    onSave({ ...serverFormDraft(kind, form), icon: icon.trim() || undefined }, editingId || undefined)
     setView('list'); setError(''); setOk('')
   }
 
@@ -191,6 +196,21 @@ export default function ServersPage(props: {
               )}
             </section>
 
+            <section className="srv-card srv-icon-card">
+              <div className="srv-card-title">服务器图标</div>
+              <div className="srv-icon-pick">
+                <BrandTile kind={kind} large icon={icon} />
+                <div className="srv-icon-pick-info">
+                  <strong>{icon ? '已选择自定义图标' : '默认品牌图标'}</strong>
+                  <small title={icon}>{icon || '可从 Emby 图标库（Emby-icon-collection / Fileball）选择，或填写自定义图标地址'}</small>
+                </div>
+                <div className="srv-icon-pick-actions">
+                  <button type="button" className="icon-mini-btn" onClick={() => setIconPickOpen(true)}>{icon ? '更换图标' : '选择图标'}</button>
+                  {icon && <button type="button" className="icon-mini-btn" onClick={() => setIcon('')}>恢复默认</button>}
+                </div>
+              </div>
+            </section>
+
             <details className="help-panel srv-guide">
               <summary>怎么获取地址与登录凭据？</summary>
               <p>{spec.help}</p>
@@ -251,6 +271,9 @@ export default function ServersPage(props: {
             </div>
             <div className="hint srv-footnote">{CORS_NOTE}</div>
           </div>
+          {iconPickOpen && (
+            <IconPicker value={icon} kind={kind} onPick={setIcon} onClose={() => setIconPickOpen(false)} />
+          )}
         </form>
       </div>
     )
@@ -330,7 +353,7 @@ export default function ServersPage(props: {
               return (
                 <button className={`vh-server-card ${s.kind === 'emby' || s.kind === 'jellyfin' ? '' : 'plain'} ${s.enabled === false ? 'disabled' : ''}`}
                   key={s.id} onClick={() => onRefresh(s)} onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
-                  <div className="vh-sicon srv-card-icon"><BrandTile kind={s.kind} /></div>
+                  <div className="vh-sicon srv-card-icon"><BrandTile kind={s.kind} icon={s.icon} /></div>
                   <h3>{serverDisplayName(s)}</h3>
                   <div className="url">{serverBase(s)}</div>
                   <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div>

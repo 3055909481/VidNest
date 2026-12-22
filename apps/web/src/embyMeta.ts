@@ -98,7 +98,15 @@ export function decodeXmlEntities(raw: string): string {
  * 选择服务器展示名：带鉴权的 /System/Info 是 Dashboard 的「友好名称」（可含 emoji / 特殊字符）；
  * 部分 Emby 版本/反代的 /System/Info/Public 会回落主机名（如 这只猫emby），因此 Info 优先、Public 兜底。
  */
-export function pickServerName(publicName: string | undefined | null, infoName: string | undefined | null): string {
+export function pickServerName(
+  publicName: string | undefined | null,
+  infoName: string | undefined | null,
+  configName?: string | undefined | null,
+): string {
+  // Dashboard「友好服务器名称」真正持久化在 /System/Configuration.ServerName（可能含 emoji）；
+  // /System/Info 是派生视图，部分版本/反代只回落到主机名（如 这只猫emby）；Public 最后兜底。
+  const cfg = decodeXmlEntities(String(configName || '')).trim()
+  if (cfg) return cfg
   const info = decodeXmlEntities(String(infoName || '')).trim()
   if (info) return info
   return decodeXmlEntities(String(publicName || '')).trim()

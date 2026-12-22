@@ -557,6 +557,9 @@ void main() {
       expect(pickServerName('', '客厅 Emby'), '客厅 Emby');
       expect(pickServerName('host', ' &#x8FD9;只猫🐱Emby '), '这只猫🐱Emby');
       expect(pickServerName('', ''), '');
+      // /System/Configuration 的 ServerName 优先级最高
+      expect(pickServerName('host', 'host', configName: '这只猫🐱Emby'), '这只猫🐱Emby');
+      expect(pickServerName('host', '这只猫🐱Emby', configName: ''), '这只猫🐱Emby');
     });
 
     test('Emby Episode：优先使用 Series 海报与 SeriesId showId，并合并剧集分类', () {
@@ -600,5 +603,16 @@ void main() {
       expect(ep.backdrop, contains('maxWidth=2560'));
       expect(ep.poster, contains('maxHeight=440'));
     });
+  });
+
+  test('MediaServer 自定义图标字段随配置往返保留', () {
+    final ms = MediaServer(
+      id: 'ms-icon', name: '客厅 Emby', kind: ServerKind.emby,
+      host: '192.168.1.10', port: 8096, scheme: 'http',
+      icon: 'https://example.com/emby-cat.png',
+    );
+    final back = MediaServer.fromJson(ms.toJson());
+    expect(back.icon, 'https://example.com/emby-cat.png');
+    expect(back.copyWith(serverName: '这只猫🐱Emby').icon, 'https://example.com/emby-cat.png');
   });
 }

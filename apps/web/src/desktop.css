@@ -1609,3 +1609,79 @@
 :root[data-platform="desktop"] .home .vh-quick:active {
   background: rgba(255, 255, 255, .12);
 }
+
+/* ==========================================================================
+   v1.22 首页：全屏背景 Hero + 左右切图 + 媒体库分类快捷入口 + 图标选择器桌面适配
+   ========================================================================== */
+
+/* Hero 直接铺满窗口（贴顶、贴边、无边框），顶栏胶囊悬浮在背景上 */
+:root[data-platform="desktop"] .content.tab-home { padding-top: 0 !important; }
+:root[data-platform="desktop"] .home { padding-left: 0; padding-right: 0; }
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] {
+  background: transparent !important;
+  border-bottom-color: transparent !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero {
+  width: 100%; margin: 0 0 10px; padding: 0; border: none; border-radius: 0;
+  height: clamp(600px, 84vh, 960px); min-height: 0;
+  box-shadow: none; overflow: hidden;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg {
+  position: absolute; inset: 0; z-index: 0;
+  background-size: cover; background-position: center 24%;
+  transform: scale(1.02);
+  animation: vhHeroIn .9s cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(5, 8, 12, .94) 0%, rgba(5, 8, 12, .78) 22%, rgba(5, 8, 12, .32) 50%, rgba(5, 8, 12, .04) 78%, transparent 100%),
+    linear-gradient(0deg, var(--d-bg) 0%, rgba(5, 8, 12, .86) 7%, rgba(5, 8, 12, .34) 26%, transparent 56%),
+    linear-gradient(180deg, rgba(5, 8, 12, .34) 0%, transparent 20%);
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
+  padding-bottom: clamp(104px, 12vh, 136px);
+}
+:root[data-platform="desktop"] .home .vh-hero-arrow {
+  display: grid; place-items: center; position: absolute; top: 50%; transform: translateY(-50%);
+  z-index: 5; width: 46px; height: 46px; padding: 0 0 3px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .18); background: rgba(8, 12, 18, .36);
+  color: #fff; font-size: 28px; font-weight: 300; line-height: 1; cursor: pointer;
+  backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
+  opacity: 0; transition: opacity .2s ease, background .2s ease, transform .2s ease;
+}
+:root[data-platform="desktop"] .home .vh-hero-arrow.prev { left: clamp(14px, 1.6vw, 26px); }
+:root[data-platform="desktop"] .home .vh-hero-arrow.next { right: clamp(14px, 1.6vw, 26px); }
+:root[data-platform="desktop"] .home > .vh-hero:hover .vh-hero-arrow { opacity: .92; }
+:root[data-platform="desktop"] .home .vh-hero-arrow:hover { background: rgba(255, 255, 255, .2); transform: translateY(-50%) scale(1.04); }
+
+/* 媒体库分类快捷入口（方块卡片，横滑） */
+:root[data-platform="desktop"] .home .vh-cat-section { margin-bottom: 30px; }
+:root[data-platform="desktop"] .home .vh-cat-section .vh-row-head { align-items: baseline; gap: 14px; }
+:root[data-platform="desktop"] .home .vh-cat-tiles {
+  padding: 4px clamp(32px, 4vw, 72px) 12px; gap: 16px;
+}
+:root[data-platform="desktop"] .home .vh-cat-tile { flex: 0 0 clamp(168px, 13.5vw, 210px); }
+:root[data-platform="desktop"] .home .vh-cat-cover {
+  border-radius: 16px; aspect-ratio: 16 / 9;
+  border: 1px solid rgba(255, 255, 255, .07);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .32);
+  transition: transform .22s cubic-bezier(.32, .72, 0, 1), box-shadow .22s ease, border-color .22s ease;
+}
+:root[data-platform="desktop"] .home .vh-cat-tile:hover .vh-cat-cover {
+  transform: translateY(-3px); border-color: rgba(255, 255, 255, .16);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .42);
+}
+:root[data-platform="desktop"] .home .vh-cat-label { left: 12px; right: 10px; bottom: 10px; }
+:root[data-platform="desktop"] .home .vh-cat-label strong { font-size: 14px; }
+:root[data-platform="desktop"] .home .vh-cat-label small { font-size: 11px; }
+:root[data-platform="desktop"][data-theme="light"] .home .vh-cat-cover { border-color: rgba(15, 23, 42, .08); box-shadow: 0 10px 26px rgba(15, 23, 42, .12); }
+
+/* 分类行紧跟快捷 chips 后，间距更舒适 */
+:root[data-platform="desktop"] .home .vh-cat-section + .vh-row { margin-top: 2px; }
+
+/* 图标选择器在桌面的圆角与滚动条 */
+:root[data-platform="desktop"] .icon-pack-scroll { scrollbar-width: thin; }
+:root[data-platform="desktop"] .icon-cell-name { font-size: 11px; }

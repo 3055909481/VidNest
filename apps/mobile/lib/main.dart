@@ -1306,7 +1306,7 @@ class _ServerCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  VinBrandIcon(text: sp.brandText, color: sp.brandColor, size: 42, fontSize: 17),
+                  VinBrandIcon(text: sp.brandText, color: sp.brandColor, size: 42, fontSize: 17, iconUrl: server.icon),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

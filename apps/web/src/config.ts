@@ -20,6 +20,8 @@ export interface MediaServer {
   name: string
   /** 服务器最近一次返回的真实名称（Emby ServerName / Plex friendlyName，可含 emoji / 特殊字符）；用于自动名与旧缓存名更新 */
   serverName?: string
+  /** 自定义服务器图标地址（Emby 图标库 / 自定义 URL；空则使用默认品牌图标） */
+  icon?: string
   kind: 'emby' | 'jellyfin' | 'plex' | 'fnos' | 'ugnas' | 'zspace' | 'kinoflow' | 'custom' | 'other'
   host: string
   port: number

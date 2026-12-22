@@ -1031,7 +1031,7 @@ class _TvServerCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    VinBrandIcon(text: sp.brandText, color: sp.brandColor, size: 50, fontSize: 21),
+                    VinBrandIcon(text: sp.brandText, color: sp.brandColor, size: 50, fontSize: 21, iconUrl: server.icon),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(

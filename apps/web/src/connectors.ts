@@ -586,6 +586,15 @@ async function serverCall(ms: MediaServer, path: string, token = '', init?: { me
   return checked(r, '影视服务器请求')
 }
 
+/**
+ * 读取外部文本（图标库 JSON 等）：复用「直连（Tauri 原生 / fetch）→ 同源连接桥」通道，自动绕过浏览器 CORS。
+ */
+export async function fetchRemoteText(url: string): Promise<string> {
+  const r = await call({ url, method: 'GET', headers: { Accept: 'application/json,text/plain,*/*' } })
+  if (r.status < 200 || r.status >= 300) throw new Error(`请求失败：HTTP ${r.status}`)
+  return r.body || ''
+}
+
 async function embyToken(ms: MediaServer): Promise<string> {
   if (ms.token) return ms.token
   if (ms.auth_mode === 'token') throw new Error('请选择 API 密钥 / 令牌并填写')
@@ -664,7 +673,15 @@ export async function fetchServerName(ms: MediaServer, token: string): Promise<s
       const j = (await serverCall(ms, '/System/Info', token)).json()
       infoName = String(j?.ServerName || j?.FriendlyName || '')
     } catch { /* 未登录/接口受限时保留 Public 结果 */ }
-    return pickServerName(publicName, infoName)
+    let configName = ''
+    if ((token || '').trim()) {
+      try {
+        // 管理员令牌可读 /System/Configuration：ServerName 才是 Dashboard 里真正保存的友好名称（可含 emoji）
+        const j = (await serverCall(ms, '/System/Configuration', token)).json()
+        if (j && typeof j === 'object' && typeof j.ServerName === 'string') configName = j.ServerName
+      } catch { /* 非管理员 / 接口受限 */ }
+    }
+    return pickServerName(publicName, infoName, configName)
   } catch {
     return ''
   }

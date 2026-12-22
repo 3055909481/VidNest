@@ -615,7 +615,7 @@ export default function App() {
           <span className="d-brand-name">VidNest</span>
           <span className="d-brand-sep" aria-hidden="true" />
           <span className="d-lib-badge" aria-hidden="true">{activeLibrary
-            ? <BrandLogo brand={activeLibrary.kind} className="d-lib-logo" />
+            ? <BrandLogo brand={activeLibrary.kind} src={activeLibrary.icon} className="d-lib-logo" />
             : <IconFolder size={14} />}</span>
           <span className="d-lib-name">{activeName}</span>
           <span className="d-lib-caret" aria-hidden="true"><IconChevronDown size={14} /></span>
@@ -627,7 +627,7 @@ export default function App() {
           <>
             <button className="vh-account" onClick={() => setMenu('account')}>
               <span className="vh-avatar lib">{activeLibrary
-                ? <BrandLogo brand={activeLibrary.kind} className="vh-avatar-logo" />
+                ? <BrandLogo brand={activeLibrary.kind} src={activeLibrary.icon} className="vh-avatar-logo" />
                 : <IconFolder size={15} />}</span>
               <span>{activeName}</span>
             </button>
@@ -955,6 +955,7 @@ function HomePage(props: {
   const visible = sections.filter((s) => s.visible)
   const categoryRows = buildCategoryRows(all)
   const genreNames = new Set(categoryRows.map((r) => r.name))
+  const hasLibraryRows = categoryRows.some((r) => r.source === 'library')
 
   // Netflix 式自动轮播：悬停暂停，7 秒切换；单张或手动切换后重新计时
   const [heroPaused, setHeroPaused] = useState(false)
@@ -1009,6 +1010,12 @@ function HomePage(props: {
         onMouseEnter={() => setHeroPaused(true)} onMouseLeave={() => setHeroPaused(false)}>
         <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
         <div className="vh-hero-shade" aria-hidden="true" />
+        {heroes.length > 1 && <>
+          <button type="button" className="vh-hero-arrow prev" aria-label="上一张"
+            onClick={(e) => { e.stopPropagation(); setHeroIndex((heroIndex - 1 + heroes.length) % heroes.length) }}>‹</button>
+          <button type="button" className="vh-hero-arrow next" aria-label="下一张"
+            onClick={(e) => { e.stopPropagation(); setHeroIndex((heroIndex + 1) % heroes.length) }}>›</button>
+        </>}
         <div className="vh-hero-info">
           <div className="vh-hero-kicker">{heroes.length > 1 ? '本周热门 · 精选推荐' : '精选推荐'}</div>
           <h1 className="vh-hero-title">{hero.title}</h1>
@@ -1060,6 +1067,32 @@ function HomePage(props: {
           })}
         </div>
       </section>}
+
+
+      {categoryRows.length >= 2 && (
+        <section className="vh-row vh-cat-section">
+          <div className="vh-row-head">
+            <h2>{hasLibraryRows ? '媒体库' : '分类'}</h2>
+            <span className="vh-row-note">点击分类卡片，快速查看该分类的全部影片</span>
+          </div>
+          <div className="vh-cat-tiles">
+            {categoryRows.slice(0, 18).map((row) => {
+              const cover = row.items.find((i) => backdropOf(i)) || row.items[0]
+              const coverUrl = cover ? (backdropOf(cover) || posterOf(cover)) : ''
+              return (
+                <button type="button" className="vh-cat-tile" key={`tile-${row.source}-${row.name}`}
+                  title={`${row.name} · ${row.items.length} 部`}
+                  onClick={() => onSection(`cat:${row.source}:${row.name}`)}>
+                  <span className="vh-cat-cover">
+                    {coverUrl ? <img src={coverUrl} alt="" loading="lazy" /> : null}
+                    <span className="vh-cat-label"><strong>{row.name}</strong><small>{row.items.length} 部</small></span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {categoryRows.map((row) => (
         <section className="vh-row" key={`cat-${row.source}-${row.name}`}>
