@@ -1997,26 +1997,26 @@
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-meta,
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-actions { justify-content: flex-end; }
 
-/* ==========================================================================
-   审阅修复（PR #11 合并前）：
-   1) tv-navrow 默认隐藏（移动 Web 不出现未样式化按钮行，桌面端规则 display:flex 仍生效）
-   2) 恢复搜索入口：取消隐藏 .d-search-pill（原先桌面只剩 Ctrl+K 快捷键，无可见搜索入口）
-   3) 双行顶栏：非滚动时渐变加深保证 tabs 白字可读；普通页 content 顶部留白 88→136，避免页面标题被顶栏遮挡
-   4) Hero 标题真正右下：.vh-hero-info 是 flex 列子项（非绝对定位），left/right 对 relative 无效，
-      改 align-self:flex-end + flex 列右对齐；右侧压暗镜像原左侧，保证亮海报上可读
-   ========================================================================== */
-.tv-navrow { display: none; }
-:root[data-platform="desktop"] .d-search-pill { display: flex !important; }
-:root[data-platform="desktop"] .topbar {
-  background: linear-gradient(180deg, rgba(4, 7, 11, .84) 0%, rgba(4, 7, 11, .58) 56%, rgba(4, 7, 11, 0) 100%);
+/* TV 顶栏复刻 v2：隐藏旧胶囊/圆钮，图标动作行 */
+:root[data-platform="desktop"] .topbar .d-brand-pill,
+:root[data-platform="desktop"] .topbar .d-search-pill,
+:root[data-platform="desktop"] .topbar .vh-account,
+:root[data-platform="desktop"] .topbar .vh-circle,
+:root[data-platform="desktop"] .topbar .vh-title,
+:root[data-platform="desktop"] .topbar .vh-logo,
+:root[data-platform="desktop"] .topbar .vh-top-link { display: none !important; }
+:root[data-platform="desktop"] .tv-actions {
+  order: 9; flex-basis: 100%; display: flex; align-items: center; gap: 6px;
 }
-:root[data-platform="desktop"] .content { padding-top: 136px; }
-:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
-  align-self: flex-end; margin-left: auto;
-  width: min(660px, 56vw); max-width: none;
-  display: flex; flex-direction: column; align-items: flex-end;
+:root[data-platform="desktop"] .tv-clock { color: #fff; font-size: 19px; font-weight: 600; margin-right: 10px; }
+:root[data-platform="desktop"] .tv-brand { color: #fff; font-size: 20px; font-weight: 800; margin-left: 8px; }
+:root[data-platform="desktop"] .tv-sep { width: 1px; height: 22px; background: rgba(255,255,255,.35); margin: 0 10px; }
+:root[data-platform="desktop"] .tv-icon, :root[data-platform="desktop"] .tv-source {
+  display: inline-flex; align-items: center; gap: 7px; background: none; border: none; cursor: pointer;
+  color: #fff; font-size: 15px; font-weight: 600; padding: 8px 10px; border-radius: 10px; white-space: nowrap;
 }
-:root[data-platform="desktop"] .home > .vh-hero .vh-hero-kicker { justify-content: flex-end; }
-:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
-  background: linear-gradient(270deg, rgba(0, 0, 0, .46) 0%, rgba(0, 0, 0, .22) 26%, transparent 50%);
-}
+:root[data-platform="desktop"] .tv-icon span:last-child { display: none; }
+:root[data-platform="desktop"] .tv-icon:hover { background: rgba(255,255,255,.18); }
+:root[data-platform="desktop"] .tv-icon:hover span:last-child { display: inline; }
+:root[data-platform="desktop"] .tv-source { background: rgba(255,255,255,.14); }
+:root[data-platform="desktop"] .tv-glyph { font-size: 21px; line-height: 1; }
