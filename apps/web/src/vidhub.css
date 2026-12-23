@@ -179,7 +179,14 @@ body { background: var(--vh-bg); }
 .help-panel { background: var(--vh-card); border: none; border-radius: 12px; padding: 12px 14px; }
 .help-panel summary { color: var(--vh-teal); }
 .chip { background: var(--vh-card-2); border: none; color: var(--vh-text); border-radius: 999px; padding: 7px 13px; font-size: 12px; }
-.chip.active { background: var(--vh-teal); color: #fff; }
+/* active chip 不用环境色整块填充：取色可能是亮黄/亮绿，白字完全看不清。
+   改为环境色浅底 + 亮色字 + 环境色描边，任何取色下都可读。 */
+.chip.active {
+  background: color-mix(in srgb, var(--vh-teal) 22%, transparent);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vh-teal) 65%, transparent);
+  font-weight: 600;
+}
 .link { background: none; border: none; color: var(--vh-teal); font-size: 13px; }
 
 /* ---------- 覆盖层 / 播放器 / 详情 ---------- */
