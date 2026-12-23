@@ -1125,13 +1125,6 @@ class _SourcesTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [VinCircleButton(icon: Icons.add_rounded, onTap: () => onAdd(), tooltip: '添加存储')],
-          ),
-        ),
         Expanded(
           child: sources.isEmpty
               ? SingleChildScrollView(
@@ -1274,13 +1267,6 @@ class _ServersTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [VinCircleButton(icon: Icons.add_rounded, onTap: () => onAdd(), tooltip: '添加服务器')],
-          ),
-        ),
         if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: _ImportBanner(state: state)),
         Expanded(
           child: servers.isEmpty

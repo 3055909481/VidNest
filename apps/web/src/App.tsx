@@ -772,9 +772,6 @@ export default function App() {
           </>
         ) : tab === 'servers' ? (
           <>
-            <button className="vh-top-btn vh-add-server" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1) }} aria-label="添加服务器">
-              <span className="vh-plus">＋</span><span className="vh-add-text">添加服务器</span>
-            </button>
             <span className="vh-title">影视服务器</span>
             <span className="vh-spacer" />
             <button className="vh-circle" onClick={() => setMenu('servers')} aria-label="服务器菜单"><IconMore size={19} /></button>
