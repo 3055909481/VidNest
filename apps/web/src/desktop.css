@@ -1961,3 +1961,38 @@
   width: calc(100vw + 48px);
   margin-left: calc(50% - 50vw - 24px);
 }
+
+/* TV 式布局（参考 TV 端，左右镜像）：隐藏侧边栏，双行顶栏靠右，时钟/品牌靠左由 brand pill 承担 */
+:root[data-platform="desktop"] .tabbar,
+:root[data-platform="desktop"] .vh-side-toggle,
+:root[data-platform="desktop"] .d-search-pill { display: none !important; }
+:root[data-platform="desktop"] .topbar {
+  left: 0 !important; height: auto; flex-wrap: wrap; align-content: flex-start;
+  padding: 18px 40px 10px; background: linear-gradient(180deg, rgba(0,0,0,.5), transparent);
+  backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: none;
+}
+:root[data-platform="desktop"] .topbar[data-scrolled="1"] {
+  background: rgba(10,13,18,.88); backdrop-filter: blur(22px) saturate(150%);
+}
+:root[data-platform="desktop"] .tv-navrow {
+  order: 10; flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-top: 10px;
+}
+:root[data-platform="desktop"] .tv-tabs { display: flex; gap: 22px; }
+:root[data-platform="desktop"] .tv-tab {
+  background: none; border: none; cursor: pointer; color: rgba(255,255,255,.72);
+  font-size: 19px; font-weight: 600; padding: 7px 16px; border-radius: 10px;
+}
+:root[data-platform="desktop"] .tv-tab:hover { color: #fff; background: rgba(255,255,255,.14); }
+:root[data-platform="desktop"] .tv-tab.active { color: #fff; font-weight: 800; background: rgba(255,255,255,.16); }
+:root[data-platform="desktop"] .tv-subtabs { display: flex; gap: 10px; }
+:root[data-platform="desktop"] .tv-subtab {
+  background: none; border: none; cursor: pointer; color: rgba(255,255,255,.75);
+  font-size: 15.5px; font-weight: 600; padding: 5px 14px; border-radius: 9px;
+}
+:root[data-platform="desktop"] .tv-subtab.active { color: #fff; font-weight: 800; background: rgba(255,255,255,.22); }
+/* Hero 标题镜像到右下 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
+  left: auto; right: clamp(32px, 4vw, 72px); align-items: flex-end; text-align: right;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-meta,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-actions { justify-content: flex-end; }

@@ -267,7 +267,9 @@ export default function App() {
     const ms = cfg.media_servers.find((m) => m.id === serverIdOf(it))
     return !ms || ms.enabled !== false
   }), [cfg.library_index, cfg.media_servers])
-  const heroes = useMemo(() => pickHeroes(items, 5), [items])
+  const [homeFav, setHomeFav] = useState(false)
+  const homeItems = useMemo(() => homeFav ? items.filter((it) => cfg.playback[it.id]?.favorite) : items, [items, homeFav, cfg.playback])
+  const heroes = useMemo(() => pickHeroes(homeItems, 5), [homeItems])
   const hero = heroes[heroIndex % Math.max(1, heroes.length)]
   useEffect(() => {
     const root = document.documentElement
@@ -332,22 +334,22 @@ export default function App() {
       const cut = rest.indexOf(':')
       const source = (cut > 0 ? rest.slice(0, cut) : 'genre') as 'library' | 'tag' | 'genre'
       const name = cut > 0 ? rest.slice(cut + 1) : rest
-      return categoryBrowseItems(items, name, source)
+      return categoryBrowseItems(homeItems, name, source)
     }
     if (id.startsWith('genre:')) {
       const name = id.slice('genre:'.length)
-      return dedupeBrowseItems(items.filter((i) => (i.genres || []).some((g) => typeof g === 'string' && g.trim() === name)))
+      return dedupeBrowseItems(homeItems.filter((i) => (i.genres || []).some((g) => typeof g === 'string' && g.trim() === name)))
     }
     switch (id) {
-      case 'recent': return [...items].sort((a, b) => b.addedAt - a.addedAt)
-      case 'movies': return dedupeBrowseItems(items.filter((i) => i.kind === 'movie'))
-      case 'shows': return dedupeBrowseItems(items.filter((i) => i.kind === 'episode'))
-      case 'unwatched': return items.filter((i) => !playback[i.id]?.played)
+      case 'recent': return [...homeItems].sort((a, b) => b.addedAt - a.addedAt)
+      case 'movies': return dedupeBrowseItems(homeItems.filter((i) => i.kind === 'movie'))
+      case 'shows': return dedupeBrowseItems(homeItems.filter((i) => i.kind === 'episode'))
+      case 'unwatched': return homeItems.filter((i) => !playback[i.id]?.played)
       case 'animation':
       case 'documentary':
       case 'variety':
-        return items.filter((i) => matchesGenreSection(i.genres, id))
-      default: return items
+        return homeItems.filter((i) => matchesGenreSection(i.genres, id))
+      default: return homeItems
     }
   }
 
@@ -426,10 +428,10 @@ export default function App() {
       setServerError('')
       setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '开始读取', detail: `${serverDisplayName(ms)}（${ms.scheme}://${ms.host}:${ms.port}${ms.path || ''}）` }]))
     }
-    const mergeBatch = (items: LibraryItem[]) => {
+    const mergeBatch = (homeItems: LibraryItem[]) => {
       update((d) => {
         const byId = new Map(d.library_index.map((i) => [i.id, i]))
-        for (const it of items) byId.set(it.id, it)
+        for (const it of homeItems) byId.set(it.id, it)
         d.library_index = [...byId.values()]
       }, []) // 批次不推云端，结束后统一推一次
     }
@@ -784,6 +786,19 @@ export default function App() {
             <button className="vh-circle" onClick={() => setMenu('account')} aria-label="账号与同步"><IconUser size={18} /></button>
           </>
         )}
+        <div className="tv-navrow">
+          <nav className="tv-tabs" aria-label="主导航">
+            {([['home', '媒体库'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
+              <button key={id} className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
+            ))}
+          </nav>
+          {tab === 'home' && (
+            <div className="tv-subtabs">
+              <button className={!homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(false)}>首页</button>
+              <button className={homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(true)}>收藏</button>
+            </div>
+          )}
+        </div>
       </header>
       <nav className="tabbar" aria-label="主导航">
         <div className="side-brand" aria-hidden="true">
