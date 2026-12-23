@@ -9,6 +9,7 @@ const tvAppVersion = '1.11.0';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  initVidPlayer(); // 初始化 media_kit（libmpv）播放内核
   final storage = await openAppStorage();
   runApp(VidNestTvApp(state: VidNestAppState(storage: storage)));
 }

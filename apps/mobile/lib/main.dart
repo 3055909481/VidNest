@@ -8,6 +8,7 @@ import 'package:vidnest_core/vidnest_core.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  initVidPlayer(); // 初始化 media_kit（libmpv）播放内核
   final storage = await openAppStorage();
   final state = VidNestAppState(storage: storage);
   runApp(VidNestApp(state: state));
