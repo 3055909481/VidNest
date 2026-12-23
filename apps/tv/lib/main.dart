@@ -235,12 +235,15 @@ class _TvShellState extends State<TvShell> {
                   color: _ambientBase ?? VidColors.bg,
                 ),
               ),
+              // 顶栏浮在内容之上（VidHub 式）：媒体库 Hero 出血到顶，导航压在海报上；
+              // 非媒体库页给内容留出顶栏高度
               SafeArea(
-                child: Column(
+                child: Stack(
                   children: [
-                    _buildTopBar(context),
-                    Expanded(
-                      child: IndexedStack(
+                    Positioned.fill(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: _tab == 0 ? 0 : 84),
+                        child: IndexedStack(
                         index: _tab,
                         children: [
                           _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase),
@@ -248,6 +251,22 @@ class _TvShellState extends State<TvShell> {
                           _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
                           _TvSettingsTab(state: state, onToast: _toast),
                         ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.black.withValues(alpha: _tab == 0 ? 0.45 : 0.0), Colors.transparent],
+                          ),
+                        ),
+                        child: _buildTopBar(context),
                       ),
                     ),
                   ],
@@ -463,7 +482,7 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    final heroH = (MediaQuery.of(context).size.height * 0.58).clamp(380.0, 540.0).toDouble();
+    final heroH = (MediaQuery.of(context).size.height * 0.74).clamp(460.0, 720.0).toDouble();
     return SizedBox(
         height: heroH,
         child: TvFocusable(
@@ -564,9 +583,11 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                   ),
                   if (widget.items.length > 1)
                     Positioned(
-                      right: VidSpace.pageTv,
-                      bottom: 44,
+                      left: 0,
+                      right: 0,
+                      bottom: 22,
                       child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: List.generate(widget.items.length, (i) {
                           final active = i == _index;
                           return AnimatedContainer(
@@ -765,14 +786,10 @@ class _TvHomeTab extends StatelessWidget {
 
     if (items.isEmpty) {
       return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(52, 40, 52, 40),
+        padding: const EdgeInsets.fromLTRB(52, 128, 52, 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('媒体库', style: TextStyle(color: Colors.white, fontSize: 46, fontWeight: FontWeight.w800, letterSpacing: -1)),
-            const SizedBox(height: 8),
-            const Text('把影视服务器和网盘汇成一面海报墙', style: TextStyle(color: VidColors.muted, fontSize: 18)),
-            const SizedBox(height: 42),
             ClipRRect(
               borderRadius: BorderRadius.circular(30),
               child: Container(
@@ -831,21 +848,6 @@ class _TvHomeTab extends StatelessWidget {
     return CustomScrollView(
       physics: const BouncingScrollPhysics(),
       slivers: [
-        SliverToBoxAdapter(
-          child: _TvPageTitle(
-            title: '媒体库',
-            subtitle: '${items.length} 部影片 · ${cfg.mediaServers.length} 个媒体来源',
-            trailing: [
-              if (state.importing) ...[
-                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: VidColors.accentBright)),
-                const SizedBox(width: 10),
-                Text(state.importStep ?? '正在刷新…', style: const TextStyle(color: VidColors.accentBright, fontSize: 15)),
-                const SizedBox(width: 20),
-              ],
-              TvActionButton(label: '添加服务器', icon: Icons.add_rounded, primary: false, onTap: () => onAddServer()),
-            ],
-          ),
-        ),
         if (heroItems.isNotEmpty)
           SliverToBoxAdapter(
             child: _TvHeroCarousel(
