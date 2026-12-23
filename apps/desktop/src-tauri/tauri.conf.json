@@ -45,7 +45,9 @@
     ],
     "windows": {
       "nsis": {
-        "installerHooks": "./hooks.nsh"
+        "installerHooks": "./hooks.nsh",
+        "installerIcon": "icons/installer.ico",
+        "uninstallerIcon": "icons/installer.ico"
       }
     }
   }
