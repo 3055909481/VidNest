@@ -58,3 +58,9 @@ apps/tv/build/
 
 # Bundled native binaries (mpv sidecar downloaded in CI)
 apps/desktop/src-tauri/binaries/
+
+# Android signing (fixed keystore lives in GitHub Secrets / local only)
+*.jks
+*.keystore
+apps/mobile/android/key.properties
+apps/tv/android/key.properties
