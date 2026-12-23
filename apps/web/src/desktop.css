@@ -1882,3 +1882,15 @@
   font-size: clamp(34px, 3.4vw, 54px);
   text-wrap: balance;
 }
+
+/* Hero 高度收一档：超宽屏下 64vh 时 cover 裁切过重，画面左右/上下都缺一块；
+   56vh 让 16:9 背图露出更多。左侧压暗回调到 .38 保亮海报上标题可读。 */
+:root[data-platform="desktop"] .home > .vh-hero {
+  height: clamp(480px, 56vh, 680px) !important; min-height: 480px !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg {
+  background-position: center 32%;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
+  background: linear-gradient(90deg, rgba(0, 0, 0, .38), rgba(0, 0, 0, .16) 28%, transparent 46%);
+}
