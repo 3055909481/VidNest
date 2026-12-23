@@ -1826,3 +1826,46 @@
   pointer-events: none;
 }
 :root[data-platform="desktop"] .home .poster-card:hover .poster-box::after { opacity: 1; transform: scale(1); }
+
+/* ==========================================================================
+   Windows Hero 打磨（2026-12-23 实机截图反馈）：
+   左侧压暗过重形成空洞、模糊副本在下半部糊成马赛克块、底部过渡带偏硬。
+   只调桌面端参数，不动结构与移动端。
+   ========================================================================== */
+/* 1) 左侧压暗：.52→.30、收尾 55%→44%，只保标题可读，不吃掉左三分之一画面 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
+  background: linear-gradient(90deg, rgba(0, 0, 0, .30), rgba(0, 0, 0, .12) 26%, transparent 44%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 82%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 82%);
+}
+/* 2) 模糊副本：大幅减弱并推迟显现，只在最底部溶边，不再盖住人物下半身 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg-soft {
+  filter: blur(18px) brightness(.82) saturate(1.02);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 62%, rgba(0, 0, 0, .28) 78%, rgba(0, 0, 0, .38) 90%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, transparent 62%, rgba(0, 0, 0, .28) 78%, rgba(0, 0, 0, .38) 90%, transparent 100%);
+}
+/* 3) 清晰图 mask：全显段 40%→52%，溶解段拉长，过渡不再有硬带 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 52%, rgba(0, 0, 0, .94) 66%, rgba(0, 0, 0, .72) 80%, rgba(0, 0, 0, .38) 92%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 52%, rgba(0, 0, 0, .94) 66%, rgba(0, 0, 0, .72) 80%, rgba(0, 0, 0, .38) 92%, transparent 100%);
+}
+/* 4) 底色遮罩：起势 36%→46%，中段更缓，末端与整页底色衔接不变 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  background:
+    linear-gradient(to bottom in oklab,
+      transparent 46%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 8%, transparent) 58%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 22%, transparent) 68%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 44%, transparent) 78%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 70%, transparent) 87%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 92%, transparent) 95%,
+      color-mix(in oklab, var(--amb-bg, var(--d-bg)) 98%, transparent) 98%,
+      transparent 100%);
+}
+/* 5) 标题块上移一点，填补左上空洞；圆点同步 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
+  padding-bottom: clamp(128px, 15vh, 168px);
+}
+:root[data-platform="desktop"] .home > .vh-hero .hero-dots {
+  bottom: clamp(112px, 13.5vh, 148px);
+}
