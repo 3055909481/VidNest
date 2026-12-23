@@ -344,16 +344,10 @@ class _HomeTab extends StatelessWidget {
     final genreRows = buildCategoryRows(visibleItems, maxRows: 24);
 
     if (visibleItems.isEmpty) {
-      // 空库无标题栏；右上角保留搜索入口，避开状态栏
+      // 空库无标题栏、无搜索入口（搜索走发现页），仅避开状态栏
       return Column(
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 10, 16, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [VinCircleButton(icon: Icons.search_rounded, onTap: onGoDiscover, tooltip: '搜索')],
-            ),
-          ),
+          SizedBox(height: MediaQuery.of(context).padding.top + 10),
           if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: _ImportBanner(state: state)),
           Expanded(
             child: SingleChildScrollView(
@@ -408,7 +402,7 @@ class _HomeTab extends StatelessWidget {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         slivers: [
-          // Hero 全幅出血到屏幕顶部，无标题栏；搜索入口悬浮在 Hero 右上角
+          // Hero 全幅出血到屏幕顶部，无标题栏、无搜索按钮（搜索走发现页）
           if (heroItems.isNotEmpty)
             SliverToBoxAdapter(
               child: _HeroCarousel(
@@ -416,7 +410,6 @@ class _HomeTab extends StatelessWidget {
                 onTap: onOpenDetail,
                 onAmbient: onAmbient,
                 ambientBase: ambientBase,
-                onSearch: onGoDiscover,
               ),
             ),
           if (state.importing)
@@ -671,8 +664,7 @@ class _HeroCarousel extends StatefulWidget {
   final Future<void> Function(LibraryItem) onTap;
   final ValueChanged<String?>? onAmbient;
   final Color? ambientBase;
-  final VoidCallback? onSearch;
-  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient, this.ambientBase, this.onSearch});
+  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient, this.ambientBase});
 
   @override
   State<_HeroCarousel> createState() => _HeroCarouselState();
@@ -680,7 +672,7 @@ class _HeroCarousel extends StatefulWidget {
 
 class _HeroCarouselState extends State<_HeroCarousel> {
   // 全幅海报轮播：出血到屏幕顶部（含状态栏下），约占屏高 58%（含顶部）；
-  // 无标题栏，搜索按钮悬浮右上角；海报下缘以多段渐变溶入整页底色（终点与整页同色）；
+  // 无标题栏、无搜索按钮；海报下缘以多段渐变溶入整页底色（终点与整页同色）；
   // 居中标题（VidHub 式），自动轮播 6.5s，用户拖动时暂停并按 Pager 偏移驱动圆点
   final _controller = PageController(viewportFraction: 1.0);
   int _index = 0;
@@ -760,13 +752,6 @@ class _HeroCarouselState extends State<_HeroCarousel> {
               ),
             ),
           ),
-          // 搜索入口悬浮 Hero 右上角，避开状态栏；顶部压暗在 slide 内完成
-          if (widget.onSearch != null)
-            Positioned(
-              top: MediaQuery.of(context).padding.top + 10,
-              right: 16,
-              child: VinCircleButton(icon: Icons.search_rounded, onTap: widget.onSearch, tooltip: '搜索'),
-            ),
           // 圆点：叠在海报下缘居中，宽度按 Pager 偏移连续插值（拖到一半就是中间态）
           if (widget.items.length > 1)
             Positioned(
@@ -819,7 +804,7 @@ class _HeroSlide extends StatelessWidget {
             ),
           // 渐变终点与整页背景同为取色 base（浅色主题回退固定底色），无黑带
           AmbientScrim(base: p.dark ? (ambientBase ?? p.bg) : p.bg),
-          // 顶部压暗：状态栏与右上角搜索按钮叠在海报上保可读
+          // 顶部压暗：状态栏图标叠在海报上保可读
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
