@@ -60,7 +60,7 @@ class _VidNestAppState extends State<VidNestApp> {
       builder: (context, _) {
         final theme = widget.state.cfg.preferences.theme;
         return MaterialApp(
-          title: 'VidNest',
+          title: 'VidRidge',
           debugShowCheckedModeBanner: false,
           theme: buildVidTheme(Brightness.light),
           darkTheme: buildVidTheme(Brightness.dark),
@@ -89,7 +89,7 @@ class _BootSplash extends StatelessWidget {
           children: [
             _BrandMark(size: 64),
             SizedBox(height: 18),
-            Text('VidNest', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
+            Text('VidRidge', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
             SizedBox(height: 18),
             SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2, color: VidColors.accent)),
           ],
@@ -1609,7 +1609,7 @@ class _SettingsTab extends StatelessWidget {
 
               _groupLabel(context, '关于'),
               VinListCard(children: [
-                _SettingRow(icon: Icons.info_outline_rounded, title: 'VidNest for Android', value: appVersion == 'dev' ? '开发版' : 'v$appVersion'),
+                _SettingRow(icon: Icons.info_outline_rounded, title: 'VidRidge for Android', value: appVersion == 'dev' ? '开发版' : 'v$appVersion'),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 12, 16, 14),
                   child: Text(

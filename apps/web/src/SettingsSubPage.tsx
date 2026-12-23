@@ -74,7 +74,7 @@ export default function SettingsSubPage(props: {
       value: undefined,
     }))) as SubRow[], note: '取消勾选会隐藏该文件源的影片' })
   } else if (name === '同步') {
-    groups.push({ title: '同步 VidNest 账号数据', rows: [
+    groups.push({ title: '同步 VidRidge 账号数据', rows: [
       { label: '以此设备数据覆盖账号云端', onClick: onPushAll },
       { label: '以此账号云端数据覆盖此设备', onClick: onPull },
     ], note: '同步的数据只包含存储、文件源和影视服务器。' })

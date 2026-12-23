@@ -63,7 +63,7 @@ export default function Login({ onAuthed, onClose }: Props) {
     <div className="overlay login-overlay" onClick={onClose}>
       <form className="login-card" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="close-x login-close" onClick={onClose}>✕</button>
-        <div className="brand">VidNest</div>
+        <div className="brand">VidRidge</div>
         <div className="login-sub">{mode === 'login' ? '登录以开启跨设备同步（可选）' : '创建账号（首个用户为管理员）'}</div>
         <input
           placeholder="用户名"

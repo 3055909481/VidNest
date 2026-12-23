@@ -34,7 +34,7 @@ export async function testServer(raw: string): Promise<{ ok: boolean; url: strin
     const res = await fetch(`${url}/api/health`, { signal: ctrl.signal })
     const data = await res.json().catch(() => ({})) as { service?: string }
     if (res.ok && data.service === 'vidnest') return { ok: true, url, detail: '服务端已就绪' }
-    return { ok: false, url, detail: `HTTP ${res.status}：${url} 不是 VidNest 服务端` }
+    return { ok: false, url, detail: `HTTP ${res.status}：${url} 不是 VidRidge 服务端` }
   } catch (e) {
     return { ok: false, url, detail: /AbortError/i.test(String(e)) ? '连接超时（6 秒）' : '无法连接（容器未启动 / 地址端口不对 / 被防火墙拦截）' }
   } finally {
