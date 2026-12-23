@@ -296,7 +296,7 @@ class _TvShellState extends State<TvShell> {
         padding: EdgeInsets.fromLTRB(padH, compact ? 16 : 24, padH, compact ? 8 : 12),
         // 左右镜像（对照 VidHub 调换）：状态/游客在左上，导航+Logo 在右上
         child: Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: state.cfg.preferences.mirrorLayout ? TextDirection.rtl : TextDirection.ltr,
           child: Row(
           children: [
             Container(
@@ -427,7 +427,8 @@ class _TvHeroCarousel extends StatefulWidget {
   final Future<void> Function(LibraryItem) onOpen;
   final ValueChanged<String?> onAmbient;
   final Color? ambientBase;
-  const _TvHeroCarousel({super.key, required this.items, required this.onOpen, required this.onAmbient, this.ambientBase});
+  final bool mirror;
+  const _TvHeroCarousel({super.key, required this.items, required this.onOpen, required this.onAmbient, this.ambientBase, this.mirror = true});
 
   @override
   State<_TvHeroCarousel> createState() => _TvHeroCarouselState();
@@ -516,17 +517,17 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                   ),
                   // 多段 smoothstep 渐变溶入整页底色 + 左侧文字压暗 + 顶部压暗
                   AmbientScrim(base: widget.ambientBase ?? VidColors.bg),
-                  Transform.scale(scaleX: -1, child: const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade))),
+                  Transform.scale(scaleX: widget.mirror ? -1 : 1, child: const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade))),
                   const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
                   Positioned(
                     left: VidSpace.pageTv,
                     right: VidSpace.pageTv,
                     bottom: 40,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                      crossAxisAlignment: widget.mirror ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
+                          mainAxisAlignment: widget.mirror ? MainAxisAlignment.end : MainAxisAlignment.start,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -545,13 +546,13 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                             key: ValueKey('title-${widget.items[_index].id}'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
+                            textAlign: widget.mirror ? TextAlign.right : TextAlign.left,
                             style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800, height: 1.12, letterSpacing: -0.6),
                           ),
                         ),
                         const SizedBox(height: 10),
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
+                          mainAxisAlignment: widget.mirror ? MainAxisAlignment.end : MainAxisAlignment.start,
                           children: [
                             if (widget.items[_index].rating != null && widget.items[_index].rating! > 0) ...[
                               const Icon(Icons.star_rounded, color: VidColors.gold, size: 20),
@@ -574,13 +575,13 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                             key: ValueKey('ov-${widget.items[_index].id}'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
+                            textAlign: widget.mirror ? TextAlign.right : TextAlign.left,
                             style: const TextStyle(color: Color(0xFFC4CEDC), fontSize: 15, height: 1.55),
                           ),
                         ),
                         const SizedBox(height: 12),
-                        const Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
+                        Row(
+                          mainAxisAlignment: widget.mirror ? MainAxisAlignment.end : MainAxisAlignment.start,
                           children: [
                             Icon(Icons.info_outline_rounded, color: Colors.white, size: 17),
                             SizedBox(width: 7),
@@ -864,6 +865,7 @@ class _TvHomeTab extends StatelessWidget {
               onOpen: onOpenDetail,
               onAmbient: onAmbient,
               ambientBase: ambientBase,
+              mirror: state.cfg.preferences.mirrorLayout,
             ),
           ),
         if (continueList.isNotEmpty) ...[
@@ -1371,6 +1373,15 @@ class _TvSettingsTab extends StatelessWidget {
                   title: '默认倍速',
                   subtitle: prefs.rate == prefs.rate.roundToDouble() ? '${prefs.rate.toStringAsFixed(1)}x' : '${prefs.rate}x',
                   onTap: () => _pickRate(context),
+                ),
+                _TvSettingTile(
+                  icon: Icons.swap_horiz_rounded,
+                  title: '左右镜像布局',
+                  subtitle: prefs.mirrorLayout ? '开启 · 导航右上、标题右下' : '关闭 · 导航左上、标题左下',
+                  onTap: () async {
+                    await state.updatePreferences((p) => p.mirrorLayout = !p.mirrorLayout);
+                    onToast(prefs.mirrorLayout ? '已切换为镜像布局' : '已切换为常规布局');
+                  },
                 ),
                 _TvSettingTile(
                   icon: Icons.dark_mode_rounded,

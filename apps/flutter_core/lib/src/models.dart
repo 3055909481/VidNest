@@ -381,6 +381,7 @@ class Preferences {
   String backgroundStyle;
   int seekSeconds;
   bool hideSpoiler;
+  bool mirrorLayout; // TV 左右镜像布局：导航右上、Hero 标题右下
 
   Preferences({
     this.theme = 'dark',
@@ -389,6 +390,7 @@ class Preferences {
     this.backgroundStyle = 'landscape',
     this.seekSeconds = 10,
     this.hideSpoiler = false,
+    this.mirrorLayout = true,
   });
 
   factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
@@ -398,6 +400,7 @@ class Preferences {
         backgroundStyle: str(j['backgroundStyle'], 'landscape'),
         seekSeconds: asInt(j['seekSeconds'], 10),
         hideSpoiler: asBool(j['hideSpoiler']),
+        mirrorLayout: asBool(j['mirrorLayout'], true),
       );
 
   Map<String, dynamic> toJson() => {
@@ -407,6 +410,7 @@ class Preferences {
         'backgroundStyle': backgroundStyle,
         'seekSeconds': seekSeconds,
         'hideSpoiler': hideSpoiler,
+        'mirrorLayout': mirrorLayout,
       };
 }
 
