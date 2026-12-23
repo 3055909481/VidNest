@@ -1,11 +1,11 @@
 // 应用内检查更新：展示当前版本、查询 GitHub Release、打开发布页。
-// 源码仓库是私有的（匿名 API 返回 404 看不到 Release），
-// 因此检查更新与安装包下载统一走公开的发布镜像仓库 VidNest-Releases（由发布工作流同步）。
+// 主仓库 3055909481/VidNest 已设为公开，客户端匿名即可读取其 releases/latest
+// 与 Releases 页面（此前私有时期曾改用 VidNest-Releases 镜像仓库，现已不需要）。
 
 export const APP_VERSION: string =
   ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_APP_VERSION as string | undefined) || 'dev'
 
-export const REPO = '3055909481/VidNest-Releases'
+export const REPO = '3055909481/VidNest'
 export const RELEASES_URL = `https://github.com/${REPO}/releases`
 export const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`
 export const RELEASES_LIST_API = `https://api.github.com/repos/${REPO}/releases?per_page=5`

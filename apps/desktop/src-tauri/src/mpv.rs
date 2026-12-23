@@ -229,7 +229,9 @@ fn spawn_mpv(app: &AppHandle, state: &MpvState) -> Result<(Child, String), Strin
     let old_job = {
         let mut g = lock_state(state)?;
         let new_job = job::attach(child.id());
-        g.job.replace(new_job)
+        // 注意：是整体替换 Option<usize> 字段，必须用 std::mem::replace，
+        // Option::replace 会把传入值当作 T=usize（v1.26.9 因此编译失败）
+        std::mem::replace(&mut g.job, new_job)
     };
     if let Some(old) = old_job {
         job::release(old);
