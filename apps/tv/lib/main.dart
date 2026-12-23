@@ -294,7 +294,10 @@ class _TvShellState extends State<TvShell> {
       final tabGap = compact ? 6.0 : 10.0;
       return Padding(
         padding: EdgeInsets.fromLTRB(padH, compact ? 16 : 24, padH, compact ? 8 : 12),
-        child: Row(
+        // 左右镜像（对照 VidHub 调换）：状态/游客在左上，导航+Logo 在右上
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Row(
           children: [
             Container(
               width: logoSize,
@@ -368,6 +371,7 @@ class _TvShellState extends State<TvShell> {
                       style: TextStyle(color: VidColors.muted, fontSize: 14)),
             ),
           ],
+          ),
         ),
       );
     });
@@ -512,16 +516,17 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                   ),
                   // 多段 smoothstep 渐变溶入整页底色 + 左侧文字压暗 + 顶部压暗
                   AmbientScrim(base: widget.ambientBase ?? VidColors.bg),
-                  const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade)),
+                  Transform.scale(scaleX: -1, child: const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade))),
                   const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
                   Positioned(
                     left: VidSpace.pageTv,
                     right: VidSpace.pageTv,
                     bottom: 40,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -540,11 +545,13 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                             key: ValueKey('title-${widget.items[_index].id}'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
                             style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800, height: 1.12, letterSpacing: -0.6),
                           ),
                         ),
                         const SizedBox(height: 10),
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             if (widget.items[_index].rating != null && widget.items[_index].rating! > 0) ...[
                               const Icon(Icons.star_rounded, color: VidColors.gold, size: 20),
@@ -567,11 +574,13 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                             key: ValueKey('ov-${widget.items[_index].id}'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
                             style: const TextStyle(color: Color(0xFFC4CEDC), fontSize: 15, height: 1.55),
                           ),
                         ),
                         const SizedBox(height: 12),
                         const Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             Icon(Icons.info_outline_rounded, color: Colors.white, size: 17),
                             SizedBox(width: 7),
