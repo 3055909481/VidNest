@@ -104,6 +104,8 @@ export interface Preferences {
   seekSeconds?: number
   /** 播放内核偏好：auto 在 Windows 优先 mpv；html5 强制浏览器内核 */
   playerEngine?: 'auto' | 'html5'
+  /** 左右镜像布局：导航/动作靠右、时钟品牌靠左 */
+  mirrorLayout?: boolean
 }
 
 export const DEFAULT_SECTIONS: SectionPref[] = [
@@ -123,6 +125,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   autoSkipIntro: true,
   rate: 1,
   backgroundStyle: 'landscape',
+  mirrorLayout: true,
 }
 
 export interface ClientConfig {
