@@ -2,7 +2,7 @@ mod mpv;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
         .manage(mpv::MpvHandle(std::sync::Arc::new(mpv::MpvState::default())))
         .setup(|app| {
@@ -21,8 +21,14 @@ pub fn run() {
             mpv::mpv_add_subtitle,
             mpv::set_native_fullscreen
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running VidNest desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building VidNest desktop");
+    app.run(|handle, event| {
+        // 主窗口关闭 / 应用退出：主动结束 mpv 子进程，避免残留孤儿 mpv.exe 占用安装目录
+        if let tauri::RunEvent::Exit = event {
+            mpv::shutdown(handle);
+        }
+    });
 }
 
 /// 用系统默认浏览器打开 http/https 链接（设置页「检查更新 / 打开发布页」用）。

@@ -29,6 +29,9 @@ const OBSERVED: &[(i64, &str)] = &[
 #[derive(Default)]
 struct MpvInner {
     child: Option<Child>,
+    /// Windows Job 对象句柄：mpv 加入「宿主进程退出即终止」的 Job，
+    /// 避免主窗口关闭 / 崩溃 / 被结束后残留孤儿 mpv.exe 占用安装目录
+    job: Option<usize>,
     tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     pid: Option<u32>,
     hwnd: Option<isize>,
@@ -47,6 +50,10 @@ impl Drop for MpvState {
     fn drop(&mut self) {
         if let Ok(mut g) = self.inner.lock() {
             g.tx = None;
+            // 先关 Job（内核会终止 job 里的 mpv），再兜底 kill/wait 子进程
+            if let Some(job) = g.job.take() {
+                job::release(job);
+            }
             if let Some(mut child) = g.child.take() {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -217,7 +224,16 @@ fn spawn_mpv(app: &AppHandle, state: &MpvState) -> Result<(Child, String), Strin
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("mpv 启动失败：{}", e))?;
-    let _ = state;
+    // 把 mpv 放进「宿主进程退出即终止」的 Job：主窗口关闭 / 崩溃 / 被任务管理器结束后，
+    // 内核会自动结束 Job 里的 mpv，不留下孤儿进程占着 mpv.exe（覆盖升级报 Error opening file for writing）
+    let old_job = {
+        let mut g = lock_state(state)?;
+        let new_job = job::attach(child.id());
+        g.job.replace(new_job)
+    };
+    if let Some(old) = old_job {
+        job::release(old);
+    }
     Ok((child, pipe))
 }
 
@@ -312,6 +328,9 @@ fn kill_child(state: &MpvState) {
         g.pid = None;
         g.hwnd = None;
         g.visible = false;
+        if let Some(job) = g.job.take() {
+            job::release(job);
+        }
         if let Some(mut child) = g.child.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -326,6 +345,9 @@ async fn ensure_started(app: &AppHandle, state: &Arc<MpvState>) -> Result<(), St
             Some(child) => match child.try_wait() {
                 Ok(Some(_)) | Err(_) => {
                     g.child = None;
+                    if let Some(job) = g.job.take() {
+                        job::release(job);
+                    }
                     g.tx = None;
                     g.pid = None;
                     g.hwnd = None;
@@ -349,6 +371,148 @@ async fn ensure_started(app: &AppHandle, state: &Arc<MpvState>) -> Result<(), St
     }
     connect_pipe(app.clone(), state.clone(), pipe).await?;
     Ok(())
+}
+
+// ------------------------ 子进程随宿主退出（Windows Job Object） ------------------------
+
+/// mpv 是独立子进程，只靠 Rust 的 Drop 兜不住异常退出（主窗口关闭 / 崩溃 / 被强杀时
+/// 析构不一定执行，之前就留下过孤儿 mpv.exe 占着安装目录，导致覆盖升级报
+/// "Error opening file for writing: D:\Program Files\VidNest\mpv.exe"）。
+/// 给 mpv 套一个 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE 的 Job：宿主进程一结束
+/// （内核清空句柄表），系统会自动终止 Job 里的所有进程，不依赖任何析构代码。
+#[cfg(windows)]
+mod job {
+    use std::ffi::c_void;
+
+    type HANDLE = *mut c_void;
+
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+
+    #[repr(C)]
+    struct BasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    struct ExtendedLimitInformation {
+        basic_limit_information: BasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> HANDLE;
+        fn SetInformationJobObject(job: HANDLE, class: u32, info: *const c_void, len: u32) -> i32;
+        fn AssignProcessToJobObject(job: HANDLE, process: HANDLE) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> HANDLE;
+        fn CloseHandle(handle: HANDLE) -> i32;
+    }
+
+    /// 创建「句柄关闭即杀掉进程」的 Job 并把 pid 加入；成功返回 Job 句柄，失败返回 None（回退常规清理）
+    pub fn attach(pid: u32) -> Option<usize> {
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            let info = ExtendedLimitInformation {
+                basic_limit_information: BasicLimitInformation {
+                    per_process_user_time_limit: 0,
+                    per_job_user_time_limit: 0,
+                    limit_flags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    minimum_working_set_size: 0,
+                    maximum_working_set_size: 0,
+                    active_process_limit: 0,
+                    affinity: 0,
+                    priority_class: 0,
+                    scheduling_class: 0,
+                },
+                io_info: IoCounters {
+                    read_operation_count: 0,
+                    write_operation_count: 0,
+                    other_operation_count: 0,
+                    read_transfer_count: 0,
+                    write_transfer_count: 0,
+                    other_transfer_count: 0,
+                },
+                process_memory_limit: 0,
+                job_memory_limit: 0,
+                peak_process_memory_used: 0,
+                peak_job_memory_used: 0,
+            };
+            let set_ok = SetInformationJobObject(
+                job,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                &info as *const ExtendedLimitInformation as *const c_void,
+                std::mem::size_of::<ExtendedLimitInformation>() as u32,
+            );
+            if set_ok == 0 {
+                CloseHandle(job);
+                return None;
+            }
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+            if process.is_null() {
+                CloseHandle(job);
+                return None;
+            }
+            let assign_ok = AssignProcessToJobObject(job, process);
+            CloseHandle(process);
+            if assign_ok == 0 {
+                CloseHandle(job);
+                return None;
+            }
+            Some(job as usize)
+        }
+    }
+
+    /// 关闭 Job 句柄：KILL_ON_JOB_CLOSE 会让 Job 里的 mpv 一起结束
+    pub fn release(job: usize) {
+        if job != 0 {
+            unsafe {
+                CloseHandle(job as HANDLE);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod job {
+    pub fn attach(_pid: u32) -> Option<usize> {
+        None
+    }
+    pub fn release(_job: usize) {}
+}
+
+/// 应用退出前主动结束 mpv 子进程（Tauri 事件循环退出时不一定执行 Drop，这里兜底清理）
+pub fn shutdown(app: &AppHandle) {
+    if let Some(state) = app.try_state::<MpvHandle>() {
+        kill_child(&state.0);
+    }
 }
 
 // ------------------------------ Win32 窗口管理 ------------------------------
