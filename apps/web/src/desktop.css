@@ -1953,3 +1953,11 @@
 :root[data-platform="desktop"] { overflow-x: clip; }
 :root[data-platform="desktop"] .app-shell,
 :root[data-platform="desktop"] .home { overflow-x: visible; }
+
+/* 右缘竖条 v4：实测残余约 23 CSS px（滚动条槽+窗口边框，vw 未含）。
+   Hero 宽 100vw+48px 对称出血，超出部分由 html overflow-x:clip 裁掉，
+   与分辨率/DPR 无关，任何窗口宽度都贴满右缘。 */
+:root[data-platform="desktop"] .home > .vh-hero {
+  width: calc(100vw + 48px);
+  margin-left: calc(50% - 50vw - 24px);
+}
