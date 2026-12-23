@@ -1869,3 +1869,16 @@
 :root[data-platform="desktop"] .home > .vh-hero .hero-dots {
   bottom: clamp(112px, 13.5vh, 148px);
 }
+
+/* 修复：模糊副本元素同时带 .vh-hero-bg 类，上一覆盖块中清晰图 mask 规则
+   写在模糊副本规则之后且特异性相同，把模糊层 mask 覆盖成全显，
+   导致整幅 Hero 被模糊副本盖住。桌面端直接停用模糊副本层，
+   溶边只靠清晰图 mask + 底色遮罩（与 VidHub 一致），不再有糊层。 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-soft {
+  display: none;
+}
+/* 长标题字号略收并均衡换行，避免末字单独成行 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-title {
+  font-size: clamp(34px, 3.4vw, 54px);
+  text-wrap: balance;
+}
