@@ -1055,6 +1055,35 @@ function sectionTitle(section: string | null, sections: { id: string; label: str
   return '全部影片'
 }
 
+// 横排左右移按钮：滚轮横滚回退后，桌面端靠悬停箭头翻页（触控滑动不受影响）
+function ScrollRow({ className = 'row-scroll', children }: { className?: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [canLeft, setCanLeft] = useState(false)
+  const [canRight, setCanRight] = useState(false)
+  const update = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    setCanLeft(el.scrollLeft > 4)
+    setCanRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4)
+  }, [])
+  useEffect(() => {
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [update, children])
+  const page = (dir: number) => {
+    const el = ref.current
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' })
+  }
+  return (
+    <div className="vh-row-wrap">
+      <div className={className} ref={ref} onScroll={update}>{children}</div>
+      {canLeft && <button type="button" className="vh-row-arrow prev" aria-label="向左滚动" onClick={() => page(-1)}>‹</button>}
+      {canRight && <button type="button" className="vh-row-arrow next" aria-label="向右滚动" onClick={() => page(1)}>›</button>}
+    </div>
+  )
+}
+
 function HomePage(props: {
   heroes: LibraryItem[]; hero?: LibraryItem; heroIndex: number; setHeroIndex: (n: number) => void
   sections: { id: string; label: string; visible: boolean; order: number }[]
@@ -1281,7 +1310,7 @@ function HomePage(props: {
 
       {resume.length > 0 && <section className="vh-row">
         <div className="vh-row-head"><h2>继续观看</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>
-        <div className="row-scroll">
+        <ScrollRow>
           {resume.map((it) => {
             const p = playback[it.id]
             const pos = p?.positionMs || 0, dur = p?.durationMs || 0
@@ -1297,7 +1326,7 @@ function HomePage(props: {
               </button>
             )
           })}
-        </div>
+        </ScrollRow>
       </section>}
 
 
@@ -1307,7 +1336,7 @@ function HomePage(props: {
             <h2>{hasLibraryRows ? '媒体库' : '分类'}</h2>
             <span className="vh-row-note">点击分类卡片，快速查看该分类的全部影片</span>
           </div>
-          <div className="vh-cat-tiles">
+          <ScrollRow className="vh-cat-tiles">
             {categoryRows.slice(0, 18).map((row) => {
               const cover = row.items.find((i) => backdropOf(i)) || row.items[0]
               const coverUrl = cover ? (backdropOf(cover) || posterOf(cover)) : ''
@@ -1322,14 +1351,14 @@ function HomePage(props: {
                 </button>
               )
             })}
-          </div>
+          </ScrollRow>
         </section>
       )}
 
       {categoryRows.map((row) => (
         <section className="vh-row" key={`cat-${row.source}-${row.name}`}>
           <div className="vh-row-head"><h2>{row.name}</h2><button className="link" onClick={() => onSection(`cat:${row.source}:${row.name}`)}>查看全部 ›</button></div>
-          <div className="row-scroll">{row.items.slice(0, 14).map(poster)}</div>
+          <ScrollRow>{row.items.slice(0, 14).map(poster)}</ScrollRow>
         </section>
       ))}
 
@@ -1347,7 +1376,7 @@ function HomePage(props: {
 
       <section className="vh-row">
         <div className="vh-row-head"><h2>我的媒体</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>
-        <div className="row-scroll">{homeRowItems(dedupeBrowseItems(all), 14).map(poster)}</div>
+        <ScrollRow>{homeRowItems(dedupeBrowseItems(all), 14).map(poster)}</ScrollRow>
       </section>
 
       {visible.map((sec) => {
@@ -1358,7 +1387,7 @@ function HomePage(props: {
         return (
           <section className="vh-row" key={sec.id}>
             <div className="vh-row-head"><h2>{sec.label}</h2><button className="link" onClick={() => onSection(sec.id)}>查看全部 ›</button></div>
-            <div className="row-scroll">{list.map(poster)}</div>
+            <ScrollRow>{list.map(poster)}</ScrollRow>
           </section>
         )
       })}

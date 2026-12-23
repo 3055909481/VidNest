@@ -1900,3 +1900,18 @@
    Hero 真正贴到窗口右缘。 */
 :root[data-platform="desktop"] body { scrollbar-width: none; }
 :root[data-platform="desktop"] body::-webkit-scrollbar { display: none; }
+
+/* 横排左右移按钮：悬停行时显现，翻页 80% 行宽；到端点自动隐藏 */
+:root[data-platform="desktop"] .vh-row-wrap { position: relative; }
+:root[data-platform="desktop"] .vh-row-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
+  width: 42px; height: 42px; border-radius: 50%; padding: 0 0 3px;
+  border: 1px solid rgba(255, 255, 255, .18); background: rgba(8, 12, 18, .55);
+  color: #fff; font-size: 26px; line-height: 1; cursor: pointer;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  opacity: 0; transition: opacity .18s ease, background .18s ease;
+}
+:root[data-platform="desktop"] .vh-row-wrap:hover .vh-row-arrow { opacity: .95; }
+:root[data-platform="desktop"] .vh-row-arrow:hover { background: rgba(8, 12, 18, .8); }
+:root[data-platform="desktop"] .vh-row-arrow.prev { left: clamp(10px, 1.4vw, 22px); }
+:root[data-platform="desktop"] .vh-row-arrow.next { right: clamp(10px, 1.4vw, 22px); }
