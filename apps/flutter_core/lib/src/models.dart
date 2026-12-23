@@ -382,6 +382,7 @@ class Preferences {
   int seekSeconds;
   bool hideSpoiler;
   bool mirrorLayout; // TV 左右镜像布局：导航右上、Hero 标题右下
+  List<String> hiddenGenres; // TV 媒体管理里隐藏的分类行
 
   Preferences({
     this.theme = 'dark',
@@ -391,6 +392,7 @@ class Preferences {
     this.seekSeconds = 10,
     this.hideSpoiler = false,
     this.mirrorLayout = true,
+    this.hiddenGenres = const [],
   });
 
   factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
@@ -401,6 +403,7 @@ class Preferences {
         seekSeconds: asInt(j['seekSeconds'], 10),
         hideSpoiler: asBool(j['hideSpoiler']),
         mirrorLayout: asBool(j['mirrorLayout'], true),
+        hiddenGenres: j['hiddenGenres'] is List ? (j['hiddenGenres'] as List).map((e) => '$e').toList() : const [],
       );
 
   Map<String, dynamic> toJson() => {
@@ -411,6 +414,7 @@ class Preferences {
         'seekSeconds': seekSeconds,
         'hideSpoiler': hideSpoiler,
         'mirrorLayout': mirrorLayout,
+        'hiddenGenres': hiddenGenres,
       };
 }
 
