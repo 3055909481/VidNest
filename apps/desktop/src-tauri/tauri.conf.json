@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "VidNest",
+  "productName": "栖影",
   "version": "0.1.0",
   "identifier": "com.vidnest.desktop",
   "build": {
@@ -10,7 +10,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "VidNest",
+        "title": "栖影",
         "width": 1280,
         "height": 800,
         "minWidth": 960,
@@ -42,11 +42,6 @@
     ],
     "externalBin": [
       "binaries/mpv"
-    ],
-    "windows": {
-      "nsis": {
-        "installerHooks": "./hooks.nsh"
-      }
-    }
+    ]
   }
 }
