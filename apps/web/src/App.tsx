@@ -275,6 +275,7 @@ export default function App() {
     const root = document.documentElement
     const theme = cfg.preferences.theme === 'auto' ? 'dark' : cfg.preferences.theme
     root.dataset.theme = theme
+    root.dataset.mirror = cfg.preferences.mirrorLayout === false ? '0' : '1'
     const light = theme === 'light'
     let active = true
 
@@ -790,8 +791,6 @@ export default function App() {
           <span className="tv-clock">{new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
           <span className="side-mark">V</span><span className="tv-brand">VidRidge</span>
           <span className="vh-spacer" />
-          <button className="tv-icon" title="设置" onClick={() => switchTab('settings')}><IconSettings size={21} /><span>设置</span></button>
-          <span className="tv-sep" />
           <button className="tv-source" title="切换来源" onClick={() => setMenu('account')}>⇅ {activeName}</button>
           <button className="tv-icon" title="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={21} /><span>搜索</span></button>
           <button className="tv-icon" title="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph">↻</span><span>刷新首页</span></button>
@@ -799,6 +798,8 @@ export default function App() {
           <button className="tv-icon" title="获取云端数据" onClick={() => setMenu('account')}><span className="tv-glyph">☁</span><span>获取云端数据</span></button>
           <button className="tv-icon" title="添加/修改文件源" onClick={() => setWizard(true)}><IconFolder size={21} /><span>添加/修改文件源</span></button>
           <button className="tv-icon" title="添加影视服务器" onClick={() => setWizard(true)}><IconServer size={21} /><span>添加影视服务器</span></button>
+          <span className="tv-sep" />
+          <button className="tv-icon" title="设置" onClick={() => switchTab('settings')}><IconSettings size={21} /><span>设置</span></button>
         </div>
         <div className="tv-navrow">
           <nav className="tv-tabs" aria-label="主导航">
@@ -1792,6 +1793,8 @@ function SettingsPage(props: {
             <option value="dark">深色</option><option value="light">浅色</option><option value="auto">跟随系统</option></select></label>
           <label className="setting-line">默认倍速<select value={p.rate} onChange={(e) => update((d) => { d.preferences.rate = Number(e.target.value) }, ['preferences'])}>
             {[0.75, 1, 1.25, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
+          <label className="switch-line"><span>左右镜像布局（导航靠右）</span><input type="checkbox" checked={p.mirrorLayout !== false}
+            onChange={(e) => update((d) => { d.preferences.mirrorLayout = e.target.checked }, ['preferences'])} /></label>
           <label className="switch-line"><span>自动跳过片头片尾</span><input type="checkbox" checked={p.autoSkipIntro}
             onChange={(e) => update((d) => { d.preferences.autoSkipIntro = e.target.checked }, ['preferences'])} /></label>
           <label className="setting-line">播放内核（Windows）<select value={p.playerEngine === 'html5' ? 'html5' : 'auto'}

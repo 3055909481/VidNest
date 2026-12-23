@@ -18,6 +18,11 @@
   Sleep 600
 !macroend
 
+!macro NSIS_HOOK_POSTINSTALL
+  ; 通知资源管理器刷新图标/关联缓存，避免覆盖升级后任务栏、开始菜单仍沿用旧图标
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   DetailPrint "正在关闭正在运行的客户端与播放核心..."
   nsExec::ExecToLog 'cmd /c taskkill /F /IM vidnest-desktop.exe /T >NUL 2>&1'
