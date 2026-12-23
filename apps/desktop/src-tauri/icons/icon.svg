@@ -1,20 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#19d3b4"/><stop offset="1" stop-color="#0aa37e"/>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1fd6b5"/><stop offset=".55" stop-color="#0db489"/><stop offset="1" stop-color="#57c84b"/>
     </linearGradient>
-    <linearGradient id="g2" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#0aa37e"/><stop offset="1" stop-color="#57c84b"/>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".38"/><stop offset=".5" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
     <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
-      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#0a5c46" flood-opacity=".18"/>
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#0a5c46" flood-opacity=".22"/>
     </filter>
+    <clipPath id="tri"><path d="M188 138a34 34 0 0 1 51-29l158 112a34 34 0 0 1 0 56L239 389a34 34 0 0 1-51-29z"/></clipPath>
   </defs>
   <rect width="512" height="512" rx="116" fill="#ffffff"/>
-  <g filter="url(#soft)" stroke-linecap="round" fill="none">
-    <!-- 三段圆角缎带围成播放三角，留呼吸缺口 -->
-    <path d="M196 150 L196 362" stroke="url(#g1)" stroke-width="54"/>
-    <path d="M228 168 L348 238" stroke="url(#g2)" stroke-width="54"/>
-    <path d="M348 276 L228 346" stroke="#8bd450" stroke-width="54"/>
+  <g filter="url(#soft)">
+    <path d="M188 138a34 34 0 0 1 51-29l158 112a34 34 0 0 1 0 56L239 389a34 34 0 0 1-51-29z" fill="url(#g)"/>
+    <g clip-path="url(#tri)">
+      <rect x="150" y="90" width="300" height="190" fill="url(#sheen)"/>
+      <!-- 负空间光带：一条斜切的弧形光 -->
+      <path d="M150 330 Q300 250 430 300 L430 360 Q300 315 150 395 Z" fill="#ffffff" opacity=".28"/>
+      <circle cx="238" cy="176" r="17" fill="#ffffff" opacity=".9"/>
+    </g>
   </g>
 </svg>
