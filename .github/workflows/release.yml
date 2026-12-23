@@ -158,16 +158,42 @@ jobs:
           flutter-version: "3.50.3"
           channel: stable
           cache: true
+      - name: Set up Android signing (fixed keystore from secrets)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret 未配置，release 构建拒绝回退 debug 签名"
+            exit 1
+          fi
+          for app in mobile tv; do
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "apps/$app/android/upload-keystore.jks"
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' \
+              "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" \
+              "$GITHUB_WORKSPACE/apps/$app/android/upload-keystore.jks" \
+              > "apps/$app/android/key.properties"
+          done
+      - name: Derive app version from tag
+        run: |
+          V="${TAG#v}"
+          IFS=. read -r MA MI PA <<< "$V"
+          PA="${PA%%-*}"
+          echo "BUILD_NAME=$V" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_ENV"
+          echo "versionName=$V versionCode=$((MA * 10000 + MI * 100 + PA))"
       - name: Build mobile APK (split per ABI)
         working-directory: apps/mobile
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi
+          flutter build apk --release --split-per-abi --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
       - name: Build TV APK
         working-directory: apps/tv
         run: |
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
       - name: Stage APKs
         run: |
           mkdir -p dist
