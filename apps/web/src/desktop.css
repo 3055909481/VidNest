@@ -1894,3 +1894,9 @@
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
   background: linear-gradient(90deg, rgba(0, 0, 0, .38), rgba(0, 0, 0, .16) 28%, transparent 46%);
 }
+
+/* 右侧竖条：body overflow-y:scroll 预留滚动条宽度，Hero 100% 宽不含滚动条槽，
+   右缘露出一条整页底色竖条。桌面端隐藏滚动条（滚轮/键盘滚动不受影响），
+   Hero 真正贴到窗口右缘。 */
+:root[data-platform="desktop"] body { scrollbar-width: none; }
+:root[data-platform="desktop"] body::-webkit-scrollbar { display: none; }
