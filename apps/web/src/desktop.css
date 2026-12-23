@@ -1947,3 +1947,9 @@
 }
 :root[data-platform="desktop"] .home .vh-row-arrow.prev { left: 6px; }
 :root[data-platform="desktop"] .home .vh-row-arrow.next { right: 6px; }
+
+/* 右缘竖条 v3：100vw 出血被祖先 .app-shell/.home 的 overflow-x:clip 裁在内容宽内。
+   祖先改 visible 让 Hero 出血到视口右缘，横向溢出改由 html 层裁剪。 */
+:root[data-platform="desktop"] { overflow-x: clip; }
+:root[data-platform="desktop"] .app-shell,
+:root[data-platform="desktop"] .home { overflow-x: visible; }
