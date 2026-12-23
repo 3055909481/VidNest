@@ -1925,3 +1925,12 @@
 :root[data-platform="desktop"] .home > .vh-hero {
   width: 100vw; margin-left: calc(50% - 50vw);
 }
+
+/* 滚动抖动修复：Hero 背景带 transition: transform .28s，视差每帧更新
+   --vh-parallax 都会重启过渡，画面橡皮筋式滞后抖动。去掉过渡、走合成层；
+   亮度微降的 filter 每帧重绘整幅大图也一并去掉。 */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg {
+  transition: none;
+  will-change: transform;
+  filter: saturate(1.04);
+}
