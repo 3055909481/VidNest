@@ -128,9 +128,24 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
-  String? _ambientUrl; // 当前轮播海报 → 整页环境色（模糊铺底）
+  String? _ambientUrl; // 当前轮播海报
+  Color? _ambientBase; // 海报取色压暗后的整页底色（Hero 渐变终点与整页背景同色）
 
   VidNestAppState get state => widget.state;
+
+  void _setAmbient(String? url) {
+    if (url == _ambientUrl) return;
+    _ambientUrl = url;
+    final cached = AmbientColor.peek(url);
+    if (AmbientColor.hasCached(url)) {
+      setState(() => _ambientBase = cached);
+      return;
+    }
+    AmbientColor.baseFor(url).then((base) {
+      // 取色期间已切到别的海报则丢弃，避免底色串台
+      if (mounted && _ambientUrl == url) setState(() => _ambientBase = base);
+    });
+  }
 
   Future<void> _openDetail(LibraryItem item) async {
     await Navigator.of(context).push(fadeRoute(DetailScreen(state: state, item: item)));
@@ -179,31 +194,29 @@ class _HomeShellState extends State<HomeShell> {
       animation: state,
       builder: (context, _) {
         return AmbientBackground(
-          imageUrl: _tab == 0 ? _ambientUrl : null,
+          baseColor: _tab == 0 ? _ambientBase : null,
           child: Scaffold(
             backgroundColor: Colors.transparent,
             extendBody: true,
-            body: SafeArea(
-              bottom: false,
-              child: IndexedStack(
-                index: _tab,
-                children: [
-                  _HomeTab(
-                    state: state,
-                    onOpenDetail: _openDetail,
-                    onAddServer: _openAddServer,
-                    onAddStorage: _openAddStorage,
-                    onGoDiscover: () => setState(() => _tab = 1),
-                    onAmbient: (url) {
-                      if (url != _ambientUrl) setState(() => _ambientUrl = url);
-                    },
-                  ),
-                  _DiscoverTab(state: state, onOpenDetail: _openDetail),
-                  _SourcesTab(state: state, onAdd: _openAddStorage, onGoServers: () => setState(() => _tab = 3)),
-                  _ServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onOpenDetail: _openDetail),
-                  _SettingsTab(state: state, onLogin: _openLogin),
-                ],
-              ),
+            // 首页 Hero 海报全幅出血到屏幕顶部（含状态栏下），不加顶部 SafeArea；
+            // 其他 tab 保持 SafeArea 不受影响
+            body: IndexedStack(
+              index: _tab,
+              children: [
+                _HomeTab(
+                  state: state,
+                  onOpenDetail: _openDetail,
+                  onAddServer: _openAddServer,
+                  onAddStorage: _openAddStorage,
+                  onGoDiscover: () => setState(() => _tab = 1),
+                  onAmbient: _setAmbient,
+                  ambientBase: _ambientBase,
+                ),
+                SafeArea(bottom: false, child: _DiscoverTab(state: state, onOpenDetail: _openDetail)),
+                SafeArea(bottom: false, child: _SourcesTab(state: state, onAdd: _openAddStorage, onGoServers: () => setState(() => _tab = 3))),
+                SafeArea(bottom: false, child: _ServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onOpenDetail: _openDetail)),
+                SafeArea(bottom: false, child: _SettingsTab(state: state, onLogin: _openLogin)),
+              ],
             ),
             bottomNavigationBar: _GlassTabBar(index: _tab, onChanged: (i) {
               HapticFeedback.selectionClick();
@@ -301,6 +314,7 @@ class _HomeTab extends StatelessWidget {
   final Future<void> Function() onAddStorage;
   final VoidCallback onGoDiscover;
   final ValueChanged<String?>? onAmbient;
+  final Color? ambientBase;
   const _HomeTab({
     required this.state,
     required this.onOpenDetail,
@@ -308,6 +322,7 @@ class _HomeTab extends StatelessWidget {
     required this.onAddStorage,
     required this.onGoDiscover,
     this.onAmbient,
+    this.ambientBase,
   });
 
   @override
@@ -340,9 +355,10 @@ class _HomeTab extends StatelessWidget {
     );
 
     if (visibleItems.isEmpty) {
+      // 空库无 Hero 出血，header 回到常规布局并避开状态栏
       return Column(
         children: [
-          header,
+          Padding(padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top), child: header),
           if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: _ImportBanner(state: state)),
           Expanded(
             child: SingleChildScrollView(
@@ -377,9 +393,14 @@ class _HomeTab extends StatelessWidget {
       );
     }
 
-    return RefreshIndicator(
+    // Hero 出血到状态栏下：状态栏图标强制浅色，配顶部压暗保可读
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (p.dark || heroItems.isNotEmpty) ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: RefreshIndicator(
       color: VidColors.accent,
       backgroundColor: p.card,
+      // Hero 出血到顶，下拉指示器避开状态栏与 header
+      displacement: MediaQuery.of(context).padding.top + 72,
       onRefresh: () async {
         for (final ms in activeServers) {
           try {
@@ -392,18 +413,25 @@ class _HomeTab extends StatelessWidget {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         slivers: [
-          SliverToBoxAdapter(child: header),
-          if (state.importing)
-            SliverToBoxAdapter(
-              child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _ImportBanner(state: state)),
-            ),
+          // Hero 全幅出血到屏幕顶部，header 叠加在海报上（不再是独立 sliver，
+          // 避免亮色海报顶边与近黑 header 区之间的生硬横线）
           if (heroItems.isNotEmpty)
             SliverToBoxAdapter(
               child: _HeroCarousel(
                 items: heroItems,
                 onTap: onOpenDetail,
                 onAmbient: onAmbient,
+                ambientBase: ambientBase,
+                header: header,
               ),
+            )
+          else
+            SliverToBoxAdapter(
+              child: Padding(padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top), child: header),
+            ),
+          if (state.importing)
+            SliverToBoxAdapter(
+              child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _ImportBanner(state: state)),
             ),
           if (continueList.isNotEmpty) ...[
             const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: VinSectionTitle('继续观看'))),
@@ -465,6 +493,7 @@ class _HomeTab extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -651,14 +680,17 @@ class _HeroCarousel extends StatefulWidget {
   final List<LibraryItem> items;
   final Future<void> Function(LibraryItem) onTap;
   final ValueChanged<String?>? onAmbient;
-  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient});
+  final Color? ambientBase;
+  final Widget? header;
+  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient, this.ambientBase, this.header});
 
   @override
   State<_HeroCarousel> createState() => _HeroCarouselState();
 }
 
 class _HeroCarouselState extends State<_HeroCarousel> {
-  // 全幅海报轮播：约占屏高 52%，海报下缘以多段渐变 + 模糊出血溶入整页底色；
+  // 全幅海报轮播：出血到屏幕顶部（含状态栏下），约占屏高 58%（含顶部）；
+  // header 叠加在海报上，海报下缘以多段渐变溶入整页底色（终点与整页同色）；
   // 居中标题（VidHub 式），自动轮播 6.5s，用户拖动时暂停并按 Pager 偏移驱动圆点
   final _controller = PageController(viewportFraction: 1.0);
   int _index = 0;
@@ -676,6 +708,10 @@ class _HeroCarouselState extends State<_HeroCarousel> {
       final page = _controller.page ?? _index.toDouble();
       if ((page - _page).abs() > 0.001) setState(() => _page = page);
     });
+    // 预取全部轮播海报的底色，切页时直接命中缓存、底色同步过渡
+    for (final item in widget.items) {
+      AmbientColor.baseFor(_imageOf(item));
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.items.isNotEmpty) widget.onAmbient?.call(_imageOf(widget.items[_index]));
     });
@@ -701,50 +737,15 @@ class _HeroCarouselState extends State<_HeroCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    final p = VidPalette.of(context);
     final screenH = MediaQuery.of(context).size.height;
-    final heroH = (screenH * 0.52).clamp(340.0, 540.0).toDouble();
-    final bleedH = screenH * 0.16;
-    final current = widget.items[_index < widget.items.length ? _index : widget.items.length - 1];
-    final bleedUrl = _imageOf(current);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // 出血层：当前海报模糊副本探到下方内容背后，多段遮罩溶入底色
-        if (p.dark && bleedUrl.isNotEmpty)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: heroH - 2,
-            height: bleedH,
-            child: IgnorePointer(
-              child: ShaderMask(
-                shaderCallback: (rect) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xE6000000), Color(0x9E000000), Color(0x4D000000), Color(0x00000000)],
-                  stops: [0, 0.34, 0.62, 1],
-                ).createShader(rect),
-                blendMode: BlendMode.dstIn,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 900),
-                  child: ImageFiltered(
-                    key: ValueKey(bleedUrl),
-                    imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                    child: Image.network(
-                      bleedUrl,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.bottomCenter,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        SizedBox(
-          height: heroH,
-          child: NotificationListener<ScrollNotification>(
+    final heroH = (screenH * 0.58).clamp(420.0, 620.0).toDouble();
+    return SizedBox(
+      height: heroH,
+      child: Stack(
+        children: [
+          // 海报全幅出血到顶；溶入只靠底部渐变终点 = 整页底色完成，
+          // 不再用 Clip.none 出血层溢出盖到下方卡片（会形成横贯硬边带）
+          NotificationListener<ScrollNotification>(
             onNotification: (n) {
               if (n is ScrollStartNotification && n.dragDetails != null) {
                 _dragging = true;
@@ -762,33 +763,45 @@ class _HeroCarouselState extends State<_HeroCarousel> {
                 setState(() => _index = i);
                 widget.onAmbient?.call(_imageOf(widget.items[i]));
               },
-              itemBuilder: (context, i) => _HeroSlide(item: widget.items[i], onTap: () => widget.onTap(widget.items[i])),
+              itemBuilder: (context, i) => _HeroSlide(
+                item: widget.items[i],
+                onTap: () => widget.onTap(widget.items[i]),
+                ambientBase: widget.ambientBase,
+              ),
             ),
           ),
-        ),
-        // 圆点：叠在海报下缘居中，宽度按 Pager 偏移连续插值（拖到一半就是中间态）
-        if (widget.items.length > 1)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 14,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(widget.items.length, (i) {
-                final t = (1 - (_page - i).abs()).clamp(0.0, 1.0);
-                return Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: 6 + 14 * t,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: Color.lerp(Colors.white.withValues(alpha: 0.38), Colors.white, t),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                );
-              }),
+          // header 叠加在海报上：状态栏高度 padding，顶部压暗在 slide 内完成
+          if (widget.header != null)
+            Positioned(
+              top: MediaQuery.of(context).padding.top,
+              left: 0,
+              right: 0,
+              child: widget.header!,
             ),
-          ),
-      ],
+          // 圆点：叠在海报下缘居中，宽度按 Pager 偏移连续插值（拖到一半就是中间态）
+          if (widget.items.length > 1)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 14,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(widget.items.length, (i) {
+                  final t = (1 - (_page - i).abs()).clamp(0.0, 1.0);
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: 6 + 14 * t,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: Color.lerp(Colors.white.withValues(alpha: 0.38), Colors.white, t),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  );
+                }),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -796,13 +809,14 @@ class _HeroCarouselState extends State<_HeroCarousel> {
 class _HeroSlide extends StatelessWidget {
   final LibraryItem item;
   final VoidCallback onTap;
-  const _HeroSlide({required this.item, required this.onTap});
+  final Color? ambientBase;
+  const _HeroSlide({required this.item, required this.onTap, this.ambientBase});
 
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
     final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
-    // 海报铺满轮播区；底部多段 smoothstep 渐变终点 = 整页底色，居中标题
+    // 海报铺满轮播区；底部多段 smoothstep 渐变终点 = 海报取色整页底色，居中标题
     return GestureDetector(
       onTap: onTap,
       child: Stack(
@@ -814,8 +828,19 @@ class _HeroSlide extends StatelessWidget {
             const DecoratedBox(
               decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1B2333), Color(0xFF0E1118)])),
             ),
-          DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.scrimTo(p.bg))),
-          const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
+          // 渐变终点与整页背景同为取色 base（浅色主题回退固定底色），无黑带
+          AmbientScrim(base: p.dark ? (ambientBase ?? p.bg) : p.bg),
+          // 顶部压暗：header（媒体库/数量/搜索）叠在海报上保可读
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x9405080C), Color(0x4705080C), Color(0x0005080C)],
+                stops: [0, 0.22, 0.40],
+              ),
+            ),
+          ),
           Positioned(
             left: 28,
             right: 28,

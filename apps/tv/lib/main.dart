@@ -1,6 +1,5 @@
 // VidNest Android TV：10 尺大屏界面，遥控器焦点导航 + 聚焦海报电影感背景
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -146,12 +145,20 @@ class TvShell extends StatefulWidget {
 class _TvShellState extends State<TvShell> {
   int _tab = 0;
   String? _ambient;
+  Color? _ambientBase; // 海报取色压暗后的整页底色（Hero 渐变终点与整页背景同色）
 
   VidNestAppState get state => widget.state;
 
   void _setAmbient(String? url) {
     if (url == _ambient) return;
-    setState(() => _ambient = url);
+    _ambient = url;
+    if (AmbientColor.hasCached(url)) {
+      setState(() => _ambientBase = AmbientColor.peek(url));
+      return;
+    }
+    AmbientColor.baseFor(url).then((base) {
+      if (mounted && _ambient == url) setState(() => _ambientBase = base);
+    });
   }
 
   Future<void> _openDetail(LibraryItem item) async {
@@ -217,25 +224,13 @@ class _TvShellState extends State<TvShell> {
           body: Stack(
             fit: StackFit.expand,
             children: [
-              const ColoredBox(color: VidColors.bg),
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 500),
-                opacity: _ambient == null ? 0 : 1,
-                child: _ambient == null
-                    ? const SizedBox.shrink()
-                    : ImageFiltered(
-                        imageFilter: ImageFilter.blur(sigmaX: 64, sigmaY: 64),
-                        child: Image.network(_ambient!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                      ),
-              ),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xD907080C), Color(0x9907080C), Color(0xF207080C)],
-                    stops: [0, 0.55, 1],
-                  ),
+              // 整页底色 = 当前海报取色 base，与 Hero 渐变终点同色；
+              // 不再用模糊海报 + 黑罩铺底（终点色不一致会形成黑带/光斑）
+              Positioned.fill(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 900),
+                  curve: Curves.easeOut,
+                  color: _ambientBase ?? VidColors.bg,
                 ),
               ),
               SafeArea(
@@ -246,7 +241,7 @@ class _TvShellState extends State<TvShell> {
                       child: IndexedStack(
                         index: _tab,
                         children: [
-                          _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient),
+                          _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase),
                           _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
                           _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
                           _TvSettingsTab(state: state, onToast: _toast),
@@ -295,6 +290,7 @@ class _TvShellState extends State<TvShell> {
                 onTap: () => setState(() {
                   _tab = i;
                   _ambient = null;
+                  _ambientBase = null;
                 }),
                 builder: (context, focused) {
                   final active = _tab == i;
@@ -405,7 +401,8 @@ class _TvHeroCarousel extends StatefulWidget {
   final List<LibraryItem> items;
   final Future<void> Function(LibraryItem) onOpen;
   final ValueChanged<String?> onAmbient;
-  const _TvHeroCarousel({super.key, required this.items, required this.onOpen, required this.onAmbient});
+  final Color? ambientBase;
+  const _TvHeroCarousel({super.key, required this.items, required this.onOpen, required this.onAmbient, this.ambientBase});
 
   @override
   State<_TvHeroCarousel> createState() => _TvHeroCarouselState();
@@ -419,6 +416,10 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
   @override
   void initState() {
     super.initState();
+    // 预取全部轮播海报底色，切海报时底色同步过渡
+    for (final item in widget.items) {
+      AmbientColor.baseFor(_heroImage(item));
+    }
     _startTimer();
   }
 
@@ -489,7 +490,7 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                     child: _TvHeroBackdrop(key: ValueKey(widget.items[_index].id), item: widget.items[_index]),
                   ),
                   // 多段 smoothstep 渐变溶入整页底色 + 左侧文字压暗 + 顶部压暗
-                  DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.scrimTo(VidColors.bg))),
+                  AmbientScrim(base: widget.ambientBase ?? VidColors.bg),
                   const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade)),
                   const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
                   Positioned(
@@ -735,12 +736,14 @@ class _TvHomeTab extends StatelessWidget {
   final Future<void> Function({MediaServer? existing}) onAddServer;
   final Future<void> Function() onAddStorage;
   final ValueChanged<String?> onAmbient;
+  final Color? ambientBase;
   const _TvHomeTab({
     required this.state,
     required this.onOpenDetail,
     required this.onAddServer,
     required this.onAddStorage,
     required this.onAmbient,
+    this.ambientBase,
   });
 
   @override
@@ -847,6 +850,7 @@ class _TvHomeTab extends StatelessWidget {
               items: heroItems,
               onOpen: onOpenDetail,
               onAmbient: onAmbient,
+              ambientBase: ambientBase,
             ),
           ),
         if (continueList.isNotEmpty) ...[

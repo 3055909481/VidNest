@@ -2,6 +2,7 @@
 library vidnest_core;
 
 export 'src/add_server_flow.dart';
+export 'src/ambient_color.dart';
 export 'src/add_storage_flow.dart';
 export 'src/api.dart';
 export 'src/app_state.dart';
