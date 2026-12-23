@@ -47,55 +47,30 @@ class VidPalette {
   }
 }
 
-/// 深色影院氛围背景：纯色底 + 两团低饱和光晕（不抢内容）。
-/// 传入 [imageUrl] 时叠加当前海报的模糊副本作为环境色（约 0.9s 交叉淡入），
-/// 整页色调随轮播海报走，与桌面端环境色 / TV 端模糊铺底同一思路。
+/// 深色影院氛围背景：整页底色 = 当前海报取色压暗后的 base（见 AmbientColor），
+/// 与 Hero 底部渐变终点同色，交界零接缝。切海报时约 0.9s 平滑过渡；
+/// 未传 [baseColor]（非首页 / 取色失败）时回退固定底色 + 两团低饱和光晕。
+/// 不再用模糊海报铺底 + 黑罩：那会让渐变终点与整页底色不一致，
+/// 形成黑带与局部光斑（2026-12-23 实机截图问题）。
 class AmbientBackground extends StatelessWidget {
   final Widget child;
-  final String? imageUrl;
-  const AmbientBackground({super.key, required this.child, this.imageUrl});
+  final Color? baseColor;
+  const AmbientBackground({super.key, required this.child, this.baseColor});
 
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
+    final base = (p.dark ? baseColor : null) ?? p.bg;
     return Stack(
       children: [
-        Positioned.fill(child: ColoredBox(color: p.bg)),
-        if (p.dark && imageUrl != null && imageUrl!.isNotEmpty)
-          Positioned.fill(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 900),
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              child: ImageFiltered(
-                key: ValueKey(imageUrl),
-                imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
-                child: Image.network(
-                  imageUrl!,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
+        Positioned.fill(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOut,
+            color: base,
           ),
-        if (p.dark && imageUrl != null && imageUrl!.isNotEmpty)
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    p.bg.withValues(alpha: 0.62),
-                    p.bg.withValues(alpha: 0.84),
-                    p.bg.withValues(alpha: 0.97),
-                  ],
-                  stops: const [0, 0.5, 1],
-                ),
-              ),
-            ),
-          ),
-        if (p.dark) ...[
+        ),
+        if (p.dark && baseColor == null) ...[
           Positioned(
             top: -160,
             right: -120,
@@ -127,6 +102,25 @@ class AmbientBackground extends StatelessWidget {
         ],
         child,
       ],
+    );
+  }
+}
+
+/// Hero 底部环境色渐变：终点 = 整页底色 base，与 AmbientBackground 同为
+/// 0.9s easeOut 过渡，切海报时两者同步变色，交界不出现接缝线。
+class AmbientScrim extends StatelessWidget {
+  final Color base;
+  const AmbientScrim({super.key, required this.base});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: base),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOut,
+      builder: (context, color, _) => DecoratedBox(
+        decoration: BoxDecoration(gradient: VidAmbient.scrimTo(color ?? base)),
+      ),
     );
   }
 }
