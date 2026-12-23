@@ -343,22 +343,17 @@ class _HomeTab extends StatelessWidget {
         : ([...visibleItems]..sort((a, b) => b.addedAt.compareTo(a.addedAt))).take(5).toList();
     final genreRows = buildCategoryRows(visibleItems, maxRows: 24);
 
-    final header = Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-      child: VinPageHeader(
-        title: '媒体库',
-        subtitle: visibleItems.isEmpty
-            ? '把影视服务器和网盘汇成一面海报墙'
-            : '${visibleItems.length} 部影片 · ${visibleItems.where((i) => i.kind == 'episode').length} 集剧集',
-        trailing: [VinCircleButton(icon: Icons.search_rounded, onTap: onGoDiscover, tooltip: '搜索')],
-      ),
-    );
-
     if (visibleItems.isEmpty) {
-      // 空库无 Hero 出血，header 回到常规布局并避开状态栏
+      // 空库无标题栏；右上角保留搜索入口，避开状态栏
       return Column(
         children: [
-          Padding(padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top), child: header),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 10, 16, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [VinCircleButton(icon: Icons.search_rounded, onTap: onGoDiscover, tooltip: '搜索')],
+            ),
+          ),
           if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: _ImportBanner(state: state)),
           Expanded(
             child: SingleChildScrollView(
@@ -400,7 +395,7 @@ class _HomeTab extends StatelessWidget {
       color: VidColors.accent,
       backgroundColor: p.card,
       // Hero 出血到顶，下拉指示器避开状态栏与 header
-      displacement: MediaQuery.of(context).padding.top + 72,
+      displacement: MediaQuery.of(context).padding.top + 64,
       onRefresh: () async {
         for (final ms in activeServers) {
           try {
@@ -413,8 +408,7 @@ class _HomeTab extends StatelessWidget {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         slivers: [
-          // Hero 全幅出血到屏幕顶部，header 叠加在海报上（不再是独立 sliver，
-          // 避免亮色海报顶边与近黑 header 区之间的生硬横线）
+          // Hero 全幅出血到屏幕顶部，无标题栏；搜索入口悬浮在 Hero 右上角
           if (heroItems.isNotEmpty)
             SliverToBoxAdapter(
               child: _HeroCarousel(
@@ -422,12 +416,8 @@ class _HomeTab extends StatelessWidget {
                 onTap: onOpenDetail,
                 onAmbient: onAmbient,
                 ambientBase: ambientBase,
-                header: header,
+                onSearch: onGoDiscover,
               ),
-            )
-          else
-            SliverToBoxAdapter(
-              child: Padding(padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top), child: header),
             ),
           if (state.importing)
             SliverToBoxAdapter(
@@ -681,8 +671,8 @@ class _HeroCarousel extends StatefulWidget {
   final Future<void> Function(LibraryItem) onTap;
   final ValueChanged<String?>? onAmbient;
   final Color? ambientBase;
-  final Widget? header;
-  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient, this.ambientBase, this.header});
+  final VoidCallback? onSearch;
+  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient, this.ambientBase, this.onSearch});
 
   @override
   State<_HeroCarousel> createState() => _HeroCarouselState();
@@ -690,7 +680,7 @@ class _HeroCarousel extends StatefulWidget {
 
 class _HeroCarouselState extends State<_HeroCarousel> {
   // 全幅海报轮播：出血到屏幕顶部（含状态栏下），约占屏高 58%（含顶部）；
-  // header 叠加在海报上，海报下缘以多段渐变溶入整页底色（终点与整页同色）；
+  // 无标题栏，搜索按钮悬浮右上角；海报下缘以多段渐变溶入整页底色（终点与整页同色）；
   // 居中标题（VidHub 式），自动轮播 6.5s，用户拖动时暂停并按 Pager 偏移驱动圆点
   final _controller = PageController(viewportFraction: 1.0);
   int _index = 0;
@@ -770,13 +760,12 @@ class _HeroCarouselState extends State<_HeroCarousel> {
               ),
             ),
           ),
-          // header 叠加在海报上：状态栏高度 padding，顶部压暗在 slide 内完成
-          if (widget.header != null)
+          // 搜索入口悬浮 Hero 右上角，避开状态栏；顶部压暗在 slide 内完成
+          if (widget.onSearch != null)
             Positioned(
-              top: MediaQuery.of(context).padding.top,
-              left: 0,
-              right: 0,
-              child: widget.header!,
+              top: MediaQuery.of(context).padding.top + 10,
+              right: 16,
+              child: VinCircleButton(icon: Icons.search_rounded, onTap: widget.onSearch, tooltip: '搜索'),
             ),
           // 圆点：叠在海报下缘居中，宽度按 Pager 偏移连续插值（拖到一半就是中间态）
           if (widget.items.length > 1)
@@ -830,7 +819,7 @@ class _HeroSlide extends StatelessWidget {
             ),
           // 渐变终点与整页背景同为取色 base（浅色主题回退固定底色），无黑带
           AmbientScrim(base: p.dark ? (ambientBase ?? p.bg) : p.bg),
-          // 顶部压暗：header（媒体库/数量/搜索）叠在海报上保可读
+          // 顶部压暗：状态栏与右上角搜索按钮叠在海报上保可读
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -1026,9 +1015,8 @@ class _DiscoverTabState extends State<_DiscoverTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const VinPageHeader(title: '发现', subtitle: '搜索你的媒体库'),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           child: Container(
             height: 46,
             padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -1150,10 +1138,12 @@ class _SourcesTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        VinPageHeader(
-          title: '文件源',
-          subtitle: sources.isEmpty ? 'WebDAV / AList / 网盘 / NAS' : '${sources.length} 个文件源',
-          trailing: [VinCircleButton(icon: Icons.add_rounded, onTap: () => onAdd(), tooltip: '添加存储')],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [VinCircleButton(icon: Icons.add_rounded, onTap: () => onAdd(), tooltip: '添加存储')],
+          ),
         ),
         Expanded(
           child: sources.isEmpty
@@ -1297,10 +1287,12 @@ class _ServersTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        VinPageHeader(
-          title: '影视服务器',
-          subtitle: servers.isEmpty ? 'Emby / Jellyfin / Plex' : '${servers.length} 台服务器 · 影片汇入首页',
-          trailing: [VinCircleButton(icon: Icons.add_rounded, onTap: () => onAdd(), tooltip: '添加服务器')],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [VinCircleButton(icon: Icons.add_rounded, onTap: () => onAdd(), tooltip: '添加服务器')],
+          ),
         ),
         if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: _ImportBanner(state: state)),
         Expanded(
@@ -1490,11 +1482,10 @@ class _SettingsTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const VinPageHeader(title: '设置', subtitle: '外观、播放与账号同步'),
         Expanded(
           child: ListView(
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 120),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 120),
             children: [
               // 账号卡片
               GestureDetector(
