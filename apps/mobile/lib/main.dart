@@ -135,6 +135,12 @@ class _HomeShellState extends State<HomeShell> {
 
   VidNestAppState get state => widget.state;
 
+  // 轮播滑动中逐帧插值的底色：直接赋值，与 Hero 渐变终点同帧同色，不出横条
+  void _setAmbientColor(Color? color) {
+    if (color == null || color == _ambientBase) return;
+    setState(() => _ambientBase = color);
+  }
+
   void _setAmbient(String? url) {
     if (url == _ambientUrl) return;
     _ambientUrl = url;
@@ -212,6 +218,7 @@ class _HomeShellState extends State<HomeShell> {
                   onAddStorage: _openAddStorage,
                   onGoDiscover: () => setState(() => _tab = 1),
                   onAmbient: _setAmbient,
+                  onAmbientColor: _setAmbientColor,
                   ambientBase: _ambientBase,
                 ),
                 SafeArea(bottom: false, child: _DiscoverTab(state: state, onOpenDetail: _openDetail)),
@@ -316,6 +323,7 @@ class _HomeTab extends StatelessWidget {
   final Future<void> Function() onAddStorage;
   final VoidCallback onGoDiscover;
   final ValueChanged<String?>? onAmbient;
+  final ValueChanged<Color?>? onAmbientColor;
   final Color? ambientBase;
   const _HomeTab({
     required this.state,
@@ -324,6 +332,7 @@ class _HomeTab extends StatelessWidget {
     required this.onAddStorage,
     required this.onGoDiscover,
     this.onAmbient,
+    this.onAmbientColor,
     this.ambientBase,
   });
 
@@ -411,6 +420,7 @@ class _HomeTab extends StatelessWidget {
                 items: heroItems,
                 onTap: onOpenDetail,
                 onAmbient: onAmbient,
+                onAmbientColor: onAmbientColor,
                 ambientBase: ambientBase,
               ),
             ),
@@ -665,8 +675,9 @@ class _HeroCarousel extends StatefulWidget {
   final List<LibraryItem> items;
   final Future<void> Function(LibraryItem) onTap;
   final ValueChanged<String?>? onAmbient;
+  final ValueChanged<Color?>? onAmbientColor;
   final Color? ambientBase;
-  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient, this.ambientBase});
+  const _HeroCarousel({required this.items, required this.onTap, this.onAmbient, this.onAmbientColor, this.ambientBase});
 
   @override
   State<_HeroCarousel> createState() => _HeroCarouselState();
@@ -690,7 +701,10 @@ class _HeroCarouselState extends State<_HeroCarousel> {
     super.initState();
     _controller.addListener(() {
       final page = _controller.page ?? _index.toDouble();
-      if ((page - _page).abs() > 0.001) setState(() => _page = page);
+      if ((page - _page).abs() > 0.001) {
+        setState(() => _page = page);
+        _reportAmbient(page);
+      }
     });
     // 预取全部轮播海报的底色，切页时直接命中缓存、底色同步过渡
     for (final item in widget.items) {
@@ -700,6 +714,20 @@ class _HeroCarouselState extends State<_HeroCarousel> {
       if (mounted && widget.items.isNotEmpty) widget.onAmbient?.call(_imageOf(widget.items[_index]));
     });
     _startTimer();
+  }
+
+  // 按 Pager 偏移在相邻两张海报的底色间逐帧插值上报，整页背景与渐变终点同步跟随滑动，
+  // 不等 onPageChanged 落定后再动画追赶（那会在 Hero 下缘短暂露出横条分隔）
+  void _reportAmbient(double page) {
+    if (widget.items.isEmpty) return;
+    final p = VidPalette.of(context);
+    final fallback = widget.ambientBase ?? p.bg;
+    Color colorOf(int i) =>
+        AmbientColor.peek(_imageOf(widget.items[i.clamp(0, widget.items.length - 1)])) ?? fallback;
+    final lo = page.floor().clamp(0, widget.items.length - 1);
+    final hi = page.ceil().clamp(0, widget.items.length - 1);
+    final t = (page - lo).clamp(0.0, 1.0);
+    widget.onAmbientColor?.call(Color.lerp(colorOf(lo), colorOf(hi), t));
   }
 
   void _startTimer() {
@@ -805,7 +833,7 @@ class _HeroSlide extends StatelessWidget {
               decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1B2333), Color(0xFF0E1118)])),
             ),
           // 渐变终点与整页背景同为取色 base（浅色主题回退固定底色），无黑带
-          AmbientScrim(base: p.dark ? (ambientBase ?? p.bg) : p.bg),
+          AmbientScrim(base: p.dark ? (ambientBase ?? p.bg) : p.bg, animate: false),
           // 顶部压暗：状态栏图标叠在海报上保可读
           const DecoratedBox(
             decoration: BoxDecoration(

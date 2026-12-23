@@ -65,7 +65,8 @@ class AmbientBackground extends StatelessWidget {
       children: [
         Positioned.fill(
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 900),
+            // 有取色底色时颜色由轮播偏移逐帧驱动，不再叠加动画滞后（否则与 Hero 渐变终点错位出横条）
+            duration: baseColor != null ? Duration.zero : const Duration(milliseconds: 900),
             curve: Curves.easeOut,
             color: base,
           ),
@@ -110,10 +111,14 @@ class AmbientBackground extends StatelessWidget {
 /// 0.9s easeOut 过渡，切海报时两者同步变色，交界不出现接缝线。
 class AmbientScrim extends StatelessWidget {
   final Color base;
-  const AmbientScrim({super.key, required this.base});
+  final bool animate;
+  const AmbientScrim({super.key, required this.base, this.animate = true});
 
   @override
   Widget build(BuildContext context) {
+    if (!animate) {
+      return DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.scrimTo(base)));
+    }
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: base),
       duration: const Duration(milliseconds: 900),
