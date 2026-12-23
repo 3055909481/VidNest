@@ -103,7 +103,12 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
   const token = await serverLogin(active)
   const serverName = await fetchServerName(active, token).catch(() => '')
   step('列出服务器媒体库')
-  const folders = await serverFolders(active, token)
+  let folders = await serverFolders(active, token)
+  // 精简 Emby（如 Cuvee 公益服）可能连 /Users/{id}/Views 都没有：
+  // 退回不按库过滤的全量 /Items 导入，避免「共 0 个媒体库」直接导入空库
+  if (!folders.length && probe.protocol !== 'plex' && probe.protocol !== 'custom') {
+    folders = [{ id: '', name: serverName || '媒体库' }]
+  }
   const patch = probe.candidate.primary ? undefined : { ...fixed, host: cleanHost(ms.host) }
   events.onReady?.({ token, base: probe.candidate.url, fixed: patch, folders: folders.length, serverName })
   const protocolInfo = probe.protocol === 'custom'

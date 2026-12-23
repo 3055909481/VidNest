@@ -267,7 +267,11 @@ function checked(r: Reply, what: string): Reply {
   if (r.status < 200 || r.status >= 300) {
     const hint = r.status === 401 || r.status === 403
       ? '（账号密码 / 令牌不对，或目标服务未开放该接口的访问权限）'
-      : r.status === 404 ? '（地址或路径不对，检查是否漏了 /dav 等路径）' : ''
+      : r.status === 404
+        ? (what.includes('影视服务器') || what.includes('自定义适配器')
+          ? '（该服务没有这个接口：可能不是标准 Emby/Jellyfin/Plex，或地址/反代路径填错）'
+          : '（地址或路径不对，检查是否漏了 /dav 等路径）')
+        : ''
     throw new Error(`${what} 失败：HTTP ${r.status}${hint}${r.body ? ' · ' + r.body.slice(0, 160) : ''}`)
   }
   return r
@@ -595,6 +599,16 @@ export async function fetchRemoteText(url: string): Promise<string> {
   return r.body || ''
 }
 
+/** 登录成功后按令牌记住用户 Id：精简 Emby（如 Cuvee 公益服）没有 /Library/MediaFolders、
+ *  /UserViews，只能用 /Users/{userId}/Views 列媒体库 */
+const embyUserByToken = new Map<string, string>()
+
+function rememberEmbyUser(token: unknown, data: unknown): void {
+  const t = String(token || '').trim()
+  const id = String((data as { User?: { Id?: string } } | null)?.User?.Id || '').trim()
+  if (t && id) embyUserByToken.set(t, id)
+}
+
 async function embyToken(ms: MediaServer): Promise<string> {
   if (ms.token) return ms.token
   if (ms.auth_mode === 'token') throw new Error('请选择 API 密钥 / 令牌并填写')
@@ -605,6 +619,7 @@ async function embyToken(ms: MediaServer): Promise<string> {
   const data = r.json()
   const t = data.AccessToken || data.access_token
   if (!t) throw new Error('服务器未返回访问令牌')
+  rememberEmbyUser(t, data)
   return t as string
 }
 
@@ -677,7 +692,9 @@ async function freshEmbyLogin(ms: MediaServer): Promise<string> {
     method: 'POST', body: JSON.stringify({ Username: username, Pw: password }),
   })
   const j = r.json()
-  return String(j?.AccessToken || j?.access_token || '').trim()
+  const tok = String(j?.AccessToken || j?.access_token || '').trim()
+  rememberEmbyUser(tok, j)
+  return tok
 }
 
 /**
@@ -773,19 +790,33 @@ export async function serverFolders(ms: MediaServer, token: string): Promise<Ser
     const dirs = r.json().MediaContainer?.Directory ?? []
     return dirs.map((x: { key: string; title: string }) => ({ id: String(x.key), name: x.title }))
   }
-  // 普通用户令牌读取 /Library/MediaFolders 会 403，回退到 /UserViews
-  let r: Reply
-  try { r = await serverCall(ms, '/Library/MediaFolders', token) }
-  catch { r = await serverCall(ms, '/UserViews', token) }
-  let items = r.json().Items ?? []
-  // 普通用户 /Library/MediaFolders 可能返回 200 但 Items 为空：再试用户视图
-  if (!items.length) {
-    try { r = await serverCall(ms, '/UserViews', token); items = r.json().Items ?? [] }
-    catch { /* 保留空结果，由上层提示 */ }
+  // 媒体库列表：不同 Emby 兼容服务暴露的接口不一致，逐级回退
+  // 1) /Library/MediaFolders（标准接口，普通用户令牌会 403，可能 200 但 Items 为空）
+  // 2) /UserViews（Emby/Jellyfin 用户视图）
+  // 3) /Users/{userId}/Views（Cuvee 公益服等精简 Emby 没有前两个接口，会返回 404）
+  type ViewItem = { Id?: string; id?: string; Name?: string; name?: string }
+  const toFolders = (r: Reply): ServerMediaFolder[] => {
+    const list = (r.json()?.Items ?? []) as ViewItem[]
+    return list.map((x) => ({ id: String(x.Id || x.id || ''), name: x.Name || x.name || '' }))
   }
-  return items.map((x: { Id?: string; id?: string; Name?: string; name?: string }) => ({
-    id: String(x.Id || x.id || ''), name: x.Name || x.name || '',
-  }))
+  const tryFolders = async (path: string, tk = token): Promise<ServerMediaFolder[]> => {
+    try { return toFolders(await serverCall(ms, path, tk)) } catch { return [] }
+  }
+  let folders = await tryFolders('/Library/MediaFolders')
+  if (!folders.length) folders = await tryFolders('/UserViews')
+  if (!folders.length) {
+    // 登录响应里的 User.Id 优先；API 密钥登录没有 User 时用 /Users/Me，最后试字面量 Me
+    let uid = embyUserByToken.get(token) || ''
+    if (!uid) {
+      try {
+        const me = await serverCall(ms, '/Users/Me', token)
+        uid = String(me.json()?.Id || '')
+      } catch { /* 接口不可用时继续兜底 */ }
+    }
+    if (!uid) uid = 'Me'
+    folders = await tryFolders(`/Users/${encodeURIComponent(uid)}/Views`)
+  }
+  return folders
 }
 
 /** 读取 Emby 字幕轨并转为 WebVTT 文本（服务端负责格式转换；经直连/桥通道绕过 CORS） */
