@@ -732,7 +732,7 @@ export default function App() {
       <header className="topbar" data-tab={tab} data-scrolled={scrolled ? '1' : '0'}>
         <button className="d-brand-pill" onClick={() => setMenu('account')} aria-label="媒体库与账号" title="切换媒体库 / 账号">
           <span className="side-mark">V</span>
-          <span className="d-brand-name">栖影</span>
+          <span className="d-brand-name">VidRidge</span>
           <span className="d-brand-sep" aria-hidden="true" />
           <span className="d-lib-badge" aria-hidden="true">{activeLibrary
             ? <BrandLogo brand={activeLibrary.kind} src={activeLibrary.icon} className="d-lib-logo" />
@@ -788,7 +788,7 @@ export default function App() {
         )}
         <div className="tv-actions">
           <span className="tv-clock">{new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
-          <span className="side-mark">V</span><span className="tv-brand">栖影</span>
+          <span className="side-mark">V</span><span className="tv-brand">VidRidge</span>
           <span className="vh-spacer" />
           <button className="tv-icon" title="设置" onClick={() => switchTab('settings')}><IconSettings size={21} /><span>设置</span></button>
           <span className="tv-sep" />
@@ -817,7 +817,7 @@ export default function App() {
       <nav className="tabbar" aria-label="主导航">
         <div className="side-brand" aria-hidden="true">
           <span className="side-mark">V</span>
-          <span className="side-brand-text">栖影</span>
+          <span className="side-brand-text">VidRidge</span>
         </div>
         {([
           ['home', '媒体库', IconHome], ['discover', '发现', IconDiscover], ['sources', '文件源', IconFolder],
@@ -1270,7 +1270,7 @@ function HomePage(props: {
         <div className="empty-logo">
           <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" /></svg>
         </div>
-        <h1>欢迎使用栖影</h1>
+        <h1>欢迎使用VidRidge</h1>
         <p>连接你的媒体服务器、网盘或 NAS 文件夹，自动整理成私人海报墙。<br />无需登录即可使用，登录后配置会在各设备间同步。</p>
         <button className="primary empty-cta" onClick={onAdd}>＋ 前往添加媒体源</button>
         {servers.length > 0 && <div className="empty-hint vh-import-status">
@@ -1722,7 +1722,7 @@ function SettingsPage(props: {
       </div>
       <div className="settings-grid">
         <div className="settings-col">
-      <div className="vh-pro"><h2>栖影 <span className="pro-tag">Pro</span></h2><small>查看详情 ›</small></div>
+      <div className="vh-pro"><h2>VidRidge <span className="pro-tag">Pro</span></h2><small>查看详情 ›</small></div>
       <div className="vh-toggle-row" style={{ marginBottom: 8 }}>
         <span>2.0 播放核心</span>
         <button className="vh-switch on" onClick={say('已启用 2.0 播放核心')} />
@@ -1736,7 +1736,7 @@ function SettingsPage(props: {
         {row('播放', '▶')}{row('播放器界面', '▣')}{row('截图和录屏', '▧')}{row('字幕和音轨', '☰')}
       </div>
       <div className="vh-group">
-        {row('隐私与安全', '◉')}{row('更多栖影产品', '···')}{row('使用教程', '▤', say('教程：添加存储 → 选文件夹 → 自动入库 → 首页海报墙'))}
+        {row('隐私与安全', '◉')}{row('更多VidRidge产品', '···')}{row('使用教程', '▤', say('教程：添加存储 → 选文件夹 → 自动入库 → 首页海报墙'))}
         {row('分享给朋友', '↥', say(`分享：${location.origin}`))}{row('检查更新', '↑', () => { void checkUpdate() }, updating ? '…' : '›')}
         {row('未成年人模式', '❀')}{row('关于', 'ⓘ', () => { document.querySelector('.vh-about')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) })}
         <button className="vh-row-item" onClick={user

@@ -104,7 +104,7 @@ class _VidNestTvAppState extends State<VidNestTvApp> {
     return AnimatedBuilder(
       animation: widget.state,
       builder: (context, _) => MaterialApp(
-        title: '栖影 TV',
+        title: 'VidRidge TV',
         debugShowCheckedModeBanner: false,
         theme: buildVidTheme(Brightness.dark),
         home: widget.state.ready ? TvShell(state: widget.state) : const _TvSplash(),
@@ -124,7 +124,7 @@ class _TvSplash extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('栖影', style: TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w800, letterSpacing: 1)),
+            Text('VidRidge', style: TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w800, letterSpacing: 1)),
             SizedBox(height: 10),
             Text('家庭影院', style: TextStyle(color: VidColors.muted, fontSize: 16, letterSpacing: 6)),
             SizedBox(height: 26),
@@ -400,7 +400,7 @@ class _TvShellState extends State<TvShell> {
         child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22),
       ),
       const SizedBox(width: 8),
-      const Text('栖影', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
+      const Text('VidRidge', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
     ]);
 
     final subTabs = _tab == 0
@@ -1681,7 +1681,7 @@ class _TvSettingsTab extends StatelessWidget {
                 ),
                 _TvSettingTile(
                   icon: Icons.info_outline_rounded,
-                  title: '栖影 TV',
+                  title: 'VidRidge TV',
                   subtitle: '${tvAppVersion == 'dev' ? '开发版' : 'v$tvAppVersion'} · Flutter 大屏客户端 · libmpv 硬解',
                 ),
               ]),
