@@ -1934,3 +1934,16 @@
   will-change: transform;
   filter: saturate(1.04);
 }
+
+/* 横排越界修复：行容器收到页面边距内并横向裁剪，滚动时卡片不再贴到窗口边缘；
+   箭头改贴容器内侧。纵向不裁，hover 放大与阴影不受影响。 */
+:root[data-platform="desktop"] .home .vh-row-wrap {
+  margin: 0 clamp(32px, 4vw, 72px);
+  overflow-x: clip;
+}
+:root[data-platform="desktop"] .home .vh-row-wrap .row-scroll,
+:root[data-platform="desktop"] .home .vh-row-wrap .vh-cat-tiles {
+  padding-left: 0; padding-right: 0;
+}
+:root[data-platform="desktop"] .home .vh-row-arrow.prev { left: 6px; }
+:root[data-platform="desktop"] .home .vh-row-arrow.next { right: 6px; }
