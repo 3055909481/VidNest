@@ -14,7 +14,8 @@ Future<void> main() async {
   runApp(VidNestApp(state: state));
 }
 
-const appVersion = '1.11.0';
+/// 应用版本：CI 构建时通过 `--dart-define=APP_VERSION=<tag>` 注入（如 1.26.5）；本地开发默认 dev
+const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
 
 Route<T> fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
       transitionDuration: const Duration(milliseconds: 260),
@@ -1594,11 +1595,11 @@ class _SettingsTab extends StatelessWidget {
 
               _groupLabel(context, '关于'),
               VinListCard(children: [
-                _SettingRow(icon: Icons.info_outline_rounded, title: 'VidNest for Android', value: 'v$appVersion'),
+                _SettingRow(icon: Icons.info_outline_rounded, title: 'VidNest for Android', value: appVersion == 'dev' ? '开发版' : 'v$appVersion'),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 12, 16, 14),
                   child: Text(
-                    '界面语言与交互参考 iOS / VidHub 的克制与留白；播放内核使用系统硬件解码（ExoPlayer）。\n服务端只负责认证与配置同步，所有媒体均从手机直接连接服务器 / 网盘。',
+                    '界面语言与交互参考 iOS / VidHub 的克制与留白；播放内核使用 media_kit（libmpv）硬解，兼容 MKV / HEVC / AC3 / DTS / ASS。\n服务端只负责认证与配置同步，所有媒体均从手机直接连接服务器 / 网盘。',
                     style: TextStyle(color: VidColors.muted, fontSize: 12, height: 1.7),
                   ),
                 ),

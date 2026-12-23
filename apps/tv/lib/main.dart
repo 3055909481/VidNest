@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vidnest_core/vidnest_core.dart';
 
-const tvAppVersion = '1.11.0';
+/// 应用版本：CI 构建时通过 `--dart-define=APP_VERSION=<tag>` 注入（如 1.26.5）；本地开发默认 dev
+const tvAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1395,10 +1396,10 @@ class _TvSettingsTab extends StatelessWidget {
                     }
                   },
                 ),
-                const _TvSettingTile(
+                _TvSettingTile(
                   icon: Icons.info_outline_rounded,
                   title: 'VidNest TV',
-                  subtitle: 'v$tvAppVersion · Flutter 大屏客户端 · ExoPlayer 硬解',
+                  subtitle: '${tvAppVersion == 'dev' ? '开发版' : 'v$tvAppVersion'} · Flutter 大屏客户端 · libmpv 硬解',
                 ),
               ]),
             ],
