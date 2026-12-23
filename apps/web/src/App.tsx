@@ -788,7 +788,7 @@ export default function App() {
         )}
         <div className="tv-navrow">
           <nav className="tv-tabs" aria-label="主导航">
-            {([['home', '媒体库'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
+            {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
               <button key={id} className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
             ))}
           </nav>
