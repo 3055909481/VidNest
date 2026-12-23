@@ -1,0 +1,24 @@
+; VidNest NSIS 安装钩子
+; 覆盖安装前先结束正在运行的客户端与内置 mpv 播放核心，
+; 否则 vidnest-desktop.exe / mpv.exe 被占用会弹出
+; "Error opening file for writing: ...\mpv.exe"。
+
+!macro NSIS_HOOK_PREINSTALL
+  DetailPrint "正在关闭正在运行的 VidNest 与播放核心..."
+  ; /T 连同子进程一起结束；忽略未运行时的错误码
+  nsExec::ExecToLog 'cmd /c taskkill /F /IM vidnest-desktop.exe /T >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /c taskkill /F /IM mpv.exe /T >NUL 2>&1'
+  ; 等系统释放文件句柄（Windows 对刚退出的进程句柄回收有延迟）
+  Sleep 1500
+  ; 二次确认，防止 mpv 被客户端拉起或残留多个实例
+  nsExec::ExecToLog 'cmd /c taskkill /F /IM vidnest-desktop.exe /T >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /c taskkill /F /IM mpv.exe /T >NUL 2>&1'
+  Sleep 600
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  DetailPrint "正在关闭正在运行的 VidNest 与播放核心..."
+  nsExec::ExecToLog 'cmd /c taskkill /F /IM vidnest-desktop.exe /T >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /c taskkill /F /IM mpv.exe /T >NUL 2>&1'
+  Sleep 1200
+!macroend

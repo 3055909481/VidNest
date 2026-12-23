@@ -270,3 +270,22 @@ jobs:
         run: |
           python3 .github/scripts/label_release_assets.py --tag "$TAG"
           python3 -m unittest discover -s .github/scripts
+
+      # 公开更新通道：把本次 Release 的说明与全部产物镜像到公开仓库 VidNest-Releases，
+      # 客户端「检查更新 / 打开发布页」匿名可读（源码仓库为私有，匿名 API 返回 404）
+      - name: Mirror release to public updates repository
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_MIRROR_TOKEN }}
+          MIRROR_REPO: ${{ github.repository_owner }}/VidNest-Releases
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then echo "::error::RELEASE_MIRROR_TOKEN 未配置，公开更新通道无法同步"; exit 1; fi
+          notes="$(mktemp)"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > "$notes" || true
+          if [ ! -s "$notes" ]; then printf 'VidNest %s 发布版本，安装包见下。\n' "$TAG" > "$notes"; fi
+          if gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --repo "$MIRROR_REPO" --clobber
+          else
+            gh release create "$TAG" artifacts/* --repo "$MIRROR_REPO" --title "VidNest $TAG" --notes-file "$notes" --latest
+          fi
+          gh release view "$TAG" --repo "$MIRROR_REPO" --json tagName,isLatest,assets -q '"mirrored " + .tagName + " latest=" + (.isLatest|tostring) + " assets=" + ((.assets|length)|tostring)'

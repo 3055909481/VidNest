@@ -42,6 +42,11 @@
     ],
     "externalBin": [
       "binaries/mpv"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./hooks.nsh"
+      }
+    }
   }
 }
