@@ -1915,3 +1915,13 @@
 :root[data-platform="desktop"] .vh-row-arrow:hover { background: rgba(8, 12, 18, .8); }
 :root[data-platform="desktop"] .vh-row-arrow.prev { left: clamp(10px, 1.4vw, 22px); }
 :root[data-platform="desktop"] .vh-row-arrow.next { right: clamp(10px, 1.4vw, 22px); }
+
+/* 右缘竖条修复 v2：上一版只隐藏 body 滚动条，WebView2 里视口滚动条挂在 html 上没生效。
+   html/body 一并隐藏；同时 Hero 宽改 100vw 并居中出血，即使滚动条槽还在也贴满右缘。 */
+:root[data-platform="desktop"],
+:root[data-platform="desktop"] body { scrollbar-width: none; }
+:root[data-platform="desktop"]::-webkit-scrollbar,
+:root[data-platform="desktop"] body::-webkit-scrollbar { display: none; width: 0; height: 0; }
+:root[data-platform="desktop"] .home > .vh-hero {
+  width: 100vw; margin-left: calc(50% - 50vw);
+}
