@@ -2021,26 +2021,57 @@
 :root[data-platform="desktop"] .tv-source { background: rgba(255,255,255,.14); }
 :root[data-platform="desktop"] .tv-glyph { font-size: 21px; line-height: 1; }
 
-/* 顶栏位置修正：动作组靠右（镜像），设置最右；关镜像则整组翻转 */
+/* ==========================================================================
+   审阅修复（叠加 PR #15，保 PR #12/#13/#14 的既有修复不被覆盖）：
+   1) tv-actions / tv-navrow 默认隐藏（移动 Web 不出现未样式化的动作行）
+   2) 顶栏总高约 170px：未滚动渐变加深保证白字可读；非首页 content 顶部留白 140 避免标题被遮挡
+   3) Hero 标题默认右下（.vh-hero-info 为 flex 列子项，left/right 对相对定位无效，
+      需 align-self + margin-left:auto + width）；右侧压暗镜像。关镜像时全部回左侧
+   4) 顶栏动作组靠右、设置最右；关镜像整组翻到左侧。.vh-spacer 的 order/flex 会把
+      自由空间吸到图标组之后，margin-left:auto 拿不到空间；隐藏 spacer 并给 tv-actions 100% 宽
+   5) 顶栏图标 hover 标签：max-width/opacity 平滑展开，离开延迟 320ms 收起；
+      收起态用 margin-left:-7px 抵消 .tv-icon 的 gap:7px，避免图标间多出空隙
+   ========================================================================== */
+.tv-actions, .tv-navrow { display: none; }
+:root[data-platform="desktop"] .topbar {
+  background: linear-gradient(180deg, rgba(4, 7, 11, .86) 0%, rgba(4, 7, 11, .62) 44%, rgba(4, 7, 11, .34) 74%, rgba(4, 7, 11, 0) 100%);
+}
+:root[data-platform="desktop"] .content { padding-top: 140px; }
 :root[data-platform="desktop"] .tv-actions .tv-source { margin-left: auto; }
+:root[data-platform="desktop"] .tv-actions .vh-spacer { display: none !important; }
+:root[data-platform="desktop"] .tv-actions { width: 100%; }
 :root[data-platform="desktop"][data-mirror="0"] .tv-actions { flex-direction: row-reverse; }
 :root[data-platform="desktop"][data-mirror="0"] .tv-actions .tv-source { margin-left: 0; margin-right: auto; }
 :root[data-platform="desktop"][data-mirror="0"] .tv-navrow { align-items: flex-start; }
-:root[data-platform="desktop"][data-mirror="0"] .home > .vh-hero .vh-hero-info {
-  left: clamp(32px, 4vw, 72px); right: auto; align-items: flex-start; text-align: left;
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
+  align-self: flex-end; margin-left: auto; left: auto; right: auto;
+  width: min(660px, 56vw); max-width: none;
+  display: flex; flex-direction: column; align-items: flex-end;
+  text-align: right;
 }
-
-/* vh-spacer 的 order/flex 规则把自由空间吸到图标组之后，覆盖之 */
-:root[data-platform="desktop"] .tv-actions .vh-spacer { display: none !important; }
-:root[data-platform="desktop"] .tv-actions { width: 100%; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-kicker { justify-content: flex-end; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
+  background: linear-gradient(270deg, rgba(0, 0, 0, .46) 0%, rgba(0, 0, 0, .22) 26%, transparent 50%);
+}
+:root[data-platform="desktop"][data-mirror="0"] .home > .vh-hero .vh-hero-info {
+  align-self: flex-start; margin-left: 0; margin-right: auto; left: auto; right: auto;
+  align-items: flex-start; text-align: left;
+}
+:root[data-platform="desktop"][data-mirror="0"] .home > .vh-hero .vh-hero-kicker { justify-content: flex-start; }
+:root[data-platform="desktop"][data-mirror="0"] .home > .vh-hero .vh-hero-meta,
+:root[data-platform="desktop"][data-mirror="0"] .home > .vh-hero .vh-hero-actions { justify-content: flex-start; }
+:root[data-platform="desktop"][data-mirror="0"] .home > .vh-hero .vh-hero-shade::before {
+  background: linear-gradient(90deg, rgba(0, 0, 0, .46) 0%, rgba(0, 0, 0, .22) 26%, transparent 50%);
+}
 
 /* 顶栏图标 hover 标签：平滑展开 + 离开延迟收起，避免横向移动时目标漂移 */
 :root[data-platform="desktop"] .tv-icon span:last-child {
   display: inline-block !important; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
+  margin-left: -7px;
   transition: max-width .28s ease .32s, opacity .18s ease .32s, margin .28s ease .32s;
 }
 :root[data-platform="desktop"] .tv-icon:hover span:last-child {
-  max-width: 170px; opacity: 1;
+  max-width: 170px; opacity: 1; margin-left: 0;
   transition: max-width .24s ease .06s, opacity .18s ease .1s, margin .24s ease .06s;
 }
 :root[data-platform="desktop"] .tv-icon { transition: background .18s ease; }
