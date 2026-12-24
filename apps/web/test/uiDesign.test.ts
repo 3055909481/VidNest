@@ -1,0 +1,172 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const readSrc = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')
+
+function luminance(hex: string): number {
+  const n = parseInt(hex.replace('#', ''), 16)
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+}
+
+function contrastRatio(a: string, b: string): number {
+  const [la, lb] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (la + 0.05) / (lb + 0.05)
+}
+
+test('UI 红线：品牌主按钮与绿胶囊配色满足 WCAG AA（对比度 ≥ 4.5:1）', () => {
+  assert.ok(contrastRatio('#00b574', '#032016') >= 4.5, '深色主按钮 #00b574/#032016 应达标')
+  assert.ok(contrastRatio('#008252', '#ffffff') >= 4.5, '浅色主按钮与绿胶囊 #008252/#fff 应达标')
+  assert.ok(contrastRatio('#00c67b', '#0a0a0b') >= 4.5, '深色强调文字 #00c67b 在深底应达标')
+})
+
+test('UI 红线：桌面参考 VidHub TV 双行顶栏，不启用 Dock 涟漪，品牌色不被海报环境色劫持', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.equal(d.includes('scale(var(--dock'), false, 'desktop.css 不应残留 scale(var(--dock))')
+  assert.equal(app.includes('--dock'), false, 'App.tsx 不应再写入 --dock 鼠标监听变量')
+  assert.equal(d.includes('padding-top: 140px'), false, '不应残留旧三行顶栏的 140px 内容留白')
+  assert.ok(d.includes('--top-h: 92px'), '桌面双行 TV 式顶栏应定义紧凑 92px 高度 Token')
+  assert.ok(app.includes('className="tv-top-row"') && app.includes('className="tv-navrow"'), '顶栏应包含 TV 式双行结构')
+  assert.ok(app.includes("['servers', '影视服务器']"), '桌面主导航应对齐 VidHub 命名「影视服务器」')
+  assert.equal(/--d-teal:\s*var\(--amb-accent/.test(d), false, '--d-teal 不应再跟随海报动态色 --amb-accent 变化')
+})
+
+test('UI 红线：Windows 键鼠适配——设置可 Esc 返回，:focus-visible 与鼠标点击区分', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes("else if (tab === 'settings') switchTab(lastMainTabRef.current)"), 'Esc 应从设置返回最近主标签')
+  assert.ok(d.includes(':focus:not(:focus-visible)') && d.includes(':focus-visible'), 'desktop.css 应区分鼠标点击焦点与键盘 :focus-visible 焦点环')
+  assert.ok(d.includes('.settings-page .vh-group .vh-row-item .vh-icon { display: none; }'), '桌面设置行应隐藏左侧彩色方块图标以对齐 VidHub')
+  assert.ok(/(^|\n)\.tv-brand-group, \.tv-actions, \.tv-navrow, \.tv-top-row, \.tv-right-group, \.tv-subtabs \{ display: none; \}/m.test(d), '桌面顶栏行容器必须全局默认隐藏，仅在 desktop 平台显示')
+})
+
+test('UI 红线：Hero 轮播保持纯展示无播放/详情按钮，点击进入详情再播放（对齐 VidHub）', () => {
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes('vh-hero-actions'), false, 'Hero 不应再放 vh-hero-actions 按钮组')
+  assert.equal(app.includes('vh-hero-play'), false, 'Hero 内不应放 vh-hero-play 按钮')
+  assert.ok(app.includes('onClick={() => { if (skipHeroClick.current) { skipHeroClick.current = false; return } onOpen(hero) }'), '点击 Hero 应直接进入详情 onOpen(hero)')
+})
+
+test('UI 红线：桌面轮播多图常驻叠放做真交叉溶解，通铺到顶且移动端只显示当前图', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('heroes.map((h, i) => ('), 'Hero 背景应按 heroes 全量挂载以保留旧图参与渐隐')
+  assert.ok(app.includes("'vh-hero-bg vh-hero-item is-active'"), '当前轮播项应带 vh-hero-item is-active 类')
+  assert.equal(app.includes('vh-hero-bg-soft'), false, '不应再渲染多余的 vh-hero-bg-soft 副本层')
+  assert.ok(/(^|\n)\.vh-hero-item:not\(\.is-active\) \{ display: none; \}/m.test(d), '非桌面端必须裸规则隐藏非当前轮播图')
+  const activeRule = d.match(/\.home > \.vh-hero \.vh-hero-bg\.vh-hero-item\.is-active \{[^}]+\}/)?.[0] || ''
+  assert.ok(activeRule.includes('opacity: 1') && activeRule.includes('transition-duration: .72s'), '当前轮播图应有 .72s 透明度渐显过渡')
+  const baseRule = d.match(/\.home > \.vh-hero \.vh-hero-bg\.vh-hero-item \{[^}]+\}/)?.[0] || ''
+  assert.ok(baseRule.includes('display: block') && baseRule.includes('animation: none') && baseRule.includes('transition-delay: .8s'), '桌面非当前图应常驻底层延迟归零，关闭 vhHeroIn 闪烁动画')
+  assert.ok(d.includes('.home > .vh-hero { isolation: isolate; margin-top: 0; border-radius: 0; }'), 'Hero 应建立层叠上下文并顶到视口顶边 0 圆角')
+})
+
+test('UI 红线：桌面主页顶栏按钮 hover 底色统一且带微动效与按压回弹', () => {
+  const d = readSrc('desktop.css')
+  assert.ok(d.includes('--tb-hover-bg: rgba(255, 255, 255, .13);') && d.includes('--tb-hover-bg: rgba(15, 23, 42, .08);'), '应定义深/浅主题统一的 --tb-hover-bg Token')
+  assert.ok(d.includes(':is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab):not(.active):not(:active):hover'), '非激活顶栏按钮应共享同一条 hover 规则')
+  assert.ok(d.includes('.topbar .tv-brand-mark:not(:active):hover'), '品牌 Logo 按钮也应有统一 hover 反馈')
+  assert.ok(d.includes('transform: translateY(-1.5px);'), 'hover 应有统一微抬升动效')
+  assert.ok(d.includes('transform: translateY(0) scale(.95);'), '按压 :active 应有 scale(.95) 回弹')
+  assert.ok(d.includes('.tv-source:hover .tv-caret { transform: rotate(180deg);'), '来源按钮 hover 应有箭头翻转微动效')
+  assert.ok(d.includes('.tv-icon-refresh:hover .tv-glyph'), '刷新按钮 hover 应有旋转动效')
+  assert.ok(d.includes('button:focus:not(:focus-visible)'), '统一 hover 后仍须保留鼠标焦点无粗框修复')
+})
+
+test('UI 红线：顶栏快捷图标在选中/悬浮/键盘聚焦时原位展开显示具体文字（对齐 VidHub）', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  for (const label of ['搜索', '刷新', '媒体管理', '云端同步', '文件源', '服务器']) {
+    assert.ok(app.includes(`className="tv-icon-label" aria-hidden="true">${label}</span>`), `图标缺少展开文字标签：${label}`)
+  }
+  assert.ok(d.includes('.topbar .tv-icon > span:not(.tv-glyph):not(.tv-icon-label)'), '桌面顶栏不得再把 .tv-icon-label 隐藏掉')
+  assert.ok(d.includes('.topbar .tv-icon:is(:hover, .active, :focus-visible) > .tv-icon-label'), '悬浮/选中/键盘聚焦都应展开文字标签')
+  assert.ok(d.includes('padding .28s cubic-bezier(.32, .72, 0, 1)'), '图标胶囊展开应同步过渡水平内边距')
+})
+
+test('UI 红线：主界面 Logo 使用应用图标中心播放图标素材，字标为正立粗体 + 上方副标', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('<img className="tv-logo-icon" src="/brand-play.png"'), '桌面顶栏 Logo 应引用中心播放图标 brand-play.png')
+  const png = readFileSync(new URL('../public/brand-play.png', import.meta.url))
+  assert.ok(png.length > 5000, 'brand-play.png 透明图标资源应存在且非空')
+  assert.ok(app.includes('<span className="tv-brand-tag">个人媒体中心</span>'), '字标上方应有 VidHub 式副标行')
+  const brandRule = d.match(/:root\[data-platform="desktop"\] \.topbar \.tv-brand \{[^}]+\}/)?.[0] || ''
+  assert.ok(brandRule.includes('font-style: normal') && brandRule.includes('font-weight: 700'), 'VidRidge 字标应为正立粗体，不用旧斜体')
+})
+
+test('UI 红线：首页不再渲染冗余的 vh-quick-row 分类快捷胶囊条与写死的「我的媒体」混排行', () => {
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes('vh-quick-row'), false, '首页不应再渲染 vh-quick-row 快捷胶囊条（与下方分类行入口重复）')
+  assert.equal(app.includes('<h2>我的媒体</h2>'), false, '首页不应再渲染不受栏目配置控制且与分类行重复的写死「我的媒体」行')
+})
+
+test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('{fmtClock(pos)} / {fmtClock(dur)}'), '继续观看时间应使用 fmtClock')
+  assert.equal(app.includes('Math.floor(ms / 60000)'), false, '不应残留不处理小时的内联分钟格式化')
+})
+
+test('UI 红线：移动端底部 Tab 字号不低于 10px（当前为 11px）', () => {
+  const apple = readSrc('apple.css')
+  assert.equal(/font-size:\s*9px/.test(apple), false, 'apple.css 不应残留 9px 移动 Tab 字号')
+  assert.ok(apple.includes('font-size: 11px; gap: 3px; padding: 6px 0;'), '移动 Tab 应为 11px 字号')
+})
+
+test('UI 红线：移动端轮播圆点归零 relative 偏移，服务器卡 footer 不绝对定位', () => {
+  const vh = readSrc('vidhub.css')
+  const dotsRule = vh.match(/(^|\n)\.hero-dots \{[^}]+\}/)?.[0] || ''
+  assert.ok(dotsRule.includes('right: auto') && dotsRule.includes('bottom: auto'), 'hero-dots 必须显式重置 right/bottom')
+  const footRules = (vh.match(/\.vh-server-card \.foot \{[^}]+\}/g) || []).join('\n')
+  assert.equal(footRules.includes('position: absolute'), false, 'vidhub.css 服务器卡 footer 不应绝对定位')
+})
+
+test('UI 红线：通用 .primary 不再被后置 CSS 刷成青底白字', () => {
+  for (const name of ['vidhub.css', 'addflow.css', 'desktop.css', 'apple.css']) {
+    const css = readSrc(name)
+    const rules = (css.match(/[^{}]*\.primary\s*\{[^}]+\}/g) || []).map((r) => r.split('{')[1])
+    for (const body of rules) {
+      if (/color:\s*#fff\b|color:\s*#ffffff\b/i.test(body)) {
+        assert.equal(/background:\s*var\(--(?:brand|vh-teal|d-teal)/.test(body), false, `${name} 的 .primary 出现品牌青底白字: ${body.trim()}`)
+      }
+    }
+  }
+})
+
+test('UI 红线：首页零顶距仅限 is-fullbleed，搜索/分类页不显示首页分段控件', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes("' is-fullbleed'"), 'App.tsx 应按 is-fullbleed 区分首页出血与搜索/分类页')
+  assert.equal(/\.content\.tab-home\s*\{[^}]*padding-top:\s*0/.test(d), false, 'desktop.css 不得对裸 .content.tab-home 设置 padding-top: 0')
+  assert.ok(app.includes("{tab === 'home' && !searchOpen && !section && ("), '顶栏「首页/收藏」分段控件仅在首页无搜索/分类时渲染')
+})
+
+test('UI 红线：左右布局切换按钮常驻桌面顶栏且真实接通 mirrorLayout 镜像 CSS', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes('className={cfg.preferences.mirrorLayout ? \'tv-mirror-btn active\' : \'tv-mirror-btn\'}'), '桌面顶栏应有左右布局切换按钮')
+  assert.ok(app.includes('d.preferences.mirrorLayout = next'), '按钮必须写入持久化 mirrorLayout')
+  assert.ok(d.includes('[data-mirror="1"] .topbar { direction: rtl; }'), '镜像态应通过顶栏 direction:rtl 整组镜像（对齐项目 TV Directionality）')
+  assert.equal(d.includes('[data-mirror="1"] .topbar .tv-top-row { flex-direction: row-reverse; }'), false, '镜像态不应只翻转 tv-top-row 导致两组错位')
+  assert.ok(d.includes('[data-mirror="1"] .home > .vh-hero .vh-hero-shade { transform: scaleX(-1); }'), '镜像态应有 Hero 压暗翻转规则')
+  assert.ok(app.includes('左右镜像布局（导航靠右、标题右下）'), '设置页也应保留镜像开关')
+})
+
+test('UI 红线：Windows 首页下滚隐藏顶栏并释放焦点，保留鼠标焦点消失修复', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes("'topbar is-top-hidden'"), '桌面首页下滚应给顶栏加 is-top-hidden')
+  assert.ok(app.includes('topbarRef.current?.contains(active)) active.blur()'), '顶栏隐藏时必须 blur 掉内部残留焦点')
+  assert.ok(d.includes('.topbar.is-top-hidden { transform: translateY(-112%) !important; pointer-events: none; }'), 'is-top-hidden 应平滑移出屏幕并禁指针事件')
+  assert.ok(d.includes('button:focus:not(:focus-visible)'), '鼠标点击不出粗焦点框的修复必须保留')
+})
+
+test('UI 红线：Android/移动端首页顶部不堆冗余按钮，仅保留搜索与 ··· 圆钮', () => {
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes('vh-top-action'), false, '移动端首页顶栏不应再放 vh-top-action 服务器/设置冗余圆钮')
+})

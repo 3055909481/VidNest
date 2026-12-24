@@ -79,9 +79,10 @@ a { color: var(--accent); }
 }
 .ghost:hover { background: var(--card-hover); }
 .primary {
-  background: var(--accent); color: #fff; border: 1px solid var(--accent);
+  background: #14c4ba; color: #04201f; border: 1px solid transparent;
   border-radius: 999px; padding: 9px 20px; font-size: 13px; font-weight: 600;
 }
+:root[data-theme="light"] .primary { background: #0a8079; color: #fff; }
 .primary:hover { filter: brightness(1.12); }
 .avatar {
   width: 32px; height: 32px; border-radius: 50%; background: var(--accent);

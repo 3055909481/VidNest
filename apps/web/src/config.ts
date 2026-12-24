@@ -125,7 +125,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   autoSkipIntro: true,
   rate: 1,
   backgroundStyle: 'landscape',
-  mirrorLayout: true,
+  mirrorLayout: false,
 }
 
 export interface ClientConfig {

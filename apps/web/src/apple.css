@@ -11,7 +11,7 @@
   --apple-shadow: 0 16px 42px rgba(0, 0, 0, .28);
 }
 html, body, button, input, select, textarea { font-family: var(--apple-font); }
-button, .vh-quick, .poster-card, .vh-server-card { -webkit-tap-highlight-color: transparent; }
+button, .poster-card, .vh-server-card { -webkit-tap-highlight-color: transparent; }
 button { transition: background-color .18s var(--apple-ease), color .18s var(--apple-ease),
   border-color .18s var(--apple-ease), transform .18s var(--apple-ease), opacity .18s var(--apple-ease); }
 button:active { transform: scale(.97); }
@@ -30,13 +30,13 @@ button:active { transform: scale(.97); }
 :root[data-platform="mobile"] .vh-circle,
 :root[data-platform="mobile"] .vh-top-btn,
 :root[data-platform="mobile"] .vh-row-head .link { min-width: 44px; min-height: 44px; }
-:root[data-platform="mobile"] .vh-quick { padding: 11px 16px; }
 
 /* ---------- 桌面：毛玻璃与系统蓝 ---------- */
 :root[data-platform="desktop"] {
-  --vh-accent: var(--apple-accent-dark);
-  --vh-accent-soft: rgba(10, 132, 255, .15);
+  --vh-accent: #14c4ba;
+  --vh-accent-soft: rgba(20, 196, 186, .14);
 }
+:root[data-platform="desktop"][data-theme="light"] { --vh-accent: #0a8079; --vh-accent-soft: rgba(10, 128, 121, .12); }
 :root[data-platform="desktop"] .topbar {
   background: rgba(13, 17, 23, .68);
   backdrop-filter: blur(26px) saturate(180%);
@@ -58,17 +58,15 @@ button:active { transform: scale(.97); }
 :root[data-platform="desktop"] .tabbar .tab.active { background: var(--vh-accent-soft); color: var(--vh-accent); }
 :root[data-platform="desktop"] .tabbar .tab.active .tab-icon { color: var(--vh-accent); }
 :root[data-platform="desktop"] .vh-side-icon { background: var(--vh-accent-soft); color: var(--vh-accent); }
-:root[data-platform="desktop"] .vh-quick-icon,
 :root[data-platform="desktop"] .vh-import-running,
 :root[data-platform="desktop"] .link { color: var(--vh-accent); }
 :root[data-platform="desktop"] .vh-side-toggle:hover { color: var(--vh-accent); border-color: rgba(10,132,255,.45); }
 :root[data-platform="desktop"] .vh-spinner { border-color: rgba(10,132,255,.25); border-top-color: var(--vh-accent); }
 :root[data-platform="desktop"] .primary,
-:root[data-platform="desktop"] .vh-bigbtn { background: var(--apple-accent-dark); }
+:root[data-platform="desktop"] .vh-bigbtn { background: #14c4ba; color: #04201f; }
 :root[data-platform="desktop"] .vh-hero { box-shadow: var(--apple-shadow); }
 :root[data-platform="desktop"] .vh-continue { border: 1px solid var(--apple-hairline); }
-:root[data-platform="desktop"] .vh-continue:hover,
-:root[data-platform="desktop"] .vh-quick:hover { transform: translateY(-2px); border-color: rgba(10,132,255,.42); }
+:root[data-platform="desktop"] .vh-continue:hover { transform: translateY(-2px); border-color: rgba(10,132,255,.42); }
 :root[data-platform="desktop"] .poster-box { transition: transform .24s var(--apple-ease), box-shadow .24s var(--apple-ease); }
 :root[data-platform="desktop"] .poster-card:hover .poster-box {
   transform: translateY(-4px); box-shadow: 0 14px 30px rgba(0,0,0,.45);
@@ -89,7 +87,7 @@ button:active { transform: scale(.97); }
   padding: 7px 16px; font-size: 13px; font-weight: 500; white-space: nowrap;
 }
 .vh-segmented button.on { background: rgba(255,255,255,.14); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.22); font-weight: 600; }
-:root[data-theme="light"] .vh-segmented button { color: #6b7280; }
+:root[data-theme="light"] .vh-segmented button { color: #475569; }
 :root[data-theme="light"] .vh-segmented button.on { background: #fff; color: #111827; }
 
 /* ---------- 快捷键提示层 ---------- */
@@ -163,7 +161,6 @@ button:active { transform: scale(.97); }
 :root[data-platform="desktop"][data-theme="light"] .vh-discover-section h3 { color: #111827; }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-meta,
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-overview { color: #374151; }
-:root[data-platform="desktop"][data-theme="light"] .vh-quick,
 :root[data-platform="desktop"][data-theme="light"] .vh-continue { background: #fff; color: #111827; border-color: rgba(0,0,0,.08); }
 :root[data-platform="desktop"][data-theme="light"] .vh-segmented { background: rgba(118,118,128,.12); }
 :root[data-platform="desktop"][data-theme="light"] .poster-card,
@@ -183,14 +180,14 @@ button:active { transform: scale(.97); }
 .vh-dialog input { width: 100%; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
   color: inherit; border-radius: 10px; padding: 12px 13px; font-size: 14px; outline: none; }
 :root[data-theme="light"] .vh-dialog input { background: #f3f4f6; border-color: rgba(0,0,0,.1); }
-.vh-dialog input:focus { border-color: var(--apple-accent-dark); }
+.vh-dialog input:focus { border-color: var(--brand, #14c4ba); }
 .vh-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .vh-dialog-actions button { border: none; border-radius: 10px; padding: 9px 18px; font-size: 13px;
   background: rgba(255,255,255,.1); color: inherit; cursor: pointer; }
-.vh-dialog-actions button.primary { background: var(--apple-accent-dark); color: #fff; font-weight: 600; }
+.vh-dialog-actions button.primary { background: var(--brand, #14c4ba); color: var(--on-brand, #04201f); font-weight: 600; }
 
 /* 手机端 5 Tab：缩小图标与字号，保证「影视服务器」不挤压 */
-:root[data-platform="mobile"] .tabbar .tab { font-size: 9px; gap: 2px; padding: 5px 0; }
+:root[data-platform="mobile"] .tabbar .tab { font-size: 11px; gap: 3px; padding: 6px 0; }
 :root[data-platform="mobile"] .tabbar .tab-icon { font-size: 17px; }
 :root[data-platform="mobile"] .tabbar .tab span:last-child { white-space: nowrap; }
 
@@ -221,7 +218,7 @@ button:active { transform: scale(.97); }
 .vh-local-form { display: flex; gap: 8px; margin-bottom: 10px; }
 .vh-local-form input { flex: 1; min-width: 0; }
 .vh-local-form button { border: none; border-radius: 10px; padding: 0 16px; font-size: 13px; background: rgba(255,255,255,.1); color: inherit; cursor: pointer; white-space: nowrap; }
-.vh-local-form button.primary { background: var(--apple-accent-dark); color: #fff; font-weight: 600; }
+.vh-local-form button.primary { background: var(--brand, #14c4ba); color: var(--on-brand, #04201f); font-weight: 600; }
 .vh-local-path { color: #98a2b1; font-size: 12px; margin: 6px 0 8px; word-break: break-all; }
 .vh-local-list { max-height: 46vh; overflow: auto; border-top: 1px solid rgba(255,255,255,.08); }
 .vh-local-row { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: none;
