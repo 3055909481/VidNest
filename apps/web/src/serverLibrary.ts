@@ -46,6 +46,9 @@ export function serverItemToLibraryItem(ms: MediaServer, v: VideoFile): LibraryI
   }
   if (v.kind && v.episode != null) item.episode = v.episode
   if (v.kind === 'episode' && v.season != null) item.season = v.season
+  if (v.seriesTitle) item.seriesTitle = v.seriesTitle
+  if (v.episodeTitle) item.episodeTitle = v.episodeTitle
+  if (v.thumb) item.thumb = v.thumb
   if (v.libraryName) { item.libraryName = v.libraryName; item.libraryOrder = v.libraryOrder ?? 0 }
   if (v.tags?.length) item.tags = v.tags
   if (v.chapters?.length) item.chapters = v.chapters

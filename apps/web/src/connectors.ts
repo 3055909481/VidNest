@@ -27,6 +27,8 @@ export interface VideoFile {
   /** 影视服务器自带的类型与剧集归属（Emby Episode / Plex episode） */
   kind?: 'movie' | 'episode'
   showId?: string; season?: number; episode?: number
+  /** 剧集剧名、单集标题与单集 16:9 缩略图（详情页剧集卡片 / 播放器播放列表用） */
+  seriesTitle?: string; episodeTitle?: string; thumb?: string
   /** 所属媒体库（Emby/Jellyfin 视图 / Plex 分区）名称与顺序 */
   libraryName?: string; libraryOrder?: number
   /** 影视服务器自带的分类标签（用于首页分类行） */
@@ -864,6 +866,9 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
         tags: normalizeTags(x.Label),
         poster: posterPath ? `${serverBase(ms)}${posterPath}?X-Plex-Token=${encodeURIComponent(token)}` : '',
         backdrop: artPath ? `${serverBase(ms)}${artPath}?X-Plex-Token=${encodeURIComponent(token)}` : '',
+        seriesTitle: isEp && x.grandparentTitle ? x.grandparentTitle : undefined,
+        episodeTitle: isEp ? (x.title || undefined) : undefined,
+        thumb: isEp && x.thumb ? `${serverBase(ms)}${x.thumb}?X-Plex-Token=${encodeURIComponent(token)}` : undefined,
         kind: isEp ? 'episode' : 'movie',
         showId: isEp ? (x.grandparentRatingKey || x.grandparentTitle || undefined) : undefined,
         season: isEp ? (x.parentIndex ?? 1) : undefined,
@@ -936,6 +941,9 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       subtitles: embySubtitles(x),
       mediaSourceId: x.MediaSources?.[0]?.Id,
       kind: isEp ? 'episode' : 'movie',
+      seriesTitle: isEp ? (seriesName || undefined) : undefined,
+      episodeTitle: isEp ? (x.Name || undefined) : undefined,
+      thumb: isEp ? `${baseUrl}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=960&quality=90` : undefined,
       showId: isEp ? (seriesId || seriesName || undefined) : undefined,
       season: isEp ? (x.ParentIndexNumber ?? 1) : undefined,
       episode: isEp ? (x.IndexNumber ?? undefined) : undefined,

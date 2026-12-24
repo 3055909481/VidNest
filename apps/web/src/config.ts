@@ -62,6 +62,11 @@ export interface LibraryItem {
   year?: number
   season?: number
   episode?: number
+  /** 剧集归属剧名（剧集 item.title 有的来源存剧集名、有的存集名，统一用该字段对齐） */
+  seriesTitle?: string
+  /** 单集标题（如「脑子有病」）与单集 16:9 缩略图 */
+  episodeTitle?: string
+  thumb?: string
   showId?: string
   tmdbId?: number
   poster?: string

@@ -126,6 +126,34 @@ test('UI 红线：海报与横幅清晰度走高清档（TMDB original/w780，Em
   assert.ok(app.includes('upgradeBackdropUrl(') && app.includes('upgradePosterUrl('), '显示层 posterOf/backdropOf 应对存量缓存做高清升级')
 })
 
+test('UI 红线：详情页剧集区置顶且含选季下拉、横版缩略图卡、10集分段与查看全部网格（对齐 VidHub）', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  const posEpSection = app.indexOf('vd-ep-section')
+  const posCast = app.indexOf('演职人员')
+  assert.ok(posEpSection > 0 && posCast > posEpSection, '剧集区应位于演职人员/相关影片之前（正文首块）')
+  assert.ok(app.includes('vd-season-menu') && app.includes('vd-season-btn'), '应有第 X 季胶囊下拉选季')
+  assert.ok(app.includes('EpisodeThumb') && app.includes('ep.thumb'), '剧集卡片应使用单集缩略图 thumb 并带回退链')
+  assert.ok(app.includes('vd-ep-ranges') && app.includes('chunkEpisodeRanges'), '应有 1-10 / 11-16 分段切换')
+  assert.ok(app.includes('vd-all-grid') && app.includes('查看全部'), '查看全部应打开全屏剧集网格')
+  assert.ok(app.includes('vd-play-pill') && app.includes('继续播放'), '主按钮应为白胶囊并支持「继续播放 mm:ss」')
+  assert.ok(d.includes('.vd-all-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));'), '全览剧集网格应为 4 列')
+  assert.equal(app.includes('剧集快速选择'), false, '旧的文字按钮 ep-grid 快速选择应已替换')
+})
+
+test('UI 红线：播放器支持真正的下一集/播放列表选集抽屉与断点续播（对齐 VidHub 左滑抽屉）', () => {
+  const pv = readSrc('PlayerView.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(pv.includes("openPanel('playlist')") && pv.includes('播放列表'), '播放器应有「播放列表」入口打开选集面板')
+  assert.ok(pv.includes('下一集') && pv.includes('switchEpisode'), '播放器应有「下一集」按钮与剧集切换函数')
+  assert.ok(pv.includes("if (nextEp) switchEpisode(nextEp); else switchVariant(1)"), '快捷键下一项应优先切下一集而不是同片换版本')
+  assert.ok(pv.includes("onSwitchRef.current(nx)"), '剧集播完应自动连播下一集')
+  assert.ok(pv.includes('engineRef.current?.seek(startMs)'), '断点续播应在内核加载后 seek 到 startMs')
+  assert.ok(pv.includes('vp-ep-item') && pv.includes('playlistItemLabel'), '播放列表项应展示 剧名 第X季 第Y集 - 集名')
+  assert.ok(d.includes('.vh-player-panel.vp-drawer') && d.includes('left: 0; right: auto'), '桌面选集/设置抽屉应位于左侧滑出')
+  assert.ok(d.includes('.vp-ep-item.current') && d.includes('background: #ffffff; color: #121417'), '当前播放项应为白底黑字并带勾选标识')
+})
+
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
   const app = readSrc('App.tsx')
   assert.ok(app.includes('{fmtClock(pos)} / {fmtClock(dur)}'), '继续观看时间应使用 fmtClock')

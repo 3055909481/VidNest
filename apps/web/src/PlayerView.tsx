@@ -18,11 +18,16 @@ import {
 } from './playerIcons'
 import { createPlayerEngine } from './mpvEngine'
 import type { EngineKind, EnginePreference, EngineTrack, PlayerEngine } from './playerEngine'
+import {
+  adjacentEpisode, collectSeriesEpisodes, episodeTitleOf, playlistItemLabel, playerTitleLabel,
+} from './episodeUtil'
 
 export type PlayerState = {
   url: string
   title: string
   itemId: string
+  /** 断点续播起始毫秒（未看完的历史进度） */
+  startMs?: number
   /** 本机文件 / SMB 路径（Windows mpv 内核可直接读取） */
   filePath?: string
   headers?: Record<string, string>
@@ -45,6 +50,7 @@ interface Props {
 
 export default function PlayerView(props: Props) {
   const { state, rate, onClose, onProgress, items = [], onSwitch, notify, autoSkipIntro, onDownload, onServerSubtitle, preferEngine } = props
+  const startMs = state.startMs ?? 0
   const currentItem = items.find((i) => i.id === state.itemId)
   const ref = useRef<HTMLVideoElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -64,8 +70,8 @@ export default function PlayerView(props: Props) {
   const [speed, setSpeed] = useState(rate || 1)
   const [controls, setControls] = useState(true)
   const [locked, setLocked] = useState(false)
-  const [popup, setPopup] = useState<'subtitle' | 'quality' | 'speed' | 'chapters' | 'more' | null>(null)
-  const [panel, setPanel] = useState<'video' | 'audio' | 'subtitle' | 'danmaku' | null>(null)
+  const [popup, setPopup] = useState<'quality' | 'speed' | 'chapters' | 'more' | null>(null)
+  const [panel, setPanel] = useState<'playlist' | 'video' | 'audio' | 'subtitle' | 'danmaku' | null>(null)
   const [aspect, setAspect] = useState<'默认' | '拉伸' | '填充' | '16:9' | '4:3'>('默认')
   const [autoSkip, setAutoSkip] = useState(!!autoSkipIntro)
   const [introSec, setIntroSec] = useState(0)
@@ -104,6 +110,8 @@ export default function PlayerView(props: Props) {
   const autoSkipRef = useRef(autoSkip); autoSkipRef.current = autoSkip
   const introSecRef = useRef(introSec); introSecRef.current = introSec
   const onProgressRef = useRef(onProgress); onProgressRef.current = onProgress
+  const notifyRef = useRef(notify); notifyRef.current = notify
+  const onSwitchRef = useRef(onSwitch); onSwitchRef.current = onSwitch
 
   const dragMsRef = useRef<number | null>(null)
   const popupRef = useRef(popup); popupRef.current = popup
@@ -178,6 +186,12 @@ export default function PlayerView(props: Props) {
           setPlaying(false)
         } else if (ev.type === 'ended') {
           setPlaying(false)
+          // 剧集播完自动连播下一集（VidHub 行为；跨季连续）
+          const nx = nextEpRef.current
+          if (nx && onSwitchRef.current) {
+            notifyRef.current?.(`连播下一集：第${nx.season ?? 1}季 第${nx.episode ?? 1}集`)
+            onSwitchRef.current(nx)
+          }
         } else if (ev.type === 'error') {
           setPlaying(false)
           note(ev.message)
@@ -189,6 +203,9 @@ export default function PlayerView(props: Props) {
           rate: rate || 1, volume: volRef.current,
         })
         if (!cancelled && engine.kind === 'mpv') setMpvShown(true)
+        if (!cancelled && startMs > 0) {
+          window.setTimeout(() => { if (!cancelled) engineRef.current?.seek(startMs) }, 280)
+        }
       } catch (e) {
         if (!cancelled) note(String(e).replace(/^Error:\s*/, '').trim())
       }
@@ -384,6 +401,11 @@ export default function PlayerView(props: Props) {
   }
 
   const variants = items.filter((i) => i.title === state.title || i.id === state.itemId)
+  const seriesEps = currentItem ? collectSeriesEpisodes(items, currentItem) : []
+  const nextEp = adjacentEpisode(items, state.itemId, 1)
+  const prevEp = adjacentEpisode(items, state.itemId, -1)
+  const nextEpRef = useRef(nextEp); nextEpRef.current = nextEp
+  const playlistRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     const style = document.createElement('style')
@@ -536,6 +558,22 @@ export default function PlayerView(props: Props) {
     const next = variants[(i + step + variants.length) % variants.length]
     if (next) { onSwitch?.(next); note(`切换到 ${next.name}`) }
   }
+
+  const switchEpisode = (ep: LibraryItem) => {
+    if (ep.id === state.itemId) { note('正在播放本集'); return }
+    if (!onSwitch) { note('当前环境不支持切换剧集'); return }
+    onSwitch(ep)
+    note(`播放：第${ep.season ?? 1}季 第${ep.episode ?? 1}集`)
+  }
+
+  // 打开播放列表时自动滚动到当前正在播放的一集
+  useEffect(() => {
+    if (panel !== 'playlist') return
+    const t = window.setTimeout(() => {
+      playlistRef.current?.querySelector('.vp-ep-item.current')?.scrollIntoView({ block: 'center' })
+    }, 60)
+    return () => clearTimeout(t)
+  }, [panel])
   const applySpeed = (r: number) => {
     setSpeed(r)
     engineRef.current?.setRate(r)
@@ -605,8 +643,8 @@ export default function PlayerView(props: Props) {
         case 'screenshot': screenshot(); break
         case 'subtitleBack': shiftCues(-0.5); break
         case 'subtitleForward': shiftCues(0.5); break
-        case 'next': switchVariant(1); break
-        case 'prev': switchVariant(-1); break
+        case 'next': if (nextEp) switchEpisode(nextEp); else switchVariant(1); break
+        case 'prev': if (prevEp) switchEpisode(prevEp); else switchVariant(-1); break
         case 'pip': void pip(); break
         case 'danmaku': setDmOn((x) => { note(x ? '弹幕已关闭' : '弹幕已开启'); return !x }); break
         case 'help': setHelpOpen((h) => !h); break
@@ -624,7 +662,7 @@ export default function PlayerView(props: Props) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [helpOpen, popup, panel, locked, variants, state.itemId])
+  }, [helpOpen, popup, panel, locked, variants, state.itemId, nextEp, prevEp])
 
   const fmtPos = dragMs ?? hoverMs ?? pos
   const shownMs = dragMs ?? pos
@@ -636,7 +674,7 @@ export default function PlayerView(props: Props) {
   const subReady = subEnabled && (!!subLabel || subTracks.some((t) => t.selected))
 
   return (
-    <div ref={rootRef} className={`vp-root ${controls ? 'ui-on' : 'ui-off'} ${locked ? 'is-locked' : ''} ${engineKind === 'mpv' && mpvShown ? 'is-mpv' : ''}`}
+    <div ref={rootRef} className={`vp-root ${controls ? 'ui-on' : 'ui-off'} ${locked ? 'is-locked' : ''} ${panel ? 'drawer-open' : ''} ${engineKind === 'mpv' && mpvShown ? 'is-mpv' : ''}`}
       onMouseMove={touch} onClick={onRootClick}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
       <video ref={ref} className={`vp-video ${engineKind === 'mpv' ? 'vp-video-off' : ''}`} playsInline />
@@ -683,8 +721,13 @@ export default function PlayerView(props: Props) {
           <IconChevronLeft size={24} />
         </button>
         <div className="vp-title">
-          <strong>{state.title}</strong>
-          <span>{variants.length > 1 ? `共 ${variants.length} 个资源` : '原画'}{isFs ? ' · 全屏' : ''}{engineKind === 'mpv' ? ' · mpv 原生内核' : ''}</span>
+          <strong>{currentItem && seriesEps.length > 0 ? playerTitleLabel(currentItem) : state.title}</strong>
+          <span>
+            {currentItem && seriesEps.length > 0
+              ? episodeTitleOf(currentItem)
+              : (variants.length > 1 ? `共 ${variants.length} 个资源` : '原画')}
+            {isFs ? ' · 全屏' : ''}{engineKind === 'mpv' ? ' · mpv 原生内核' : ''}
+          </span>
         </div>
         <div className="vp-top-right">
           <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); void screenshot() }} aria-label="截图" title="截图 (S)"><IconCamera size={19} /></button>
@@ -708,20 +751,46 @@ export default function PlayerView(props: Props) {
           </div>
           {tipPct !== null && <div className="vp-progress-tip" style={{ left: `${tipPct}%` }}>{fmtClock(fmtPos)}</div>}
         </div>
+        <div className="vp-progress-times">
+          <span>{fmtClock(shownMs)}</span><span>{fmtClock(dur)}</span>
+        </div>
         <div className="vp-row">
           <div className="vp-group">
             <button className="vp-btn vp-btn-play" onClick={(e) => { e.stopPropagation(); toggle() }}
               aria-label={playing ? '暂停' : '播放'} title={playing ? '暂停 (Space)' : '播放 (Space)'}>
               {playing ? <IconPause size={26} /> : <IconPlay size={26} />}
             </button>
-            <button className="vp-btn" onClick={(e) => { e.stopPropagation(); skip(-10) }} aria-label="后退 10 秒" title="后退 10 秒 (←)">
+            <button className="vp-btn vp-skip-btn" onClick={(e) => { e.stopPropagation(); skip(-10) }} aria-label="后退 10 秒" title="后退 10 秒 (←)">
               <IconBack10 size={22} />
             </button>
-            <button className="vp-btn" onClick={(e) => { e.stopPropagation(); skip(10) }} aria-label="前进 10 秒" title="前进 10 秒 (→)">
+            <button className="vp-btn vp-skip-btn" onClick={(e) => { e.stopPropagation(); skip(10) }} aria-label="前进 10 秒" title="前进 10 秒 (→)">
               <IconForward10 size={22} />
             </button>
-            {variants.length > 1 && (
-              <button className="vp-btn vp-btn-next" onClick={(e) => { e.stopPropagation(); switchVariant(1) }} aria-label="下一个资源" title="下一个资源 (N)">
+            {/* 桌面 VidHub 展开态胶囊功能条：下一集 / 播放列表 / 倍速 / 视频 / 音频 / 字幕 */}
+            {seriesEps.length > 1 && (
+              <button type="button" className={`vp-pill vp-dsk ${nextEp ? '' : 'is-last'}`} title={nextEp ? '下一集 (N)' : '已经是最后一集'}
+                onClick={(e) => { e.stopPropagation(); if (nextEp) switchEpisode(nextEp); else note('已经是最后一集') }}>
+                下一集
+              </button>
+            )}
+            {seriesEps.length > 1 && (
+              <button type="button" className={`vp-pill vp-dsk ${panel === 'playlist' ? 'on' : ''}`}
+                onClick={(e) => { e.stopPropagation(); openPanel('playlist') }}>
+                播放列表
+              </button>
+            )}
+            <button type="button" className={`vp-pill vp-dsk ${popup === 'speed' ? 'on' : ''}`} title="倍速 ( [ / ] )"
+              onClick={(e) => { e.stopPropagation(); openPopup('speed') }}>
+              倍速 {formatRate(speed)}
+            </button>
+            <button type="button" className={`vp-pill vp-dsk ${panel === 'video' ? 'on' : ''}`}
+              onClick={(e) => { e.stopPropagation(); openPanel('video') }}>视频</button>
+            <button type="button" className={`vp-pill vp-dsk ${panel === 'audio' ? 'on' : ''}`}
+              onClick={(e) => { e.stopPropagation(); openPanel('audio') }}>音频</button>
+            <button type="button" className={`vp-pill vp-dsk ${panel === 'subtitle' ? 'on' : ''}`}
+              onClick={(e) => { e.stopPropagation(); openPanel('subtitle') }}>字幕</button>
+            {variants.length > 1 && seriesEps.length <= 1 && (
+              <button className="vp-btn vp-btn-next vp-mob-inline" onClick={(e) => { e.stopPropagation(); switchVariant(1) }} aria-label="下一个资源" title="下一个资源 (N)">
                 <IconNext size={20} />
               </button>
             )}
@@ -736,17 +805,23 @@ export default function PlayerView(props: Props) {
                 value={muted ? 0 : volume} aria-label="音量"
                 onChange={(e) => onVolumeInput(Number(e.target.value))} onClick={(e) => e.stopPropagation()} />
             </div>
-            <button className={`vp-btn ${subReady ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPopup('subtitle') }}
-              aria-label="字幕" title="字幕 / 音轨"><IconCc size={22} /></button>
-            <button className="vp-btn vp-btn-audio" onClick={(e) => { e.stopPropagation(); openPanel('audio') }} aria-label="音轨与音频设置" title="音轨与音频设置">
+            {seriesEps.length > 1 && (
+              <button type="button" className={`vp-btn vp-mob-ep ${panel === 'playlist' ? 'on' : ''}`}
+                onClick={(e) => { e.stopPropagation(); openPanel('playlist') }} aria-label="播放列表" title="播放列表（选集）">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h10" /><path d="M17 15l4 3-4 3z" fill="currentColor" stroke="none" /></svg>
+              </button>
+            )}
+            <button className={`vp-btn vp-mob ${subReady ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPanel('subtitle') }}
+              aria-label="字幕" title="字幕"><IconCc size={22} /></button>
+            <button className="vp-btn vp-btn-audio vp-mob" onClick={(e) => { e.stopPropagation(); openPanel('audio') }} aria-label="音轨与音频设置" title="音轨与音频设置">
               <IconAudio size={21} />
             </button>
             <button className={`vp-btn ${dmOn && danmaku.length ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPanel('danmaku') }}
               aria-label="弹幕" title="弹幕 (D)"><IconDanmaku size={22} /></button>
-            <button className="vp-chip" onClick={(e) => { e.stopPropagation(); openPopup('speed') }} title="倍速 ( [ / ] )">
+            <button className="vp-chip vp-mob" onClick={(e) => { e.stopPropagation(); openPopup('speed') }} title="倍速 ( [ / ] )">
               {formatRate(speed)}
             </button>
-            <button className="vp-btn vp-btn-chapters" onClick={(e) => { e.stopPropagation(); openPopup('chapters') }} aria-label="章节" title="章节">
+            <button className="vp-btn vp-btn-chapters vp-mob" onClick={(e) => { e.stopPropagation(); openPopup('chapters') }} aria-label="章节" title="章节">
               <IconChapters size={21} />
             </button>
             <button className="vp-btn" onClick={(e) => { e.stopPropagation(); toggleFullscreen() }}
@@ -762,39 +837,6 @@ export default function PlayerView(props: Props) {
       </button>}
 
       {popup && <div className="vh-player-popup vp-popup" onClick={(e) => e.stopPropagation()}>
-        {popup === 'subtitle' && <>
-          <div className="vh-popup-head">字幕 / 音轨</div>
-          {subLabel ? <button className="vh-popup-item checked" onClick={() => {
-            const next = !subEnabled
-            setSubEnabled(next); engineRef.current?.setSubtitleEnabled(next); setPopup(null)
-          }}>{subEnabled ? '✓ ' : ''}{subLabel}</button>
-            : subTracks.length === 0 ? <div className="vh-popup-empty">当前没有外挂字幕</div> : null}
-          {subTracks.length > 0 && <>
-            <div className="vh-popup-head">内封字幕</div>
-            {subTracks.map((t) => (
-              <button className={`vh-popup-item ${t.selected && subEnabled ? 'checked' : ''}`} key={t.id}
-                onClick={() => {
-                  const eng = engineRef.current
-                  if (t.selected && subEnabled) { eng?.selectSubtitle(0); setSubEnabled(false) }
-                  else { eng?.selectSubtitle(t.id); setSubEnabled(true) }
-                  setPopup(null)
-                }}>
-                {t.selected && subEnabled ? '✓ ' : ''}{t.label}{t.external ? '（外挂）' : ''}
-              </button>
-            ))}
-          </>}
-          <div className="sep" />
-          {currentItem?.subtitles?.length
-            ? currentItem.subtitles.map((tr) => (
-              <button className="vh-popup-item" key={tr.index} onClick={() => void loadServerSub(tr.index, tr.label)}>
-                ☁ {tr.label}{tr.external ? '（外挂）' : ''}
-              </button>
-            ))
-            : <div className="vh-popup-empty">{engineKind === 'mpv' && subTracks.length ? '服务器字幕（可再加载外部 VTT）' : '服务器未提供字幕轨'}</div>}
-          <div className="sep" />
-          <button className="vh-popup-item" onClick={() => note('在线字幕搜索需配置 OpenSubtitles，并在客户端中使用')}>搜索在线字幕…</button>
-          <button className="vh-popup-item" onClick={() => subInput.current?.click()}>加载本地字幕（SRT / VTT / ASS）…</button>
-        </>}
         {popup === 'quality' && <>
           <div className="vh-popup-head">资源</div>
           {variants.length ? variants.map((v) => (
@@ -837,15 +879,36 @@ export default function PlayerView(props: Props) {
       <input ref={dmInput} type="file" accept=".xml,.json" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadDanmaku(f); e.target.value = '' }} />
 
-      {panel && <div className="vh-player-panel vp-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="vh-panel-tabs">
-          {(['video', 'audio', 'subtitle', 'danmaku'] as const).map((p) => (
-            <button key={p} className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>
-              {p === 'video' ? '视频' : p === 'audio' ? '音频' : p === 'subtitle' ? '字幕' : '弹幕'}
-            </button>
-          ))}
-          <button className="vh-panel-close" onClick={() => setPanel(null)}>✕</button>
+      {panel && <div className="vh-player-panel vp-panel vp-drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="vh-panel-tabs vp-drawer-head">
+          <div className="vp-drawer-top">
+            <span className="vp-drawer-title">
+              {panel === 'playlist' ? '播放列表' : panel === 'video' ? '视频' : panel === 'audio' ? '音频' : panel === 'subtitle' ? '字幕' : '弹幕'}
+            </span>
+            <button type="button" className="vh-panel-close vp-drawer-close" onClick={() => setPanel(null)} aria-label="关闭面板">✕</button>
+          </div>
+          <div className="vp-drawer-tabs">
+            {seriesEps.length > 1 && <button type="button" className={panel === 'playlist' ? 'on' : ''} onClick={() => setPanel('playlist')}>播放列表</button>}
+            {(['video', 'audio', 'subtitle', 'danmaku'] as const).map((p) => (
+              <button key={p} type="button" className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>
+                {p === 'video' ? '视频' : p === 'audio' ? '音频' : p === 'subtitle' ? '字幕' : '弹幕'}
+              </button>
+            ))}
+          </div>
         </div>
+        {panel === 'playlist' && <div ref={playlistRef} className="vp-playlist-body">
+          {seriesEps.length > 0 ? seriesEps.map((ep) => {
+            const cur = ep.id === state.itemId
+            return (
+              <button key={ep.id} type="button" className={`vp-ep-item ${cur ? 'current' : ''}`}
+                title={playlistItemLabel(ep)}
+                onClick={() => { switchEpisode(ep); setPanel(null) }}>
+                <span className="vp-ep-item-text">{playlistItemLabel(ep)}</span>
+                {cur && <span className="vp-ep-item-check" aria-hidden="true">✓</span>}
+              </button>
+            )
+          }) : <div className="vh-panel-value">当前不是剧集或暂无可切换剧集</div>}
+        </div>}
         {panel === 'video' && <div className="vh-panel-body">
           <div className="vh-panel-label">屏幕宽高比</div>
           <div className="vh-panel-chips">
@@ -862,14 +925,14 @@ export default function PlayerView(props: Props) {
           <div className="vh-panel-hint">片头秒数仅对本次播放生效；开启后进入片头区间会自动跳到该时间点。</div>
         </div>}
         {panel === 'audio' && <div className="vh-panel-body">
-          <div className="vh-panel-label">音轨</div>
+          <div className="vh-panel-label">选择音轨</div>
           {audioTracks.length > 0
             ? <div className="vp-track-list">
               {audioTracks.map((t) => (
                 <button key={t.id} className={`vp-track ${t.selected ? 'on' : ''}`}
                   onClick={() => { engineRef.current?.selectAudio(t.id); note(`切换到 ${t.label}`) }}>
-                  <span>{t.selected ? '✓ ' : ''}{t.label}</span>
-                  <small>{[t.lang, t.codec].filter(Boolean).join(' · ')}</small>
+                  <span>{t.label}{t.codec ? <small> · {t.codec}{t.lang ? ` (${t.lang})` : ''}</small> : null}</span>
+                  {t.selected && <span className="vp-ep-item-check">✓</span>}
                 </button>
               ))}
             </div>
@@ -899,8 +962,41 @@ export default function PlayerView(props: Props) {
           {danmaku.length > 0 && <div className="form-actions"><button onClick={() => { setDanmaku([]); setDmBlock('') }}>清除弹幕</button></div>}
         </div>}
         {panel === 'subtitle' && <div className="vh-panel-body">
-          <div className="vh-panel-label">主字幕</div>
-          <button className="vh-panel-green" onClick={() => subInput.current?.click()}>{subLabel || '加载本地字幕…'}</button>
+          <div className="vh-panel-label">选择字幕</div>
+          <div className="vp-track-list">
+            <button type="button" className={`vp-track ${!subEnabled || (!subLabel && !subTracks.some((t) => t.selected)) ? 'on' : ''}`}
+              onClick={() => { engineRef.current?.selectSubtitle(0); engineRef.current?.setSubtitleEnabled(false); setSubEnabled(false) }}>
+              <span>禁用</span>{!subEnabled || (!subLabel && !subTracks.some((t) => t.selected)) ? <span className="vp-ep-item-check">✓</span> : null}
+            </button>
+            {subLabel && (
+              <button type="button" className={`vp-track ${subEnabled ? 'on' : ''}`}
+                onClick={() => { const next = !subEnabled; setSubEnabled(next); engineRef.current?.setSubtitleEnabled(next) }}>
+                <span>{subLabel}</span>{subEnabled ? <span className="vp-ep-item-check">✓</span> : null}
+              </button>
+            )}
+            {subTracks.map((t) => {
+              const on = t.selected && subEnabled
+              return (
+                <button type="button" className={`vp-track ${on ? 'on' : ''}`} key={t.id}
+                  onClick={() => {
+                    const eng = engineRef.current
+                    if (on) { eng?.selectSubtitle(0); eng?.setSubtitleEnabled(false); setSubEnabled(false) }
+                    else { eng?.selectSubtitle(t.id); eng?.setSubtitleEnabled(true); setSubEnabled(true) }
+                  }}>
+                  <span>{t.label}{t.external ? '（外挂）' : ''}</span>{on ? <span className="vp-ep-item-check">✓</span> : null}
+                </button>
+              )
+            })}
+            {currentItem?.subtitles?.map((tr) => (
+              <button type="button" className="vp-track" key={tr.index} onClick={() => void loadServerSub(tr.index, tr.label)}>
+                <span>☁ {tr.label}{tr.external ? '（外挂）' : ''}</span>
+              </button>
+            ))}
+          </div>
+          <div className="vh-panel-label">加载本地字幕</div>
+          <button className="vp-track vp-load-local" onClick={() => subInput.current?.click()}>
+            <span>{subLabel ? `更换本地字幕（当前 ${subLabel}）` : '加载本地字幕（SRT / VTT / ASS）…'}</span>
+          </button>
           <div className="vh-panel-label">字幕延时 {subDelay.toFixed(1)}s</div>
           <div className="vh-stepper"><span>{subDelay.toFixed(1)}</span>
             <button onClick={() => shiftCues(-0.1)}>−</button><button onClick={() => shiftCues(0.1)}>＋</button></div>
