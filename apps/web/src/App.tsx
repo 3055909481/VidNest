@@ -143,6 +143,26 @@ export default function App() {
 
   useEffect(() => { cfgRef.current = cfg }, [cfg])
 
+  // macOS Dock 式放大：按光标距离缩放顶栏图标，标签悬浮不占布局
+  useEffect(() => {
+    const bar = document.querySelector('.tv-actions')
+    if (!bar) return
+    const icons = () => Array.from(bar.querySelectorAll<HTMLElement>('.tv-icon'))
+    const onMove = (e: MouseEvent) => {
+      for (const el of icons()) {
+        const r = el.getBoundingClientRect()
+        const d = Math.abs(e.clientX - (r.left + r.width / 2))
+        const scale = 1 + 0.55 * Math.exp(-(d * d) / (2 * 70 * 70))
+        el.style.transform = `scale(${scale.toFixed(3)})`
+        el.classList.toggle('dock-near', d < 34)
+      }
+    }
+    const onLeave = () => { for (const el of icons()) { el.style.transform = ''; el.classList.remove('dock-near') } }
+    bar.addEventListener('mousemove', onMove as EventListener)
+    bar.addEventListener('mouseleave', onLeave)
+    return () => { bar.removeEventListener('mousemove', onMove as EventListener); bar.removeEventListener('mouseleave', onLeave) }
+  }, [])
+
   // 首页顶栏在 hero 上方时透明渐隐，滚动后恢复毛玻璃底色
   useEffect(() => {
     const onScroll = () => {
@@ -803,7 +823,7 @@ export default function App() {
         </div>
         <div className="tv-navrow">
           <nav className="tv-tabs" aria-label="主导航">
-            {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
+            {([['home', '媒体库'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
               <button key={id} className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
             ))}
           </nav>
