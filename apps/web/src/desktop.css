@@ -2055,8 +2055,7 @@
 }
 :root[data-platform="desktop"] .tv-icon:hover { background: var(--d-hover); opacity: 1; }
 :root[data-platform="desktop"] .tv-icon.active { background: var(--brand-pill); color: #fff; opacity: 1; }
-:root[data-platform="desktop"] .tv-icon span:last-child:not(:only-child),
-:root[data-platform="desktop"] .topbar .tv-icon > span:not(.tv-glyph) { display: none !important; }
+:root[data-platform="desktop"] .topbar .tv-icon > span:not(.tv-glyph):not(.tv-icon-label) { display: none !important; }
 :root[data-platform="desktop"] .tv-icon .tv-glyph { font-size: 21px; line-height: 1; transform: none !important; }
 :root[data-platform="desktop"] .tv-sep { display: none; }
 
@@ -2362,10 +2361,15 @@
   transform: translateY(-1.5px);
 }
 :root[data-platform="desktop"] .topbar .tv-logo-icon {
-  display: inline-block;
-  transition: transform var(--tb-dur) var(--tb-ease);
+  display: block;
+  width: auto; height: 38px; flex: none;
+  filter: drop-shadow(0 2px 8px rgba(45, 212, 170, .22));
+  transition: transform var(--tb-dur) var(--tb-ease), filter var(--tb-dur) ease;
 }
-:root[data-platform="desktop"] .topbar .tv-brand-mark:hover .tv-logo-icon { transform: scale(1.16); }
+:root[data-platform="desktop"] .topbar .tv-brand-mark:hover .tv-logo-icon {
+  transform: scale(1.1);
+  filter: drop-shadow(0 4px 14px rgba(45, 212, 170, .42));
+}
 /* 按压回弹（:active 与 :hover 分离 transform 条件，互不覆盖） */
 :root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab, .tv-brand-mark):active {
   transform: translateY(0) scale(.95);
@@ -2399,4 +2403,70 @@
   :root[data-platform="desktop"] .topbar .tv-qbtn:hover > svg,
   :root[data-platform="desktop"] .topbar .tv-icon:hover .tv-glyph,
   :root[data-platform="desktop"] .topbar .tv-brand-mark:hover .tv-logo-icon { transform: none !important; }
+  :root[data-platform="desktop"] .topbar .tv-icon-label { transition: opacity .12s ease; }
 }
+
+/* ==========================================================================
+   顶栏图标展开显示文字（对齐 VidHub 聚焦态：纯图标原位展开为圆角胶囊「图标 + 文字」）
+   规则：默认折叠为 36×36 纯图标；鼠标 :hover、选中 .active、键盘 :focus-visible 时
+   水平内边距 8→13px、文字 max-width/opacity 同步展开，相邻按钮平滑让位。
+   ========================================================================== */
+:root[data-platform="desktop"] .topbar .tv-actions { gap: 6px; }
+:root[data-platform="desktop"] .topbar .tv-icon {
+  width: auto; min-width: 36px; height: 36px; padding: 0 7px;
+  border-radius: 10px; justify-content: flex-start; gap: 0; flex: none;
+  transition:
+    background-color var(--tb-dur) var(--tb-ease),
+    color var(--tb-dur) ease,
+    border-color var(--tb-dur) ease,
+    box-shadow var(--tb-dur) ease,
+    transform var(--tb-dur) var(--tb-ease),
+    padding .28s cubic-bezier(.32, .72, 0, 1);
+}
+:root[data-platform="desktop"] .topbar .tv-icon > svg { width: 20px; height: 20px; flex: none; }
+:root[data-platform="desktop"] .topbar .tv-icon .tv-glyph {
+  width: 20px; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 20px;
+}
+:root[data-platform="desktop"] .topbar .tv-icon > .tv-icon-label {
+  display: inline-block !important;
+  max-width: 0; opacity: 0; margin-left: 0; transform: translateX(-4px);
+  overflow: hidden; white-space: nowrap; pointer-events: none;
+  font-size: 13px; font-weight: 600; line-height: 1; color: inherit;
+  transition:
+    max-width .28s cubic-bezier(.32, .72, 0, 1),
+    opacity .2s ease .02s,
+    margin-left .28s cubic-bezier(.32, .72, 0, 1),
+    transform .28s cubic-bezier(.32, .72, 0, 1);
+}
+:root[data-platform="desktop"] .topbar .tv-icon:is(:hover, .active, :focus-visible) { padding: 0 13px; }
+:root[data-platform="desktop"] .topbar .tv-icon:is(:hover, .active, :focus-visible) > .tv-icon-label {
+  max-width: 140px; opacity: 1; margin-left: 6px; transform: translateX(0);
+}
+/* 展开为胶囊后图标只轻微缩放，避免顶到右侧文字 */
+:root[data-platform="desktop"] .topbar .tv-icon:hover > svg { transform: scale(1.08); }
+:root[data-platform="desktop"] .topbar .tv-icon:hover .tv-glyph { transform: scale(1.08) !important; }
+:root[data-platform="desktop"] .topbar .tv-icon-refresh:hover .tv-glyph { transform: rotate(180deg) !important; }
+/* 窄窗口（960px 最小宽度）下来源胶囊优先弹性收缩省略文字，保证展开态不挤压右侧品牌区 */
+:root[data-platform="desktop"] .topbar .tv-quickbar { flex: 1; min-width: 0; }
+:root[data-platform="desktop"] .topbar .tv-source { flex: 0 1 auto; min-width: 92px; }
+:root[data-platform="desktop"] .topbar .tv-right-group { flex: none; }
+
+/* ==========================================================================
+   品牌 Logo 与字标：图标取自应用 Logo 中心流光播放三角（brand-play.png，透明底）；
+   字标对齐 VidHub 双行锁定排版——上方一行极小灰色副标，下方正立粗体无衬线字标（去掉旧斜体）。
+   ========================================================================== */
+:root[data-platform="desktop"] .topbar .tv-brand-mark { gap: 10px; align-items: center; }
+:root[data-platform="desktop"] .topbar .tv-brand-col {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; line-height: 1;
+}
+:root[data-platform="desktop"] .topbar .tv-brand-tag {
+  font-size: 9px; font-weight: 500; line-height: 1; letter-spacing: .06em;
+  color: rgba(255, 255, 255, .5); padding-left: 1px; white-space: nowrap;
+}
+:root[data-platform="desktop"] .topbar .tv-brand {
+  font-family: 'Poppins', 'Nunito', 'Segoe UI', 'Trebuchet MS', system-ui, sans-serif;
+  font-size: 23px; font-weight: 700; font-style: normal; letter-spacing: -.03em; line-height: 1.05; color: #fff;
+}
+:root[data-platform="desktop"][data-theme="light"] .topbar .tv-brand { color: #0f172a; }
+:root[data-platform="desktop"][data-theme="light"] .topbar .tv-brand-tag { color: rgba(15, 23, 42, .52); }
+:root[data-platform="desktop"] .topbar .tv-clock { align-self: center; }

@@ -78,6 +78,28 @@ test('UI 红线：桌面主页顶栏按钮 hover 底色统一且带微动效与�
   assert.ok(d.includes('button:focus:not(:focus-visible)'), '统一 hover 后仍须保留鼠标焦点无粗框修复')
 })
 
+test('UI 红线：顶栏快捷图标在选中/悬浮/键盘聚焦时原位展开显示具体文字（对齐 VidHub）', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  for (const label of ['搜索', '刷新', '媒体管理', '云端同步', '文件源', '服务器']) {
+    assert.ok(app.includes(`className="tv-icon-label" aria-hidden="true">${label}</span>`), `图标缺少展开文字标签：${label}`)
+  }
+  assert.ok(d.includes('.topbar .tv-icon > span:not(.tv-glyph):not(.tv-icon-label)'), '桌面顶栏不得再把 .tv-icon-label 隐藏掉')
+  assert.ok(d.includes('.topbar .tv-icon:is(:hover, .active, :focus-visible) > .tv-icon-label'), '悬浮/选中/键盘聚焦都应展开文字标签')
+  assert.ok(d.includes('padding .28s cubic-bezier(.32, .72, 0, 1)'), '图标胶囊展开应同步过渡水平内边距')
+})
+
+test('UI 红线：主界面 Logo 使用应用图标中心播放图标素材，字标为正立粗体 + 上方副标', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('<img className="tv-logo-icon" src="/brand-play.png"'), '桌面顶栏 Logo 应引用中心播放图标 brand-play.png')
+  const png = readFileSync(new URL('../public/brand-play.png', import.meta.url))
+  assert.ok(png.length > 5000, 'brand-play.png 透明图标资源应存在且非空')
+  assert.ok(app.includes('<span className="tv-brand-tag">个人媒体中心</span>'), '字标上方应有 VidHub 式副标行')
+  const brandRule = d.match(/:root\[data-platform="desktop"\] \.topbar \.tv-brand \{[^}]+\}/)?.[0] || ''
+  assert.ok(brandRule.includes('font-style: normal') && brandRule.includes('font-weight: 700'), 'VidRidge 字标应为正立粗体，不用旧斜体')
+})
+
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
   const app = readSrc('App.tsx')
   assert.ok(app.includes('{fmtClock(pos)} / {fmtClock(dur)}'), '继续观看时间应使用 fmtClock')

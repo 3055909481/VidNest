@@ -863,19 +863,19 @@ export default function App() {
               <span className="tv-swap" aria-hidden="true">⇅</span><span className="tv-source-name">{activeName}</span><span className="tv-caret">▾</span>
             </button>
             <div className="tv-actions" role="toolbar" aria-label="快捷操作">
-              <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /></button>
-              <button type="button" className="tv-icon tv-icon-refresh" title="刷新首页" aria-label="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span></button>
+              <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /><span className="tv-icon-label" aria-hidden="true">搜索</span></button>
+              <button type="button" className="tv-icon tv-icon-refresh" title="刷新首页" aria-label="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span><span className="tv-icon-label" aria-hidden="true">刷新</span></button>
               <button type="button" className="tv-icon" title="媒体管理" aria-label="媒体管理" onClick={() => switchTab('sources')}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg><span className="tv-icon-label" aria-hidden="true">媒体管理</span>
               </button>
               <button type="button" className="tv-icon" title="获取云端数据" aria-label="获取云端数据" onClick={() => { void pullConfig().then(applyRemote); notify('已获取云端数据') }}>
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.5 18.5H7a4 4 0 1 1 .5-7.97A5.5 5.5 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 9Z" /><path d="M12 12v6M9.5 15.5 12 18l2.5-2.5" /></svg>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.5 18.5H7a4 4 0 1 1 .5-7.97A5.5 5.5 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 9Z" /><path d="M12 12v6M9.5 15.5 12 18l2.5-2.5" /></svg><span className="tv-icon-label" aria-hidden="true">云端同步</span>
               </button>
               <button type="button" className="tv-icon" title="添加 / 修改文件源" aria-label="添加文件源" onClick={() => setWizard(true)}>
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M12 11v5M9.5 13.5h5" /></svg>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M12 11v5M9.5 13.5h5" /></svg><span className="tv-icon-label" aria-hidden="true">文件源</span>
               </button>
               <button type="button" className="tv-icon" title="添加影视服务器" aria-label="添加影视服务器" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1); switchTab('servers') }}>
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="6" rx="1.5" /><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M20 10v6M17 13h6M6.5 7h.01M6.5 16h.01" /></svg>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="6" rx="1.5" /><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M20 10v6M17 13h6M6.5 7h.01M6.5 16h.01" /></svg><span className="tv-icon-label" aria-hidden="true">服务器</span>
               </button>
             </div>
           </div>
@@ -892,8 +892,11 @@ export default function App() {
             </button>
             <span className="tv-clock" aria-label="当前时间">{clockText}</span>
             <button type="button" className="tv-brand-mark" title="返回媒体库首页" onClick={() => switchTab('home')}>
-              <svg className="tv-logo-icon" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 4.8c0-1.6 1.8-2.5 3.1-1.6l16.2 11.2c1.2.8 1.2 2.4 0 3.2L10.1 28.8C8.8 29.7 7 28.8 7 27.2z" fill="currentColor" /></svg>
-              <span className="tv-brand">VidRidge</span>
+              <img className="tv-logo-icon" src="/brand-play.png" alt="" aria-hidden="true" draggable={false} />
+              <span className="tv-brand-col">
+                <span className="tv-brand-tag">个人媒体中心</span>
+                <span className="tv-brand">VidRidge</span>
+              </span>
             </button>
           </div>
         </div>
