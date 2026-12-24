@@ -128,6 +128,17 @@ export default function App() {
     try { return localStorage.getItem('vidnest-sidebar-collapsed') === '1' } catch { return false }
   })
   const [scrolled, setScrolled] = useState(false)
+  // 桌面设置页：Esc 或再次点击「设置」返回最近访问的主标签；TV 式顶栏时钟
+  const lastMainTabRef = useRef<Tab>(tab === 'settings' ? 'home' : tab)
+  const [clockText, setClockText] = useState(() => {
+    const n = new Date()
+    return `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`
+  })
+  useEffect(() => {
+    const tick = () => { const n = new Date(); setClockText(`${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`) }
+    const timer = window.setInterval(tick, 20000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [webUpdate, setWebUpdate] = useState<WebVersionInfo | null>(null)
   const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdate | null>(null)
   const [desktopBusy, setDesktopBusy] = useState(false)
@@ -634,6 +645,7 @@ export default function App() {
     window.setTimeout(() => { void refreshServer(target, { silent: true, force: true, quiet: true }) }, 120)
   }
   const switchTab = (t: Tab) => {
+    if (t !== 'settings') lastMainTabRef.current = t
     setTab(t); setSection(null); setSearchOpen(false)
     if (t === 'home') ensureHomeData()
     try { window.history.replaceState(null, '', t === 'home' ? location.pathname + location.search : '#' + t) } catch { /* 忽略 */ }
@@ -708,11 +720,12 @@ export default function App() {
         else if (detail) setDetail(null)
         else if (menu) setMenu(null)
         else if (section) setSection(null)
+        else if (tab === 'settings') switchTab(lastMainTabRef.current)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [player, searchOpen, linkOpen, loginOpen, detail, menu, section])
+  }, [player, searchOpen, linkOpen, loginOpen, detail, menu, section, tab])
 
 
   // Web 端检测服务端新前端构建：提示刷新，不打断播放
@@ -754,7 +767,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell app-tab-${tab}`}>
       {hero && <div className="ambient" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />}
       <header className="topbar" data-tab={tab} data-scrolled={scrolled ? '1' : '0'}>
         <button className="d-brand-pill" onClick={() => setMenu('account')} aria-label="媒体库与账号" title="切换媒体库 / 账号">
@@ -813,28 +826,52 @@ export default function App() {
             <button className="vh-circle" onClick={() => setMenu('account')} aria-label="账号与同步"><IconUser size={18} /></button>
           </>
         )}
-        <div className="tv-brand-group">
-          <span className="side-mark">V</span><span className="tv-brand">VidRidge</span>
-          <button className="tv-source" title="切换媒体库 / 来源" onClick={() => setMenu('account')}>⇅ {activeName}<span className="tv-caret">▾</span></button>
+        {/* VidHub Android TV 式双行顶栏（Windows 键鼠适配：行高压缩、工具按钮常驻 title、悬停反馈与 :focus-visible 键盘环） */}
+        <div className="tv-top-row">
+          <div className="tv-quickbar">
+            <button type="button" className={tab === 'settings' ? 'tv-qbtn tv-settings-btn active' : 'tv-qbtn tv-settings-btn'}
+              title={tab === 'settings' ? '返回媒体库（Esc）' : '打开设置'}
+              onClick={() => (tab === 'settings' ? switchTab(lastMainTabRef.current) : switchTab('settings'))}>
+              <IconSettings size={18} /><span>设置</span>
+            </button>
+            <span className="tv-vdiv" aria-hidden="true" />
+            <button type="button" className="tv-source" title="切换媒体库 / 来源" aria-haspopup="menu" aria-expanded={menu === 'account'}
+              onClick={() => setMenu(menu === 'account' ? null : 'account')}>
+              <span className="tv-swap" aria-hidden="true">⇅</span><span className="tv-source-name">{activeName}</span><span className="tv-caret">▾</span>
+            </button>
+            <div className="tv-actions" role="toolbar" aria-label="快捷操作">
+              <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /></button>
+              <button type="button" className="tv-icon" title="刷新媒体库" aria-label="刷新媒体库" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span></button>
+              <button type="button" className="tv-icon" title="添加 / 修改文件源" aria-label="添加文件源" onClick={() => setWizard(true)}>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M12 11v5M9.5 13.5h5" /></svg>
+              </button>
+              <button type="button" className="tv-icon" title="添加影视服务器" aria-label="添加影视服务器" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1); switchTab('servers') }}>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="6" rx="1.5" /><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M20 10v6M17 13h6M6.5 7h.01M6.5 16h.01" /></svg>
+              </button>
+              <button type="button" className="tv-icon" title="更多功能" aria-label="更多功能" onClick={() => setMenu(menu === 'more' ? null : 'more')}><IconMore size={20} /></button>
+            </div>
+          </div>
+          <div className="tv-right-group">
+            <span className="tv-clock" aria-label="当前时间">{clockText}</span>
+            <button type="button" className="tv-brand-mark" title="返回媒体库首页" onClick={() => switchTab('home')}>
+              <svg className="tv-logo-icon" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 4.8c0-1.6 1.8-2.5 3.1-1.6l16.2 11.2c1.2.8 1.2 2.4 0 3.2L10.1 28.8C8.8 29.7 7 28.8 7 27.2z" fill="currentColor" /></svg>
+              <span className="tv-brand">VidRidge</span>
+            </button>
+          </div>
         </div>
         <div className="tv-navrow">
           <nav className="tv-tabs" aria-label="主导航">
-            {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '服务器']] as [Tab, string][]).map(([id, label]) => (
-              <button key={id} className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
+            {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
+              <button key={id} type="button" className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
             ))}
           </nav>
           {tab === 'home' && !searchOpen && !section && (
-            <div className="vh-segmented tv-subseg" role="tablist" aria-label="媒体库视图">
-              <button role="tab" aria-selected={!homeFav} className={!homeFav ? 'on' : ''} onClick={() => setHomeFav(false)}>首页</button>
-              <button role="tab" aria-selected={homeFav} className={homeFav ? 'on' : ''} onClick={() => setHomeFav(true)}>收藏</button>
+            <div className="tv-subseg" role="tablist" aria-label="媒体库视图">
+              <span className="tv-sub-div" aria-hidden="true" />
+              <button type="button" role="tab" aria-selected={!homeFav} className={!homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(false)}>首页</button>
+              <button type="button" role="tab" aria-selected={homeFav} className={homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(true)}>收藏</button>
             </div>
           )}
-        </div>
-        <div className="tv-actions">
-          <button className="tv-icon" title="搜索（Ctrl+K）" onClick={() => setSearchOpen(true)}><IconSearch size={20} /><span>搜索</span></button>
-          <button className="tv-icon" title="刷新媒体库" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph">↻</span><span>刷新</span></button>
-          <button className="tv-icon" title="添加与云端同步" onClick={() => setMenu('more')}><IconMore size={20} /><span>更多</span></button>
-          <button className={tab === 'settings' ? 'tv-icon active' : 'tv-icon'} title="设置" onClick={() => switchTab('settings')}><IconSettings size={20} /><span>设置</span></button>
         </div>
       </header>
       <nav className="tabbar" aria-label="主导航">
@@ -1301,7 +1338,7 @@ function HomePage(props: {
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
         {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
-        {it.rating ? <span className="poster-rating">★ {Number(it.rating).toFixed(1)}</span> : null}
+        {it.rating ? <span className="poster-rating"><i className="pr-star">★ </i>{Number(it.rating).toFixed(1)}</span> : null}
       </div>
       <div className="poster-title">{it.title}</div>
       <div className="poster-sub">{it.year || (it.kind === 'episode' ? `S${it.season ?? 1}E${it.episode ?? 1}` : '')}</div>
@@ -1370,11 +1407,7 @@ function HomePage(props: {
             <span>{hero.kind === 'episode' ? '电视剧' : '电影'}</span>
             {hero.genres?.slice(0, 2).map((g) => <span className="pill" key={g}>{g}</span>)}
           </div>
-          <p className="vh-hero-overview">{hero.overview || '点击查看影片详情与播放。'}</p>
-          <div className="vh-hero-actions" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-            <button type="button" className="vh-hero-play" onClick={() => onPlay(hero)}>▶ 播放</button>
-            <button type="button" className="vh-hero-more" onClick={() => onOpen(hero)}>详情</button>
-          </div>
+          <p className="vh-hero-overview">{hero.overview || '点击海报查看详情与播放。'}</p>
         </div>
         {heroes.length > 1 && <div className="hero-dots">
           {heroes.map((h, i) => (

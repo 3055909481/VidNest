@@ -8,24 +8,30 @@
   --d-side: 236px;
   --d-side-collapsed: 72px;
   --d-top: 56px;
-  --d-bg: #0a0d12;
-  --d-panel: #0f141b;
-  --d-card-bg: #121822;
-  --d-card: #151b26;
-  --d-field: #1a2230;
-  --d-surface-2: rgba(255, 255, 255, .035);
-  --d-hover: rgba(255, 255, 255, .06);
-  --d-line: rgba(255, 255, 255, .075);
-  --d-line-strong: rgba(255, 255, 255, .13);
-  --d-text: #eef2f7;
-  --d-muted: #8a94a6;
-  --d-teal: var(--amb-accent, #10b9b0);
-  --d-teal-bright: var(--amb-accent-bright, #2fd6cc);
-  --d-teal-soft: var(--amb-accent-soft, rgba(16, 185, 176, .14));
-  --brand: #14c4ba;
-  --brand-hover: #2fd6cc;
-  --on-brand: #04201f;
-  --brand-strong: #0a8079;
+  --d-bg: #0a0a0b;
+  --d-panel: #131415;
+  --d-card-bg: #18191b;
+  --d-card: #1d1e20;
+  --d-field: #252629;
+  --d-surface-2: rgba(255, 255, 255, .045);
+  --d-hover: rgba(255, 255, 255, .075);
+  --d-line: rgba(255, 255, 255, .08);
+  --d-line-strong: rgba(255, 255, 255, .15);
+  --d-text: #f4f5f6;
+  --d-muted: #9a9da3;
+  /* VidHub 祖母绿品牌色固定不变，不再被海报环境色 --amb-accent 劫持；
+     --amb-* 仅保留在页面背景柔光（--amb-bg / --amb-glow）上 */
+  --d-teal: #00b574;
+  --d-teal-bright: #00c67b;
+  --d-teal-soft: rgba(0, 181, 116, .16);
+  --brand: #00b574;
+  --brand-hover: #16c685;
+  --on-brand: #032016;
+  --brand-strong: #00c67b;
+  --brand-pill: #008252;
+  --brand-pill-hover: #00965e;
+  --top-h: 92px;
+  --page-x: clamp(32px, 4vw, 56px);
   --d-shadow: 0 18px 50px rgba(0, 0, 0, .45);
   --d-page-max: 1480px;
   /* 让仍在使用 --vh-* 的组件自动继承桌面配色 */
@@ -36,6 +42,7 @@
   --vh-text: var(--d-text);
   --vh-muted: var(--d-muted);
   --vh-teal: var(--d-teal);
+  --accent: var(--brand);
   /* 环境色（由当前轮播海报主色动态注入；此处为取色前的兜底青色） */
   --amb-rgb: 16, 185, 176;
   --amb-bg: #0a0d12;
@@ -57,13 +64,16 @@
   --d-line-strong: rgba(15, 23, 42, .14);
   --d-text: #0f172a;
   --d-muted: #64748b;
-  --d-teal: var(--amb-accent, #0e9e96);
-  --d-teal-bright: var(--amb-accent-bright, #0b8c84);
-  --d-teal-soft: var(--amb-accent-soft, rgba(14, 158, 150, .1));
-  --brand: #0a8079;
-  --brand-hover: #097770;
+  --d-teal: #008252;
+  --d-teal-bright: #007a4b;
+  --d-teal-soft: rgba(0, 130, 82, .11);
+  --brand: #008252;
+  --brand-hover: #007045;
   --on-brand: #ffffff;
-  --brand-strong: #0a8079;
+  --brand-strong: #007a4b;
+  --brand-pill: #008252;
+  --brand-pill-hover: #007045;
+  --accent: #008252;
   --d-shadow: 0 18px 50px rgba(15, 23, 42, .12);
   --vh-bg: var(--d-bg);
   --vh-card: var(--d-card);
@@ -661,29 +671,30 @@
 :root[data-platform="desktop"] .settings-col { min-width: 0; }
 :root[data-platform="desktop"] .settings-page .vh-pro {
   display: flex; align-items: center; justify-content: space-between; text-align: left;
-  margin: 0 0 14px; padding: 20px 22px; border-radius: 16px;
-  background: linear-gradient(120deg, #0e6478 0%, #0d9488 100%);
-  border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 14px 34px rgba(10, 120, 115, .25);
+  margin: 0 0 18px; padding: 20px 22px; border-radius: 14px;
+  background: linear-gradient(120deg, #0b5d3e 0%, #007548 100%);
+  border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 10px 26px rgba(0, 117, 72, .2);
   color: #fff;
 }
 :root[data-platform="desktop"] .settings-page .vh-pro h2 { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -.01em; }
-:root[data-platform="desktop"] .settings-page .vh-pro small { font-size: 12px; opacity: .85; }
+:root[data-platform="desktop"] .settings-page .vh-pro small { font-size: 12px; opacity: .92; }
 :root[data-platform="desktop"] .settings-page .vh-toggle-row {
-  background: var(--d-card); border: 1px solid var(--d-line); border-radius: 12px;
-  padding: 12px 16px; margin-bottom: 8px; font-size: 13.5px;
+  background: var(--d-card); border: 1px solid transparent; border-radius: 12px;
+  padding: 14px 18px; margin-bottom: 8px; font-size: 14px;
 }
+/* VidHub 设置行风格：组内每条设置独立圆角卡片，无左侧彩色方块图标，右侧状态值+箭头 */
 :root[data-platform="desktop"] .settings-page .vh-group {
-  background: var(--d-card); border: 1px solid var(--d-line); border-radius: 14px;
-  overflow: hidden; margin-bottom: 14px;
+  background: transparent; border: none; border-radius: 0;
+  display: flex; flex-direction: column; gap: 8px; overflow: visible; margin-bottom: 20px;
 }
-:root[data-platform="desktop"] .settings-page .vh-row-item {
-  padding: 12px 16px; font-size: 13.5px; gap: 12px; color: var(--d-text);
-  border-bottom: 1px solid var(--d-line);
+:root[data-platform="desktop"] .settings-page .vh-group .vh-row-item {
+  background: var(--d-card); border: 1px solid transparent; border-radius: 12px;
+  padding: 14px 18px; min-height: 50px; font-size: 14px; gap: 10px; color: var(--d-text);
 }
-:root[data-platform="desktop"] .settings-page .vh-row-item:last-child { border-bottom: none; }
-:root[data-platform="desktop"] .settings-page .vh-row-item:hover { background: var(--d-hover); }
-:root[data-platform="desktop"] .settings-page .vh-row-item .vh-icon { width: 26px; height: 26px; border-radius: 7px; font-size: 13px; }
-:root[data-platform="desktop"] .settings-page .vh-row-item .chev { color: var(--d-muted); font-size: 16px; }
+:root[data-platform="desktop"] .settings-page .vh-group .vh-row-item:last-child { border-bottom: 1px solid transparent; }
+:root[data-platform="desktop"] .settings-page .vh-group .vh-row-item:hover { background: var(--d-field); border-color: rgba(0, 181, 116, .3); }
+:root[data-platform="desktop"] .settings-page .vh-group .vh-row-item .vh-icon { display: none; }
+:root[data-platform="desktop"] .settings-page .vh-group .vh-row-item .chev { color: var(--d-muted); font-size: 16px; }
 :root[data-platform="desktop"] .settings-page .block {
   background: var(--d-card); border: 1px solid var(--d-line); border-radius: 14px;
   padding: 16px 18px; margin-bottom: 14px;
@@ -1958,19 +1969,39 @@
 }
 
 /* ==========================================================================
-   桌面单行顶栏与 Hero 规范（UI 评审收敛版 · 替代历史 TV 复刻与多轮胶囊补丁）
-   结构：左品牌+来源库 | 中主导航(4项)+首页/收藏分段 | 右 4 工具图标；固定高 64px
+   VidHub Android TV 参考：Windows 双行顶栏、键鼠适配与 Hero 规范
+   参考依据：vidhub界面/Android TV（第 1 行：设置 | 来源切换 + 快捷图标条；右侧时钟 + 播放三角 Logo；
+   第 2 行：媒体库 / 文件源 / 影视服务器 左对齐文字页签 + 首页/收藏 子页签；品牌祖母绿固定不变）。
+   Windows 键鼠取舍：不照搬 TV 遥控器三行 148px 高头部与「聚焦才显示文字」，
+   压缩为 92px 双行，按钮常驻 title/aria-label，鼠标 hover 反馈，键盘 :focus-visible 才显示焦点环。
    ========================================================================== */
-.tv-brand-group, .tv-actions, .tv-navrow { display: none; }
+.tv-brand-group, .tv-actions, .tv-navrow, .tv-top-row, .tv-right-group { display: none; }
+:root[data-platform="desktop"] {
+  --tab-idle: rgba(255, 255, 255, .76);
+  --tab-hover-bg: rgba(255, 255, 255, .11);
+}
+:root[data-platform="desktop"][data-theme="light"] {
+  --tab-idle: #475569;
+  --tab-hover-bg: rgba(15, 23, 42, .065);
+}
 :root[data-platform="desktop"] .topbar {
-  left: 0 !important; height: 64px; min-height: 64px; flex-wrap: nowrap; align-items: center;
-  gap: 20px; padding: 0 clamp(32px, 4vw, 56px); margin: 0; z-index: 56;
-  background: rgba(10, 13, 18, .84) !important;
-  backdrop-filter: blur(22px) saturate(160%) !important; -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+  left: 0 !important; right: 0; top: 0; height: var(--top-h); min-height: var(--top-h);
+  display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
+  gap: 0; padding: 0 var(--page-x); margin: 0; z-index: 56;
+  background: rgba(10, 10, 11, .94) !important;
+  backdrop-filter: blur(20px) saturate(150%) !important; -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
   border-bottom: 1px solid var(--d-line); box-shadow: none;
 }
-:root[data-platform="desktop"][data-theme="light"] .topbar {
-  background: rgba(250, 251, 253, .86) !important;
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] {
+  background: linear-gradient(180deg, rgba(0, 0, 0, .78) 0%, rgba(0, 0, 0, .42) 62%, rgba(0, 0, 0, 0) 100%) !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  border-bottom-color: transparent;
+}
+:root[data-platform="desktop"][data-theme="light"] .topbar,
+:root[data-platform="desktop"][data-theme="light"] .topbar[data-tab="home"][data-scrolled="0"] {
+  background: rgba(250, 251, 253, .94) !important;
+  backdrop-filter: blur(20px) saturate(150%) !important; -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
+  border-bottom-color: var(--d-line);
 }
 :root[data-platform="desktop"] .topbar .d-brand-pill,
 :root[data-platform="desktop"] .topbar .d-search-pill,
@@ -1981,100 +2012,184 @@
 :root[data-platform="desktop"] .topbar .vh-top-link,
 :root[data-platform="desktop"] .topbar .vh-spacer { display: none !important; }
 
-:root[data-platform="desktop"] .topbar .tv-brand-group { display: flex; align-items: center; gap: 10px; flex: none; min-width: 0; }
-:root[data-platform="desktop"] .topbar .tv-brand-group .side-mark { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; flex: none; }
-:root[data-platform="desktop"] .tv-brand { font-size: 15.5px; font-weight: 700; letter-spacing: -.015em; color: var(--d-text); white-space: nowrap; }
+/* 第 1 行：左侧快捷工具条，右侧时钟 + 播放三角品牌标识 */
+:root[data-platform="desktop"] .topbar .tv-top-row {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 48px; flex: none; gap: 16px; min-width: 0;
+}
+:root[data-platform="desktop"] .tv-quickbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+:root[data-platform="desktop"] .tv-qbtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 12px; border-radius: 9px; border: none; cursor: pointer;
+  background: transparent; color: var(--d-text); font-size: 14px; font-weight: 600;
+  font-family: inherit; white-space: nowrap; transition: background .15s ease, color .15s ease;
+}
+:root[data-platform="desktop"] .tv-qbtn:hover { background: var(--d-hover); }
+:root[data-platform="desktop"] .tv-qbtn.active { background: var(--brand-pill); color: #fff; }
+:root[data-platform="desktop"] .tv-vdiv { width: 1px; height: 20px; background: rgba(255, 255, 255, .24); margin: 0 4px; flex: none; }
+:root[data-platform="desktop"][data-theme="light"] .tv-vdiv { background: rgba(15, 23, 42, .16); }
 :root[data-platform="desktop"] .tv-source {
-  display: inline-flex; align-items: center; gap: 7px; max-width: 200px; margin-left: 4px;
-  background: var(--d-surface-2); border: 1px solid var(--d-line); color: var(--d-text);
-  font-size: 12.5px; font-weight: 550; padding: 7px 11px; border-radius: 10px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; font-family: inherit;
+  display: inline-flex; align-items: center; gap: 6px; max-width: 240px; height: 34px;
+  background: rgba(255, 255, 255, .09); border: 1px solid transparent; color: var(--d-text);
+  font-size: 13px; font-weight: 600; padding: 0 12px; border-radius: 10px;
+  white-space: nowrap; cursor: pointer; font-family: inherit; transition: background .15s ease;
 }
+:root[data-platform="desktop"][data-theme="light"] .tv-source { background: rgba(15, 23, 42, .055); }
 :root[data-platform="desktop"] .tv-source:hover { background: var(--d-hover); border-color: var(--d-line-strong); }
-:root[data-platform="desktop"] .tv-caret { font-size: 10px; color: var(--d-muted); margin-left: 2px; }
+:root[data-platform="desktop"] .tv-source-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+:root[data-platform="desktop"] .tv-swap { color: var(--brand-strong); font-weight: 700; flex: none; }
+:root[data-platform="desktop"][data-theme="light"] .tv-swap { color: var(--brand-strong); }
+:root[data-platform="desktop"] .tv-caret { font-size: 10px; color: var(--d-muted); margin-left: 2px; flex: none; }
 
-:root[data-platform="desktop"] .tv-navrow {
-  flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 14px; min-width: 0; margin: 0;
-}
-:root[data-platform="desktop"] .tv-tabs { display: flex; align-items: center; gap: 4px; margin: 0; }
-:root[data-platform="desktop"] .tv-tab {
-  background: transparent; border: none; cursor: pointer; color: var(--d-muted);
-  font-size: 14px; font-weight: 500; padding: 7px 16px; border-radius: 10px; white-space: nowrap;
-  font-family: inherit; transform: none; transition: background .16s ease, color .16s ease;
-}
-:root[data-platform="desktop"] .tv-tab:hover { color: var(--d-text); background: var(--d-hover); }
-:root[data-platform="desktop"] .tv-tab.active { color: var(--d-teal-bright); font-weight: 600; background: var(--d-teal-soft); }
-:root[data-platform="desktop"][data-theme="light"] .tv-tab.active { color: var(--brand-strong); background: rgba(10, 128, 121, .1); }
-
-:root[data-platform="desktop"] .tv-subseg { flex: none; padding: 2px; border-radius: 9px; }
-:root[data-platform="desktop"] .tv-subseg button { padding: 4px 12px; font-size: 12px; border-radius: 7px; color: var(--d-muted); }
-:root[data-platform="desktop"] .tv-subseg button.on { color: #fff; }
-:root[data-platform="desktop"][data-theme="light"] .tv-subseg button { color: #475569; }
-:root[data-platform="desktop"][data-theme="light"] .tv-subseg button.on { color: #0f172a; }
-
-:root[data-platform="desktop"] .tv-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: none; margin: 0; width: auto; }
+:root[data-platform="desktop"] .topbar .tv-actions { display: flex; align-items: center; gap: 3px; margin-left: 2px; flex: none; }
 :root[data-platform="desktop"] .tv-icon {
-  display: grid; place-items: center; position: relative; width: 36px; height: 36px; padding: 0;
-  background: transparent; border: 1px solid transparent; border-radius: 10px; cursor: pointer;
-  color: var(--d-muted); transition: background .16s ease, color .16s ease, border-color .16s ease;
+  display: inline-flex; align-items: center; justify-content: center; position: relative;
+  width: 36px; height: 36px; padding: 0; border-radius: 10px; border: 1px solid transparent;
+  background: transparent; color: var(--d-text); opacity: .88; cursor: pointer; font-family: inherit;
+  transition: background .15s ease, opacity .15s ease, color .15s ease;
 }
-:root[data-platform="desktop"] .tv-icon:hover { background: var(--d-hover); color: var(--d-text); }
-:root[data-platform="desktop"] .tv-icon.active { color: var(--d-teal-bright); background: var(--d-teal-soft); }
-:root[data-platform="desktop"][data-theme="light"] .tv-icon.active { color: var(--brand-strong); background: rgba(10, 128, 121, .1); }
-:root[data-platform="desktop"] .tv-icon span:last-child { display: none !important; }
-:root[data-platform="desktop"] .tv-icon .tv-glyph { font-size: 20px; line-height: 1; transform: none !important; }
-:root[data-platform="desktop"] .tv-sep, :root[data-platform="desktop"] .tv-clock { display: none; }
-:root[data-platform="desktop"] .topbar .vh-menu { top: 64px; right: 24px; }
+:root[data-platform="desktop"] .tv-icon:hover { background: var(--d-hover); opacity: 1; }
+:root[data-platform="desktop"] .tv-icon.active { background: var(--brand-pill); color: #fff; opacity: 1; }
+:root[data-platform="desktop"] .tv-icon span:last-child:not(:only-child),
+:root[data-platform="desktop"] .topbar .tv-icon > span:not(.tv-glyph) { display: none !important; }
+:root[data-platform="desktop"] .tv-icon .tv-glyph { font-size: 21px; line-height: 1; transform: none !important; }
+:root[data-platform="desktop"] .tv-sep { display: none; }
 
-/* 桌面旧侧边栏 / 胶囊 tabbar 隐藏；主导航只由 .topbar 承担 */
+:root[data-platform="desktop"] .tv-right-group { display: flex; align-items: center; gap: 16px; flex: none; }
+:root[data-platform="desktop"] .tv-clock { display: inline-block; font-size: 13.5px; font-weight: 600; color: var(--d-muted); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+:root[data-platform="desktop"] .tv-brand-mark {
+  display: inline-flex; align-items: center; gap: 7px; padding: 4px 2px;
+  background: transparent; border: none; cursor: pointer; color: var(--d-text); font-family: inherit;
+}
+:root[data-platform="desktop"] .tv-logo-icon { color: #00c67b; flex: none; }
+:root[data-platform="desktop"][data-theme="light"] .tv-logo-icon { color: #009a5f; }
+:root[data-platform="desktop"] .tv-brand { font-size: 20px; font-weight: 800; font-style: italic; letter-spacing: -.02em; line-height: 1; }
+
+/* 第 2 行：左对齐文字主导航 + 首页/收藏 文本子页签 */
+:root[data-platform="desktop"] .topbar .tv-navrow {
+  height: 44px; flex: none; display: flex; align-items: center; justify-content: flex-start;
+  gap: 14px; margin: 0; min-width: 0;
+}
+:root[data-platform="desktop"] .tv-tabs { display: flex; align-items: center; gap: 6px; margin: 0; }
+:root[data-platform="desktop"] .tv-tab {
+  height: 32px; padding: 0 14px; border-radius: 8px; background: transparent; border: none; cursor: pointer;
+  color: var(--tab-idle); font-size: 15px; font-weight: 600; font-family: inherit; white-space: nowrap;
+  transform: none; transition: background .15s ease, color .15s ease;
+}
+:root[data-platform="desktop"] .tv-tab:hover { color: var(--d-text); background: var(--tab-hover-bg); }
+:root[data-platform="desktop"] .tv-tab.active { color: #fff; font-weight: 700; background: var(--brand-pill); }
+:root[data-platform="desktop"] .tv-tab.active:hover { background: var(--brand-pill-hover); }
+
+:root[data-platform="desktop"] .tv-subseg {
+  display: flex; align-items: center; gap: 4px; padding: 0; margin: 0; background: transparent; border-radius: 0;
+}
+:root[data-platform="desktop"] .tv-sub-div { width: 1px; height: 18px; background: var(--d-line-strong); margin: 0 8px 0 2px; }
+:root[data-platform="desktop"] .tv-subtab {
+  height: 30px; padding: 0 11px; border-radius: 8px; border: none; background: transparent; cursor: pointer;
+  color: var(--tab-idle); font-size: 14px; font-weight: 500; font-family: inherit; transition: background .15s ease, color .15s ease;
+}
+:root[data-platform="desktop"] .tv-subtab:hover { background: var(--tab-hover-bg); color: var(--d-text); }
+/* VidHub 原版细节：「首页」激活为纯白粗体无底色，「收藏」激活为绿底白字胶囊 */
+:root[data-platform="desktop"] .tv-subtab.active { color: var(--d-text); font-weight: 700; }
+:root[data-platform="desktop"] .tv-subtab:last-child.active { background: var(--brand-pill); color: #fff; }
+
+/* 菜单下拉与顶栏行对齐；隐藏旧侧边栏 */
 :root[data-platform="desktop"] .tabbar,
 :root[data-platform="desktop"] .vh-side-toggle { display: none !important; }
+:root[data-platform="desktop"] .topbar ~ .vh-menu-mask .vh-menu,
+:root[data-platform="desktop"] .vh-menu-mask .vh-menu { top: 50px; }
+:root[data-platform="desktop"] .vh-menu-mask .vh-menu.left { top: 48px; left: var(--page-x); right: auto; }
 
-/* 页面垂直留白：非首页顶栏 64px + 32px 间距；首页 Hero 全幅出血 */
-:root[data-platform="desktop"] .content { padding-top: 96px; }
+/* 键盘 Tab 显示品牌绿焦点环；鼠标点击不出现 D-pad 粗白框 */
+:root[data-platform="desktop"] button:focus:not(:focus-visible),
+:root[data-platform="desktop"] [role="button"]:focus:not(:focus-visible) { outline: none; }
+:root[data-platform="desktop"] button:focus-visible,
+:root[data-platform="desktop"] [role="button"]:focus-visible,
+:root[data-platform="desktop"] a:focus-visible,
+:root[data-platform="desktop"] summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* 内容区：非全幅页为 92px 顶栏 + 24px 间距让位；纯首页 Hero 出血到顶栏下方 */
+:root[data-platform="desktop"] .content { padding-top: calc(var(--top-h) + 24px); }
 :root[data-platform="desktop"] .content.tab-home.is-fullbleed { padding-top: 0 !important; }
-:root[data-platform="desktop"] .vh-row-head .link { color: var(--d-muted); font-size: 12.5px; }
-:root[data-platform="desktop"] .vh-row-head .link:hover { color: var(--d-text); }
 
-/* Hero 文案：左参考线对齐顶栏与列表；底部为叠层首行留位 */
-:root[data-platform="desktop"] .home > .vh-hero { width: 100%; margin-left: 0; }
+/* VidHub 非媒体库页为纯净深黑底，海报环境色光晕只保留在媒体库首页 */
+:root[data-platform="desktop"] body { background: var(--d-bg); }
+:root[data-platform="desktop"] .app-shell { background-color: var(--d-bg); background-image: none; }
+:root[data-platform="desktop"] .app-shell:not(.app-tab-home) .ambient { display: none; }
+:root[data-platform="desktop"] .app-shell.app-tab-home {
+  background-color: var(--amb-bg, var(--d-bg));
+  background-image:
+    radial-gradient(1100px 620px at 82% 6%, var(--amb-glow), transparent 66%),
+    radial-gradient(940px 560px at 4% 88%, var(--amb-glow), transparent 68%);
+}
+:root[data-platform="desktop"][data-theme="light"] .app-shell { background-color: var(--d-bg); background-image: none; }
+:root[data-platform="desktop"] .page { padding-left: var(--page-x); padding-right: var(--page-x); }
+
+/* Hero：对齐 VidHub TV 纯展示轮播（无播放/详情按钮，点击进入详情），大标题直出 + 竖线分隔元信息 */
+:root[data-platform="desktop"] .home > .vh-hero {
+  width: 100%; margin-left: 0; height: clamp(520px, 58vh, 680px) !important; min-height: 520px !important;
+}
+:root[data-platform="desktop"] .home .vh-hero-kicker { display: none; }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-info,
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-info {
-  width: min(660px, 56vw); max-width: none; margin-left: 0; margin-right: auto; align-self: flex-start;
-  padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px);
-  padding-bottom: clamp(124px, 14.5vh, 156px);
-  align-items: flex-start; text-align: left;
+  width: min(640px, 54vw); max-width: none; margin-left: var(--page-x); margin-right: auto;
+  padding: 0 0 84px; align-items: flex-start; text-align: left;
 }
-:root[data-platform="desktop"] .home .vh-hero-actions { justify-content: flex-start; align-items: center; gap: 12px; margin: 0; }
-:root[data-platform="desktop"] .home .vh-row-head,
-:root[data-platform="desktop"] .home .row-scroll,
-:root[data-platform="desktop"] .home .vh-cat-tiles { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
-:root[data-platform="desktop"] .home > .vh-hero .hero-dots { right: clamp(32px, 4vw, 56px); }
+:root[data-platform="desktop"] .home .vh-hero-title { font-size: clamp(32px, 3.6vw, 52px); }
+:root[data-platform="desktop"] .home .vh-hero-meta { gap: 0; font-size: 14px; align-items: center; margin-bottom: 12px; }
+:root[data-platform="desktop"] .home .vh-hero-meta > span:first-child { color: #fbbf24; font-weight: 700; }
+:root[data-platform="desktop"] .home .vh-hero-meta > span + span::before {
+  content: '|'; margin: 0 10px; color: rgba(255, 255, 255, .38); font-weight: 400;
+}
+:root[data-platform="desktop"] .home .vh-hero-meta .pill {
+  background: transparent; border: none; padding: 0; border-radius: 0; color: #dde4ee; font-size: 14px; backdrop-filter: none;
+}
+:root[data-platform="desktop"] .home .vh-hero-overview { max-width: 600px; margin-bottom: 20px; font-size: 14px; }
 
-/* Hero 双按钮与主按钮 Token 化 */
-:root[data-platform="desktop"] .home .vh-hero-play,
-:root[data-platform="desktop"] .vh-hero-play {
-  background: var(--brand) !important; color: var(--on-brand) !important; border: none;
-  border-radius: 10px; height: 44px; padding: 0 28px; box-shadow: 0 10px 26px rgba(20, 196, 186, .24);
+/* 轮播圆点：底部居中（VidHub 位置），但每个圆点保留 22×22 鼠标可点击热区 */
+:root[data-platform="desktop"] .home > .vh-hero .hero-dots {
+  position: absolute; z-index: 4; left: 0; right: 0; bottom: 24px; margin: 0; padding: 0;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
 }
-:root[data-platform="desktop"] .home .vh-hero-play:hover { background: var(--brand-hover) !important; transform: translateY(-1px); }
-:root[data-platform="desktop"] .home .vh-hero-more { border-radius: 10px; height: 44px; padding: 0 24px; }
+:root[data-platform="desktop"] .home > .vh-hero .hero-dots .dot {
+  position: relative; width: 22px; height: 22px; padding: 0; margin: 0; border: none; background: transparent !important; cursor: pointer;
+}
+:root[data-platform="desktop"] .home > .vh-hero .hero-dots .dot::after {
+  content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 7px; height: 7px; border-radius: 99px; background: rgba(255, 255, 255, .4);
+  transition: width .24s ease, background .2s ease;
+}
+:root[data-platform="desktop"] .home > .vh-hero .hero-dots .dot.active::after { width: 24px; height: 6px; background: #fff; }
+
+/* 首行不压 Hero 底部按钮，左右参考线与顶栏/文案严格统一 */
+:root[data-platform="desktop"] .home > .vh-hero + .vh-row { margin-top: 4px; }
+:root[data-platform="desktop"] .home .vh-row { margin-bottom: 32px; }
+:root[data-platform="desktop"] .home .vh-row-head { padding-left: var(--page-x); padding-right: var(--page-x); }
+:root[data-platform="desktop"] .home .vh-row-wrap { margin: 0 var(--page-x); }
+:root[data-platform="desktop"] .home .vh-row-wrap .row-scroll,
+:root[data-platform="desktop"] .home .vh-row-wrap .vh-cat-tiles { padding-left: 0; padding-right: 0; }
+
+/* 海报卡：右下角 VidHub 绿底评分角标，悬停轻抬升不放大遮挡邻卡 */
+:root[data-platform="desktop"] .poster-card .poster-rating {
+  top: auto; bottom: 8px; right: 8px; padding: 2px 7px; border-radius: 6px;
+  background: rgba(0, 130, 82, .92); color: #fff; font-size: 11.5px; font-weight: 700;
+}
+:root[data-platform="desktop"] .poster-card .poster-rating .pr-star { display: none; }
+:root[data-platform="desktop"] .home .poster-card:hover { transform: translateY(-4px); }
+:root[data-platform="desktop"] .home .poster-card:hover .poster-box { border-color: rgba(0, 198, 123, .58); }
 
 /* 浅色主题 Hero：浅底渐变压层 + 深色文字 Token */
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-shade::before {
   background: linear-gradient(90deg, rgba(243, 245, 249, .96) 0%, rgba(243, 245, 249, .86) 30%, rgba(243, 245, 249, .42) 56%, transparent 80%);
 }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-title { color: #0f172a !important; text-shadow: none !important; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-kicker { color: var(--brand-strong); text-shadow: none; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-kicker::before { background: var(--brand-strong); }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-meta { color: #334155; text-shadow: none; }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-meta > span:first-child { color: #b45309; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta .pill { color: #334155; background: rgba(15, 23, 42, .05); border-color: rgba(15, 23, 42, .14); }
+:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-meta > span + span::before { color: rgba(15, 23, 42, .3); }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta .pill { color: #334155; }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-overview { color: #374151 !important; text-shadow: none !important; }
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot { background: rgba(15, 23, 42, .22); }
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot.active { background: var(--brand-strong); }
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more { background: rgba(255, 255, 255, .76); color: #0f172a; border-color: rgba(15, 23, 42, .12); }
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more:hover { background: #ffffff; }
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .hero-dots .dot::after { background: rgba(15, 23, 42, .24); }
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .hero-dots .dot.active::after { background: var(--brand-strong); }
 
 /* 桌面文件源：响应式卡片网格（移动端仍为分组列表） */
 :root[data-platform="desktop"] .sources-page .vh-group {
@@ -2085,7 +2200,7 @@
   background: var(--d-card); border: 1px solid var(--d-line); border-radius: 14px;
   padding: 16px 18px; align-items: center; transition: border-color .18s ease, background .18s ease, transform .18s ease;
 }
-:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item:hover { background: var(--d-card-bg); border-color: rgba(20, 196, 186, .36); transform: translateY(-1px); }
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item:hover { background: var(--d-field); border-color: rgba(0, 181, 116, .4); transform: translateY(-1px); }
 :root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev {
   width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
   font-size: 16px; color: var(--d-muted);

@@ -18,18 +18,38 @@ function contrastRatio(a: string, b: string): number {
   return (la + 0.05) / (lb + 0.05)
 }
 
-test('UI 红线：品牌主按钮配色满足 WCAG AA（对比度 ≥ 4.5:1）', () => {
-  assert.ok(contrastRatio('#14c4ba', '#04201f') >= 4.5, '深色主按钮 #14c4ba/#04201f 应达标')
-  assert.ok(contrastRatio('#0a8079', '#ffffff') >= 4.5, '浅色主按钮 #0a8079/#fff 应达标')
+test('UI 红线：品牌主按钮与绿胶囊配色满足 WCAG AA（对比度 ≥ 4.5:1）', () => {
+  assert.ok(contrastRatio('#00b574', '#032016') >= 4.5, '深色主按钮 #00b574/#032016 应达标')
+  assert.ok(contrastRatio('#008252', '#ffffff') >= 4.5, '浅色主按钮与绿胶囊 #008252/#fff 应达标')
+  assert.ok(contrastRatio('#00c67b', '#0a0a0b') >= 4.5, '深色强调文字 #00c67b 在深底应达标')
 })
 
-test('UI 红线：桌面端不启用 Dock 涟漪缩放与旧三行顶栏 140px 留白', () => {
+test('UI 红线：桌面参考 VidHub TV 双行顶栏，不启用 Dock 涟漪，品牌色不被海报环境色劫持', () => {
   const d = readSrc('desktop.css')
   const app = readSrc('App.tsx')
   assert.equal(d.includes('scale(var(--dock'), false, 'desktop.css 不应残留 scale(var(--dock))')
   assert.equal(app.includes('--dock'), false, 'App.tsx 不应再写入 --dock 鼠标监听变量')
   assert.equal(d.includes('padding-top: 140px'), false, '不应残留旧三行顶栏的 140px 内容留白')
-  assert.ok(d.includes('height: 64px'), '桌面单行顶栏应保持 64px 高度')
+  assert.ok(d.includes('--top-h: 92px'), '桌面双行 TV 式顶栏应定义紧凑 92px 高度 Token')
+  assert.ok(app.includes('className="tv-top-row"') && app.includes('className="tv-navrow"'), '顶栏应包含 TV 式双行结构')
+  assert.ok(app.includes("['servers', '影视服务器']"), '桌面主导航应对齐 VidHub 命名「影视服务器」')
+  assert.equal(/--d-teal:\s*var\(--amb-accent/.test(d), false, '--d-teal 不应再跟随海报动态色 --amb-accent 变化')
+})
+
+test('UI 红线：Windows 键鼠适配——设置可 Esc 返回，:focus-visible 与鼠标点击区分', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes("else if (tab === 'settings') switchTab(lastMainTabRef.current)"), 'Esc 应从设置返回最近主标签')
+  assert.ok(d.includes(':focus:not(:focus-visible)') && d.includes(':focus-visible'), 'desktop.css 应区分鼠标点击焦点与键盘 :focus-visible 焦点环')
+  assert.ok(d.includes('.settings-page .vh-group .vh-row-item .vh-icon { display: none; }'), '桌面设置行应隐藏左侧彩色方块图标以对齐 VidHub')
+  assert.ok(/(^|\n)\.tv-brand-group, \.tv-actions, \.tv-navrow, \.tv-top-row, \.tv-right-group \{ display: none; \}/m.test(d), '桌面顶栏行容器必须全局默认隐藏，仅在 desktop 平台显示')
+})
+
+test('UI 红线：Hero 轮播保持纯展示无播放/详情按钮，点击进入详情再播放（对齐 VidHub）', () => {
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes('vh-hero-actions'), false, 'Hero 不应再放 vh-hero-actions 按钮组')
+  assert.equal(app.includes('vh-hero-play'), false, 'Hero 内不应放 vh-hero-play 按钮')
+  assert.ok(app.includes('onClick={() => { if (skipHeroClick.current) { skipHeroClick.current = false; return } onOpen(hero) }'), '点击 Hero 应直接进入详情 onOpen(hero)')
 })
 
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
