@@ -2018,18 +2018,6 @@
 :root[data-platform="desktop"] .tv-subtab.active { color: var(--d-text); font-weight: 700; }
 :root[data-platform="desktop"] .tv-subtab:last-child.active { background: var(--brand-pill); color: #fff; }
 
-/* 左右布局切换按钮（显式常驻顶栏右侧，鼠标可点、键盘可达） */
-:root[data-platform="desktop"] .tv-mirror-btn {
-  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
-  border-radius: 8px; border: 1px solid rgba(255, 255, 255, .14); cursor: pointer; font-family: inherit;
-  background: rgba(255, 255, 255, .06); color: var(--d-text); font-size: 12.5px; font-weight: 600; white-space: nowrap;
-  transition: background .15s ease, border-color .15s ease;
-}
-:root[data-platform="desktop"][data-theme="light"] .tv-mirror-btn { background: rgba(15, 23, 42, .05); border-color: rgba(15, 23, 42, .12); }
-:root[data-platform="desktop"] .tv-mirror-btn:hover { background: var(--d-hover); border-color: rgba(0, 181, 116, .4); }
-:root[data-platform="desktop"] .tv-mirror-btn.active { background: var(--brand-pill); border-color: transparent; color: #fff; }
-:root[data-platform="desktop"] .tv-mirror-glyph { font-size: 14px; line-height: 1; }
-
 /* 左右镜像布局（data-mirror="1"）：对齐项目 TV 端 Directionality(rtl) 规范与 VidHub 镜像——
    顶栏整体 direction:rtl：动作/来源/导航组整组靠右（媒体库最靠右、首页紧贴媒体库正下方），
    Logo/时钟/左右布局组靠左；Hero 文字右下 + 右侧压暗。按钮内部方向锁定 ltr，文字不翻到图标左侧。 */
@@ -2234,7 +2222,7 @@
   --tb-hover-ring: rgba(15, 23, 42, .1);
   --tb-hover-shadow: 0 4px 12px rgba(15, 23, 42, .12);
 }
-:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab, .tv-brand-mark) {
+:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-tab, .tv-subtab, .tv-brand-mark) {
   opacity: 1;
   transition:
     background-color var(--tb-dur) var(--tb-ease),
@@ -2248,7 +2236,7 @@
   transition: transform var(--tb-dur) var(--tb-ease);
 }
 /* 非激活按钮统一 hover：背景、内环、抬升完全一致（来源按钮不再变暗、镜像不再单冒绿框） */
-:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab):not(.active):not(:active):hover {
+:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-tab, .tv-subtab):not(.active):not(:active):hover {
   background-color: var(--tb-hover-bg);
   border-color: var(--tb-hover-ring);
   box-shadow: inset 0 0 0 1px var(--tb-hover-ring), var(--tb-hover-shadow);
@@ -2263,7 +2251,7 @@
   color: var(--d-text);
 }
 /* 绿胶囊激活态统一 hover：品牌亮绿 + 同款抬升 + 柔和绿光晕 */
-:root[data-platform="desktop"] .topbar :is(.tv-qbtn.active, .tv-source.active, .tv-icon.active, .tv-mirror-btn.active, .tv-tab.active):not(:active):hover,
+:root[data-platform="desktop"] .topbar :is(.tv-qbtn.active, .tv-source.active, .tv-icon.active, .tv-tab.active):not(:active):hover,
 :root[data-platform="desktop"] .topbar .tv-subtab.active:last-child:not(:active):hover {
   background-color: var(--brand-pill-hover);
   border-color: transparent;
@@ -2292,7 +2280,7 @@
   filter: drop-shadow(0 4px 14px rgba(45, 212, 170, .42));
 }
 /* 按压回弹（:active 与 :hover 分离 transform 条件，互不覆盖） */
-:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab, .tv-brand-mark):active {
+:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-tab, .tv-subtab, .tv-brand-mark):active {
   transform: translateY(0) scale(.95);
   transition-duration: .08s;
   transition-timing-function: ease-out;
@@ -2308,18 +2296,16 @@
 :root[data-platform="desktop"] .topbar .tv-icon-refresh:hover .tv-glyph,
 :root[data-platform="desktop"] .topbar .tv-icon-refresh:hover .tv-glyph { transform: rotate(180deg) scale(1.12) !important; }
 :root[data-platform="desktop"] .topbar .tv-caret,
-:root[data-platform="desktop"] .topbar .tv-swap,
-:root[data-platform="desktop"] .topbar .tv-mirror-glyph {
+:root[data-platform="desktop"] .topbar .tv-swap {
   display: inline-block;
   transition: transform var(--tb-dur) var(--tb-ease), color .2s ease;
 }
 :root[data-platform="desktop"] .topbar .tv-source:hover .tv-caret { transform: rotate(180deg); color: var(--brand-strong); }
 :root[data-platform="desktop"] .topbar .tv-source:hover .tv-swap { transform: scale(1.15); }
-:root[data-platform="desktop"] .topbar .tv-mirror-btn:hover .tv-mirror-glyph { transform: scaleX(-1) scale(1.12); }
 /* 鼠标点击后不残留 :focus 外框（沿用上方 :focus:not(:focus-visible)），键盘 Tab 仍为 2px 绿环 */
 @media (prefers-reduced-motion: reduce) {
-  :root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab, .tv-brand-mark):hover,
-  :root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab, .tv-brand-mark):active { transform: none; }
+  :root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-tab, .tv-subtab, .tv-brand-mark):hover,
+  :root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-tab, .tv-subtab, .tv-brand-mark):active { transform: none; }
   :root[data-platform="desktop"] .topbar .tv-icon:hover > svg,
   :root[data-platform="desktop"] .topbar .tv-qbtn:hover > svg,
   :root[data-platform="desktop"] .topbar .tv-icon:hover .tv-glyph,
@@ -2372,7 +2358,7 @@
 :root[data-platform="desktop"] .topbar .tv-quickbar { flex: 0 1 auto; min-width: 0; }
 :root[data-platform="desktop"] .topbar .tv-source { flex: 0 1 auto; min-width: 92px; }
 :root[data-platform="desktop"] .topbar .tv-right-group { flex: none; }
-:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-brand-mark) { direction: ltr; }
+:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-brand-mark) { direction: ltr; }
 :root[data-platform="desktop"][data-mirror="1"] .vh-menu-mask .vh-menu:not(.left):not(.center) {
   right: var(--page-x); left: auto; top: 48px;
 }

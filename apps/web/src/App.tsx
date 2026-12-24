@@ -881,16 +881,6 @@ export default function App() {
             </div>
           </div>
           <div className="tv-right-group">
-            <button type="button" className={cfg.preferences.mirrorLayout ? 'tv-mirror-btn active' : 'tv-mirror-btn'}
-              title={cfg.preferences.mirrorLayout ? '当前：左右镜像布局，点击切回常规（导航靠左、标题左下）' : '当前：常规布局，点击切换左右镜像（导航靠右、标题右下）'}
-              aria-pressed={!!cfg.preferences.mirrorLayout}
-              onClick={() => {
-                const next = !cfg.preferences.mirrorLayout
-                update((d) => { d.preferences.mirrorLayout = next }, ['preferences'])
-                notify(next ? '已切换为左右镜像布局' : '已切换为常规布局')
-              }}>
-              <span className="tv-mirror-glyph" aria-hidden="true">⇄</span><span>左右布局</span>
-            </button>
             <span className="tv-clock" aria-label="当前时间">{clockText}</span>
             <button type="button" className="tv-brand-mark" title="返回媒体库首页" onClick={() => switchTab('home')}>
               <img className="tv-logo-icon" src="/brand-play.png" alt="" aria-hidden="true" draggable={false} />
