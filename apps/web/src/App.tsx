@@ -311,12 +311,16 @@ export default function App() {
     return () => { closed = true; ws?.close() }
   }, [user])
 
-  // 统一媒体库：文件源与影视服务器条目都在这里，停用的服务器只隐藏其影片
+  // 统一媒体库：文件源与影视服务器条目都在这里，停用的服务器只隐藏其影片；
+  // 来源过滤 preferences.sourceFilter 为单选视图过滤（文件源 / 某台影视服务器 / 全部来源），不改动服务器 enabled 开关。
+  const sourceFilter = cfg.preferences.sourceFilter || ''
   const items = useMemo(() => cfg.library_index.filter((it) => {
+    if (sourceFilter === 'files') return !isServerItem(it)
+    if (sourceFilter.startsWith('server:')) return isServerItem(it) && it.sourceId === sourceFilter
     if (!isServerItem(it)) return true
     const ms = cfg.media_servers.find((m) => m.id === serverIdOf(it))
     return !ms || ms.enabled !== false
-  }), [cfg.library_index, cfg.media_servers])
+  }), [cfg.library_index, cfg.media_servers, sourceFilter])
   const [homeFav, setHomeFav] = useState(false)
   const homeItems = useMemo(() => homeFav ? items.filter((it) => cfg.playback[it.id]?.favorite) : items, [items, homeFav, cfg.playback])
   const heroes = useMemo(() => pickHeroes(homeItems, 5), [homeItems])
@@ -618,14 +622,22 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [cacheBooted, cfg.media_servers, cfg.library_index])
 
-  const activeLibrary = cfg.media_servers.find((m) => m.enabled !== false)
-  const activeName = activeLibrary ? serverDisplayName(activeLibrary) : '我的媒体库'
+  const selectedServer = sourceFilter.startsWith('server:')
+    ? cfg.media_servers.find((m) => `server:${m.id}` === sourceFilter)
+    : undefined
+  const activeLibrary = selectedServer
+  const activeName = sourceFilter === 'files' ? '文件源' : selectedServer ? serverDisplayName(selectedServer) : '全部来源'
 
-  const selectServer = (ms: MediaServer) => {
-    update((d) => { d.media_servers.forEach((m) => { m.enabled = m.id === ms.id }) }, ['media_servers'])
+  const selectSource = (key: string) => {
+    update((d) => { d.preferences.sourceFilter = key }, ['preferences'])
     switchTab('home')
-    void refreshServer(ms)
+    if (key.startsWith('server:')) {
+      const ms = cfg.media_servers.find((m) => `server:${m.id}` === key)
+      if (ms) void refreshServer(ms)
+    }
   }
+
+  const selectServer = (ms: MediaServer) => selectSource(`server:${ms.id}`)
 
   // 本机视频浏览：Windows 客户端经 Tauri 原生命令列目录，asset 协议直接播放
   const SEP = String.fromCharCode(92)
@@ -687,14 +699,14 @@ export default function App() {
     const pulled = () => { void pullConfig().then(applyRemote); notify('已获取云端数据') }
     switch (menu) {
       case 'account':
-        // 来源胶囊只切换来源（对齐 VidHub 纯净来源列表）；刷新/媒体管理/文件源等动作走顶栏专属按钮
+        // 单选来源过滤（对齐 Flutter TV / VidHub：文件源 + 各影视服务器 + 全部来源）；高亮选中项不打勾
         return [
+          { label: '文件源', highlight: sourceFilter === 'files', onClick: () => selectSource('files') },
           ...cfg.media_servers.map((s) => ({
-            label: serverDisplayName(s), checked: s.enabled !== false,
-            onClick: () => selectServer(s),
+            label: serverDisplayName(s), highlight: sourceFilter === `server:${s.id}`,
+            onClick: () => selectSource(`server:${s.id}`),
           })),
-          { label: '我的媒体库', checked: !cfg.media_servers.some((m) => m.enabled !== false),
-            onClick: () => { update((d) => { d.media_servers.forEach((m) => { m.enabled = true }) }, ['media_servers']); switchTab('home') } },
+          { label: '全部来源', highlight: !sourceFilter, onClick: () => selectSource('') },
         ]
       case 'sync':
         // 移动端设置页的「账号与同步」图标专用菜单（不与来源切换混用）
@@ -935,7 +947,7 @@ export default function App() {
           {cfg.media_servers.map((ms) => {
             const n = cfg.library_index.filter((i) => i.sourceId === `server:${ms.id}`).length
             return (
-              <button key={ms.id} className={`vh-side-server ${activeLibrary?.id === ms.id ? 'active' : ''}`}
+              <button key={ms.id} className={`vh-side-server ${sourceFilter === `server:${ms.id}` ? 'active' : ''}`}
                 onClick={() => selectServer(ms)}>
                 <span className="vh-side-icon">{ms.kind === 'plex' ? 'P' : ms.kind === 'jellyfin' ? 'J' : '▶'}</span>
                 <span className="vh-side-name">{serverDisplayName(ms)}<small>{n} 部影片</small></span>
