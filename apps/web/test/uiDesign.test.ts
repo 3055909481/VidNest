@@ -69,7 +69,7 @@ test('UI 红线：桌面轮播多图常驻叠放做真交叉溶解，通铺到�
 test('UI 红线：桌面主页顶栏按钮 hover 底色统一且带微动效与按压回弹', () => {
   const d = readSrc('desktop.css')
   assert.ok(d.includes('--tb-hover-bg: rgba(255, 255, 255, .13);') && d.includes('--tb-hover-bg: rgba(15, 23, 42, .08);'), '应定义深/浅主题统一的 --tb-hover-bg Token')
-  assert.ok(d.includes(':is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab):not(.active):not(:active):hover'), '非激活顶栏按钮应共享同一条 hover 规则')
+  assert.ok(d.includes(':is(.tv-qbtn, .tv-source, .tv-icon, .tv-tab, .tv-subtab):not(.active):not(:active):hover'), '非激活顶栏按钮应共享同一条 hover 规则')
   assert.ok(d.includes('.topbar .tv-brand-mark:not(:active):hover'), '品牌 Logo 按钮也应有统一 hover 反馈')
   assert.ok(d.includes('transform: translateY(-1.5px);'), 'hover 应有统一微抬升动效')
   assert.ok(d.includes('transform: translateY(0) scale(.95);'), '按压 :active 应有 scale(.95) 回弹')
@@ -104,6 +104,77 @@ test('UI 红线：首页不再渲染冗余的 vh-quick-row 分类快捷胶囊条
   const app = readSrc('App.tsx')
   assert.equal(app.includes('vh-quick-row'), false, '首页不应再渲染 vh-quick-row 快捷胶囊条（与下方分类行入口重复）')
   assert.equal(app.includes('<h2>我的媒体</h2>'), false, '首页不应再渲染不受栏目配置控制且与分类行重复的写死「我的媒体」行')
+})
+
+test('UI 红线：桌面 Hero 背景不向下出血、无滚动视差错位、顶部少裁切且遮罩平滑收到底色', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes("setProperty('--vh-parallax'"), false, '不应再设置 --vh-parallax 让背景层相对遮罩下移错位')
+  assert.ok(d.includes('inset: 0 !important;'), 'Hero 背景与遮罩必须限定在 inset:0 内不向下出血')
+  assert.ok(d.includes('background-position: center 10% !important;'), 'Hero 背景定位应上移保护人物头部，不用裁头严重的 28%/32%')
+  assert.ok(d.includes('overflow: hidden !important; margin-top: 0 !important; border-radius: 0;'), 'Hero 容器应 overflow:hidden 裁住内部层')
+  assert.ok(/margin-top: 12px !important;/.test(d), '首行应使用正间距 12px 不与 Hero 叠压')
+})
+
+test('UI 红线：海报与横幅清晰度走高清档（TMDB original/w780，Emby Primary 不再限 440 高）', () => {
+  const scraper = readSrc('scraper.ts')
+  const conn = readSrc('connectors.ts')
+  const app = readSrc('App.tsx')
+  assert.ok(scraper.includes('${IMG}/original${hit.backdrop_path}'), 'TMDB 新抓横幅应直接写 original 原图')
+  assert.ok(scraper.includes('${IMG}/w780${hit.poster_path}'), 'TMDB 新抓海报应为 w780')
+  assert.equal(conn.includes('maxHeight=440'), false, '服务器竖版海报不应再用 maxHeight=440 低清参数')
+  assert.ok(app.includes('upgradeBackdropUrl(') && app.includes('upgradePosterUrl('), '显示层 posterOf/backdropOf 应对存量缓存做高清升级')
+})
+
+test('UI 红线：详情页剧集区置顶且含选季下拉、横版缩略图卡、10集分段与查看全部网格（对齐 VidHub）', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  const posEpSection = app.indexOf('vd-ep-section')
+  const posCast = app.indexOf('演职人员')
+  assert.ok(posEpSection > 0 && posCast > posEpSection, '剧集区应位于演职人员/相关影片之前（正文首块）')
+  assert.ok(app.includes('vd-season-menu') && app.includes('vd-season-btn'), '应有第 X 季胶囊下拉选季')
+  assert.ok(app.includes('EpisodeThumb') && app.includes('ep.thumb'), '剧集卡片应使用单集缩略图 thumb 并带回退链')
+  assert.ok(app.includes('vd-ep-ranges') && app.includes('chunkEpisodeRanges'), '应有 1-10 / 11-16 分段切换')
+  assert.ok(app.includes('vd-all-grid') && app.includes('查看全部'), '查看全部应打开全屏剧集网格')
+  assert.ok(app.includes('vd-play-pill') && app.includes('继续播放'), '主按钮应为白胶囊并支持「继续播放 mm:ss」')
+  assert.ok(d.includes('.vd-all-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));'), '全览剧集网格应为 4 列')
+  assert.equal(app.includes('剧集快速选择'), false, '旧的文字按钮 ep-grid 快速选择应已替换')
+})
+
+test('UI 红线：播放器底栏按用户习惯左右分区（左播放控制+时间，右设置工具，全屏最右）', () => {
+  const pv = readSrc('PlayerView.tsx')
+  const start = pv.indexOf('<div className="vp-row">')
+  const end = pv.indexOf('{locked && <button', start)
+  const row = pv.slice(start, end)
+  assert.ok(start > 0 && end > start, '应找到播放器底栏行')
+  const posTransport = row.indexOf('vp-transport')
+  const posRight = row.indexOf('vp-group-right')
+  assert.ok(posTransport > 0 && posRight > posTransport, '左侧播放控制组应位于右侧设置组之前')
+  const left = row.slice(posTransport, posRight)
+  const right = row.slice(posRight)
+  const lPrev = left.indexOf('vp-prev-ep'), lBack = left.indexOf('后退 10 秒'), lPlay = left.indexOf('vp-btn-play')
+  const lFwd = left.indexOf('前进 10 秒'), lNext = left.indexOf('vp-next-ep'), lTime = left.indexOf('className="vp-time"')
+  assert.ok(lPrev > 0 && lBack > lPrev && lPlay > lBack && lFwd > lPlay && lNext > lFwd && lTime > lNext, '左侧顺序必须为：上一集→后退10s→播放→快进10s→下一集→时间')
+  const iSpeed = right.indexOf('title="倍速'), iVid = right.indexOf('>视频<'), iAud = right.indexOf('>音频<'), iSub = right.indexOf('>字幕<')
+  const iDm = right.indexOf('>弹幕<'), iPl = right.indexOf('vp-playlist-pill'), iVol = right.indexOf('className="vp-vol"')
+  const iMore = right.indexOf('vp-dsk-more'), iFs = right.indexOf('vp-fullscreen-btn')
+  assert.ok(iSpeed > 0 && iVid > iSpeed && iAud > iVid && iSub > iAud && iDm > iSub && iPl > iDm && iVol > iPl && iMore > iVol && iFs > iMore, '右侧顺序必须为：倍速(1.0x)→视频→音频→字幕→弹幕→选集→音量→更多(···)→全屏')
+  assert.equal(pv.includes('vp-progress-times'), false, '不应保留多余的双端时间行，只显示一份当前/总时长')
+})
+
+test('UI 红线：播放器支持真正的下一集/播放列表选集抽屉与断点续播（对齐 VidHub 左滑抽屉）', () => {
+  const pv = readSrc('PlayerView.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(pv.includes("openPanel('playlist')") && pv.includes('播放列表'), '播放器应有「播放列表」入口打开选集面板')
+  assert.ok(pv.includes('aria-label="下一集"') && pv.includes('switchEpisode'), '播放器应有「下一集」按钮与剧集切换函数')
+  assert.ok(pv.includes("if (nextEp) switchEpisode(nextEp); else switchVariant(1)"), '快捷键下一项应优先切下一集而不是同片换版本')
+  assert.ok(pv.includes("onSwitchRef.current(nx)"), '剧集播完应自动连播下一集')
+  assert.ok(pv.includes('engineRef.current?.seek(startMs)'), '断点续播应在内核加载后 seek 到 startMs')
+  assert.ok(pv.includes('vp-ep-item') && pv.includes('playlistItemLabel'), '播放列表项应展示 剧名 第X季 第Y集 - 集名')
+  assert.ok(d.includes('.vh-player-panel.vp-drawer') && d.includes('right: 0; left: auto'), '桌面右侧按钮组打开的选集/设置抽屉应在右侧滑出（与按钮同侧）')
+  assert.ok(d.includes('.vp-ep-item.current') && d.includes('background: #ffffff; color: #121417'), '当前播放项应为白底黑字并带勾选标识')
+  assert.ok(pv.includes('openPopup(\'speed\', \'right\'') && pv.includes('vp-pop-left') && pv.includes('vp-pop-right'), '浮动弹窗应跟随触发按钮所在侧（右侧按钮弹右侧、左侧按钮弹左侧）')
+  assert.ok(d.includes('.vh-player-popup.vp-pop-right') && d.includes('.vh-player-popup.vp-pop-left'), 'CSS 应同时提供弹窗左/右两侧定位规则')
 })
 
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
@@ -146,15 +217,15 @@ test('UI 红线：首页零顶距仅限 is-fullbleed，搜索/分类页不显示
   assert.ok(app.includes("{tab === 'home' && !searchOpen && !section && ("), '顶栏「首页/收藏」分段控件仅在首页无搜索/分类时渲染')
 })
 
-test('UI 红线：左右布局切换按钮常驻桌面顶栏且真实接通 mirrorLayout 镜像 CSS', () => {
+test('UI 红线：左右布局开关收进设置页不放在主页顶栏，且 mirrorLayout 镜像 CSS 完整生效', () => {
   const app = readSrc('App.tsx')
   const d = readSrc('desktop.css')
-  assert.ok(app.includes('className={cfg.preferences.mirrorLayout ? \'tv-mirror-btn active\' : \'tv-mirror-btn\'}'), '桌面顶栏应有左右布局切换按钮')
-  assert.ok(app.includes('d.preferences.mirrorLayout = next'), '按钮必须写入持久化 mirrorLayout')
+  assert.equal(app.includes('tv-mirror-btn'), false, '主页顶栏不应再放低使用频率的左右布局切换按钮（对齐 VidHub 纯净时钟+Logo 右侧）')
+  assert.ok(app.includes('左右镜像布局（导航靠右、标题右下）'), '设置页外观与播放区块应有镜像布局开关')
+  assert.ok(app.includes('d.preferences.mirrorLayout = e.target.checked'), '设置页开关必须持久化 mirrorLayout')
   assert.ok(d.includes('[data-mirror="1"] .topbar { direction: rtl; }'), '镜像态应通过顶栏 direction:rtl 整组镜像（对齐项目 TV Directionality）')
   assert.equal(d.includes('[data-mirror="1"] .topbar .tv-top-row { flex-direction: row-reverse; }'), false, '镜像态不应只翻转 tv-top-row 导致两组错位')
   assert.ok(d.includes('[data-mirror="1"] .home > .vh-hero .vh-hero-shade { transform: scaleX(-1); }'), '镜像态应有 Hero 压暗翻转规则')
-  assert.ok(app.includes('左右镜像布局（导航靠右、标题右下）'), '设置页也应保留镜像开关')
 })
 
 test('UI 红线：Windows 首页下滚隐藏顶栏并释放焦点，保留鼠标焦点消失修复', () => {
@@ -169,4 +240,19 @@ test('UI 红线：Windows 首页下滚隐藏顶栏并释放焦点，保留鼠标
 test('UI 红线：Android/移动端首页顶部不堆冗余按钮，仅保留搜索与 ··· 圆钮', () => {
   const app = readSrc('App.tsx')
   assert.equal(app.includes('vh-top-action'), false, '移动端首页顶栏不应再放 vh-top-action 服务器/设置冗余圆钮')
+})
+
+test('UI 红线：来源胶囊菜单只列来源切换，不混入刷新首页/媒体管理/文件源动作', () => {
+  const app = readSrc('App.tsx')
+  const accStart = app.indexOf("case 'account':")
+  const syncStart = app.indexOf("case 'sync':")
+  const moreStart = app.indexOf("case 'more':", syncStart)
+  assert.ok(accStart > 0 && syncStart > accStart && moreStart > syncStart, '应找到 account 与 sync 菜单分支')
+  const accBlock = app.slice(accStart, syncStart)
+  assert.ok(!accBlock.includes("label: '刷新首页'") && !accBlock.includes("label: '媒体管理'") && !accBlock.includes("switchTab('sources')") && !accBlock.includes('sep: true'), '来源胶囊菜单不应再混入刷新首页/媒体管理/跳转文件源页动作项')
+  assert.ok(accBlock.includes("label: '文件源'") && accBlock.includes('cfg.media_servers.map') && accBlock.includes("label: '全部来源'"), '来源菜单应为 文件源 + 所有影视服务器 + 全部来源')
+  assert.ok(!accBlock.includes('checked:') && !accBlock.includes('我的媒体库') && accBlock.includes('highlight:'), '来源菜单应为单选高亮（highlight）而不打勾（checked），且不保留有歧义的「我的媒体库」按钮')
+  assert.ok(app.includes('d.preferences.sourceFilter = key'), '切源应写入独立的 sourceFilter 过滤而不是篡改服务器 enabled 开关')
+  assert.ok(app.includes("if (sourceFilter === 'files') return !isServerItem(it)"), '文件源过滤应只显示非影视服务器来源的条目')
+  assert.ok(app.includes("onClick={() => setMenu('sync')} aria-label=\"账号与同步\""), '移动端设置页账号与同步按钮应走独立的 sync 菜单')
 })

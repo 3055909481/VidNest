@@ -62,6 +62,11 @@ export interface LibraryItem {
   year?: number
   season?: number
   episode?: number
+  /** 剧集归属剧名（剧集 item.title 有的来源存剧集名、有的存集名，统一用该字段对齐） */
+  seriesTitle?: string
+  /** 单集标题（如「脑子有病」）与单集 16:9 缩略图 */
+  episodeTitle?: string
+  thumb?: string
   showId?: string
   tmdbId?: number
   poster?: string
@@ -104,6 +109,8 @@ export interface Preferences {
   seekSeconds?: number
   /** 播放内核偏好：auto 在 Windows 优先 mpv；html5 强制浏览器内核 */
   playerEngine?: 'auto' | 'html5'
+  /** 首页来源过滤：''/未设置=全部来源，'files'=文件源，'server:<id>'=指定影视服务器（不改写服务器 enabled 开关） */
+  sourceFilter?: string
   /** 左右镜像布局：导航/动作靠右、时钟品牌靠左 */
   mirrorLayout?: boolean
 }

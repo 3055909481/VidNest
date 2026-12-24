@@ -1,6 +1,6 @@
 // iOS 风格深色弹出菜单（对齐 VidHub 的「···」与长按菜单）
 export interface MenuItem {
-  label: string; icon?: string; onClick?: () => void; danger?: boolean; checked?: boolean; sep?: boolean; keepOpen?: boolean
+  label: string; icon?: string; onClick?: () => void; danger?: boolean; checked?: boolean; highlight?: boolean; sep?: boolean; keepOpen?: boolean
 }
 
 export default function PopupMenu(props: {
@@ -12,10 +12,11 @@ export default function PopupMenu(props: {
       <div className={`vh-menu ${side === 'right' ? '' : side} ${className || ''}`.trim()} onClick={(e) => e.stopPropagation()}>
         {items.map((it, i) => it.sep
           ? <div className="vh-menu-sep" key={`sep-${i}`} />
-          : <button className={it.danger ? 'vh-menu-item danger' : 'vh-menu-item'} key={it.label + i}
+          : <button className={it.danger ? 'vh-menu-item danger' : it.highlight ? 'vh-menu-item selected' : 'vh-menu-item'} key={it.label + i}
+              aria-pressed={it.highlight ? true : undefined}
               onClick={() => { it.onClick?.(); if (!it.keepOpen) onClose() }}>
               <span>{it.label}</span>
-              <span className="mi">{it.checked ? '✓' : it.icon || ''}</span>
+              {(!it.highlight && (it.checked || it.icon)) ? <span className="mi">{it.checked ? '✓' : it.icon}</span> : null}
             </button>)}
       </div>
     </div>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import type { LibraryItem } from './config'
 import { buildDiscover, DISCOVER_TABS, tabItems, type DiscoverTab, type PlaybackMap } from './discover'
+import { upgradeBackdropUrl, upgradePosterUrl } from './imageUrl'
 
 interface Props {
   items: LibraryItem[]
@@ -14,7 +15,7 @@ interface Props {
 }
 
 function posterOf(it: LibraryItem): string {
-  return it.backdrop || it.poster || ''
+  return it.backdrop ? upgradeBackdropUrl(it.backdrop) : upgradePosterUrl(it.poster)
 }
 
 export default function DiscoverPage({ items, playback, onOpen, onPlay, onSearch, onAdd }: Props) {
