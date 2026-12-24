@@ -37,6 +37,7 @@ import {
 } from './update'
 import { dismissWebUpdate, startWebUpdateWatch } from './webUpdate'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
+import { fmtClock } from './playerControl'
 
 type Tab = 'home' | 'discover' | 'sources' | 'servers' | 'settings'
 type AuthUser = { id: string; username: string; role: string }
@@ -894,32 +895,28 @@ export default function App() {
             <button className="vh-circle" onClick={() => setMenu('account')} aria-label="账号与同步"><IconUser size={18} /></button>
           </>
         )}
-        <div className="tv-actions">
+        <div className="tv-brand-group">
           <span className="side-mark">V</span><span className="tv-brand">VidRidge</span>
-          <span className="tv-clock">{new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
-          <span className="vh-spacer" />
-          <button className="tv-source" title="切换来源" onClick={() => setMenu('account')}>⇅ {activeName}</button>
-          <button className="tv-icon" title="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={21} /><span>搜索</span></button>
-          <button className="tv-icon" title="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph">↻</span><span>刷新首页</span></button>
-          <button className="tv-icon" title="媒体管理" onClick={() => switchTab('settings')}><span className="tv-glyph">✎</span><span>媒体管理</span></button>
-          <button className="tv-icon" title="获取云端数据" onClick={() => setMenu('account')}><span className="tv-glyph">☁</span><span>获取云端数据</span></button>
-          <button className="tv-icon" title="添加/修改文件源" onClick={() => setWizard(true)}><IconFolder size={21} /><span>添加/修改文件源</span></button>
-          <button className="tv-icon" title="添加影视服务器" onClick={() => setWizard(true)}><IconServer size={21} /><span>添加影视服务器</span></button>
-          <span className="tv-sep" />
-          <button className="tv-icon" title="设置" onClick={() => switchTab('settings')}><IconSettings size={21} /><span>设置</span></button>
+          <button className="tv-source" title="切换媒体库 / 来源" onClick={() => setMenu('account')}>⇅ {activeName}<span className="tv-caret">▾</span></button>
         </div>
         <div className="tv-navrow">
           <nav className="tv-tabs" aria-label="主导航">
-            {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
+            {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '服务器']] as [Tab, string][]).map(([id, label]) => (
               <button key={id} className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
             ))}
           </nav>
           {tab === 'home' && (
-            <div className="tv-subtabs">
-              <button className={!homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(false)}>首页</button>
-              <button className={homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(true)}>收藏</button>
+            <div className="vh-segmented tv-subseg" role="tablist" aria-label="媒体库视图">
+              <button role="tab" aria-selected={!homeFav} className={!homeFav ? 'on' : ''} onClick={() => setHomeFav(false)}>首页</button>
+              <button role="tab" aria-selected={homeFav} className={homeFav ? 'on' : ''} onClick={() => setHomeFav(true)}>收藏</button>
             </div>
           )}
+        </div>
+        <div className="tv-actions">
+          <button className="tv-icon" title="搜索（Ctrl+K）" onClick={() => setSearchOpen(true)}><IconSearch size={20} /><span>搜索</span></button>
+          <button className="tv-icon" title="刷新媒体库" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph">↻</span><span>刷新</span></button>
+          <button className="tv-icon" title="添加与云端同步" onClick={() => setMenu('more')}><IconMore size={20} /><span>更多</span></button>
+          <button className={tab === 'settings' ? 'tv-icon active' : 'tv-icon'} title="设置" onClick={() => switchTab('settings')}><IconSettings size={20} /><span>设置</span></button>
         </div>
       </header>
       <nav className="tabbar" aria-label="主导航">
@@ -1472,15 +1469,16 @@ function HomePage(props: {
           {resume.map((it) => {
             const p = playback[it.id]
             const pos = p?.positionMs || 0, dur = p?.durationMs || 0
-            const fmt = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+            const left = dur > pos ? `剩余 ${fmtClock(dur - pos)}` : (it.year ? String(it.year) : it.name)
+            const sub = it.kind === 'episode' ? `S${it.season ?? 1} E${it.episode ?? 1} · ${left}` : left
             return (
               <button className="vh-continue" key={it.id} onClick={() => onPlay(it)}>
                 <div className="vh-continue-box" style={{ backgroundImage: `url(${backdropOf(it)})` }}>
                   <span className="vh-play-badge">▶</span>
-                  {pos > 0 && <span className="vh-time">{fmt(pos)} / {fmt(dur)}</span>}
+                  {pos > 0 && dur > 0 && <span className="vh-time">{fmtClock(pos)} / {fmtClock(dur)}</span>}
                   <div className="vh-continue-bar"><i style={{ width: `${Math.min(95, dur ? pos / dur * 100 : 0)}%` }} /></div>
                 </div>
-                <div className="vh-continue-info"><strong>{it.title}</strong><small>{it.year || it.name}</small></div>
+                <div className="vh-continue-info"><strong>{it.title}</strong><small>{sub}</small></div>
               </button>
             )
           })}

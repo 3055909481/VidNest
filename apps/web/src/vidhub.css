@@ -134,14 +134,14 @@ body { background: var(--vh-bg); }
 
 /* ---------- 影视服务器网格卡 ---------- */
 .vh-server-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.vh-server-card { position: relative; min-height: 152px; border-radius: 16px; padding: 14px; color: #fff; border: 1px solid rgba(255, 255, 255, .06);
+.vh-server-card { position: relative; display: flex; flex-direction: column; min-height: 152px; border-radius: 16px; padding: 14px; color: #fff; border: 1px solid rgba(255, 255, 255, .06);
   background: linear-gradient(150deg, rgba(16, 90, 62, .55), rgba(28, 28, 30, .9) 70%); text-align: left; overflow: hidden; }
 .vh-server-card.plain { background: linear-gradient(150deg, rgba(80, 80, 84, .45), rgba(28, 28, 30, .9) 70%); }
 .vh-server-card .vh-sicon { width: 24px; height: 24px; border-radius: 7px; background: rgba(255, 255, 255, .14); display: grid; place-items: center; font-size: 13px; margin-bottom: 14px; }
 .vh-server-card h3 { font-size: 15px; margin: 0 0 5px; }
 .vh-server-card .url { color: #a8a8ad; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vh-server-card .nums { color: #b5b5ba; font-size: 11px; margin-top: 4px; }
-.vh-server-card .foot { position: absolute; bottom: 12px; left: 14px; right: 14px; display: flex; justify-content: space-between; color: #9a9aa0; font-size: 11px; }
+.vh-server-card .foot { position: static; margin-top: auto; padding-top: 12px; display: flex; justify-content: space-between; align-items: center; color: #b5b5ba; font-size: 11px; }
 .vh-server-card .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--vh-teal); box-shadow: 0 0 8px var(--vh-teal); align-self: center; }
 .vh-server-card.disabled { opacity: .5; }
 
@@ -162,7 +162,7 @@ body { background: var(--vh-bg); }
 .vh-form-title { position: absolute; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 700; pointer-events: none; }
 .form-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .form-actions button { background: var(--vh-card-2); color: var(--vh-text); border: none; border-radius: 10px; padding: 11px 18px; font-size: 14px; }
-.form-actions .primary { background: var(--vh-teal); color: #fff; }
+.form-actions .primary { background: var(--vh-teal); color: #04201f; }
 .form-card { background: var(--vh-card); border: none; border-radius: 14px; padding: 16px; margin-bottom: 18px; }
 .form-card h3 { margin: 0 0 14px; font-size: 16px; }
 .hint, .form-note, .field-help, .help-panel p, .help-panel .hint { color: var(--vh-muted); }
