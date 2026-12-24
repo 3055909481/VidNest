@@ -151,6 +151,28 @@ export default function App() {
 
   useEffect(() => { cfgRef.current = cfg }, [cfg])
 
+  // macOS Dock 式放大（PR #17）：按光标距离缩放顶栏图标，标签悬浮不占布局
+  // 依赖 cacheBooted：启动页阶段 DOM 尚无 .tv-actions，首屏缓存就绪后再绑定监听
+  useEffect(() => {
+    if (!cacheBooted) return
+    const bar = document.querySelector<HTMLElement>('.tv-actions')
+    if (!bar) return
+    const icons = () => Array.from(bar.querySelectorAll<HTMLElement>('.tv-icon'))
+    const onMove = (e: MouseEvent) => {
+      for (const el of icons()) {
+        const r = el.getBoundingClientRect()
+        const d = Math.abs(e.clientX - (r.left + r.width / 2))
+        const scale = 1 + 0.55 * Math.exp(-(d * d) / (2 * 70 * 70))
+        el.style.transform = `scale(${scale.toFixed(3)})`
+        el.classList.toggle('dock-near', d < 34)
+      }
+    }
+    const onLeave = () => { for (const el of icons()) { el.style.transform = ''; el.classList.remove('dock-near') } }
+    bar.addEventListener('mousemove', onMove)
+    bar.addEventListener('mouseleave', onLeave)
+    return () => { bar.removeEventListener('mousemove', onMove); bar.removeEventListener('mouseleave', onLeave) }
+  }, [cacheBooted])
+
   // 首页顶栏在 hero 上方时透明渐隐，滚动后恢复毛玻璃底色
   useEffect(() => {
     const onScroll = () => {

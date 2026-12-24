@@ -2102,3 +2102,30 @@
 .vn-update-dismiss:hover { color: #fff; background: rgba(255, 255, 255, .08); }
 :root[data-theme="light"] .vn-update-banner { background: rgba(255, 255, 255, .9); color: #14202e; border-color: rgba(15, 23, 42, .1); box-shadow: 0 14px 40px rgba(15, 23, 42, .16); }
 :root[data-theme="light"] .vn-update-dismiss { color: #64748b; }
+
+
+/* ==========================================================================
+   PR #17：顶栏 macOS Dock 式放大（按光标距离缩放，不改布局）+ 悬浮标签胶囊
+   - transform-origin 底部中心，图标向上放大；标签绝对定位不挤动相邻图标（解决横移失焦）
+   - 叠加在 PR #15 的延迟收起规则之上：标签不再展开 max-width，而是淡入/淡出
+   ========================================================================== */
+:root[data-platform="desktop"] .tv-icon {
+  position: relative; transform-origin: 50% 100%;
+  transition: transform .14s ease-out, background .18s ease;
+}
+:root[data-platform="desktop"] .tv-icon span:last-child {
+  position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%);
+  z-index: 30; max-width: none !important; margin-left: 0; overflow: visible;
+  padding: 4px 10px; border-radius: 999px;
+  background: rgba(10, 14, 20, .82); box-shadow: 0 6px 20px rgba(0, 0, 0, .32);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  color: #fff; font-size: 12.5px; font-weight: 600; line-height: 1.4;
+  pointer-events: none; opacity: 0;
+  transition: opacity .16s ease .25s;
+}
+:root[data-platform="desktop"] .tv-icon.dock-near span:last-child,
+:root[data-platform="desktop"] .tv-icon:hover span:last-child {
+  opacity: 1; max-width: none !important; margin-left: 0;
+  transition: opacity .14s ease;
+}
+:root[data-platform="desktop"] .tv-icon.dock-near { z-index: 5; }
