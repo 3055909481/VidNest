@@ -128,6 +128,9 @@ export default function App() {
     try { return localStorage.getItem('vidnest-sidebar-collapsed') === '1' } catch { return false }
   })
   const [scrolled, setScrolled] = useState(false)
+  const [topHidden, setTopHidden] = useState(false)
+  const topbarRef = useRef<HTMLElement | null>(null)
+  const lastScrollYRef = useRef(0)
   // 桌面设置页：Esc 或再次点击「设置」返回最近访问的主标签；TV 式顶栏时钟
   const lastMainTabRef = useRef<Tab>(tab === 'settings' ? 'home' : tab)
   const [clockText, setClockText] = useState(() => {
@@ -165,16 +168,36 @@ export default function App() {
 
   // 桌面鼠标端不启用 Dock 涟漪放大（UI 评审 P1-1：避免相邻目标位移与文字缩放发虚）
 
-  // 首页顶栏在 hero 上方时透明渐隐，滚动后恢复毛玻璃底色
+  // 顶栏收起时主动释放内部残留焦点，避免隐藏按钮持有焦点或键盘误触（保留鼠标焦点消失修复）
+  useEffect(() => {
+    if (!(topHidden && tab === 'home' && !searchOpen && !menu)) return
+    const active = document.activeElement as HTMLElement | null
+    if (active && topbarRef.current?.contains(active)) active.blur()
+  }, [topHidden, tab, searchOpen, menu])
+
+  // 首页顶栏：Hero 上方透明渐隐；对齐 VidHub TV，向下滚动后整组收起，回滚/回到顶部/鼠标贴顶边时唤回
   useEffect(() => {
     const onScroll = () => {
       const y = window.scrollY || document.documentElement.scrollTop || 0
       setScrolled(y > 16)
+      if (tab !== 'home') { setTopHidden(false); lastScrollYRef.current = y; return }
+      const dy = y - lastScrollYRef.current
+      if (y <= 96) { setTopHidden(false) }
+      else if (dy > 4) { setTopHidden(true) }
+      else if (dy < -4) { setTopHidden(false) }
+      lastScrollYRef.current = y
     }
     onScroll()
+    const onMouseMove = (e: MouseEvent) => {
+      if (tab === 'home' && e.clientY <= 8) setTopHidden(false)
+    }
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
+    window.addEventListener('mousemove', onMouseMove, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('mousemove', onMouseMove)
+    }
+  }, [tab])
 
   useEffect(() => {
     document.documentElement.dataset.sidebar = sidebarCollapsed ? 'collapsed' : 'expanded'
@@ -297,7 +320,7 @@ export default function App() {
     const root = document.documentElement
     const theme = cfg.preferences.theme === 'auto' ? 'dark' : cfg.preferences.theme
     root.dataset.theme = theme
-    root.dataset.mirror = cfg.preferences.mirrorLayout === false ? '0' : '1'
+    root.dataset.mirror = cfg.preferences.mirrorLayout ? '1' : '0'
     const light = theme === 'light'
     let active = true
 
@@ -769,7 +792,9 @@ export default function App() {
   return (
     <div className={`app-shell app-tab-${tab}`}>
       {hero && <div className="ambient" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />}
-      <header className="topbar" data-tab={tab} data-scrolled={scrolled ? '1' : '0'}>
+      <header ref={topbarRef} className={topHidden && tab === 'home' && !searchOpen && !menu ? 'topbar is-top-hidden' : 'topbar'}
+        data-tab={tab} data-scrolled={scrolled ? '1' : '0'}
+        onFocusCapture={() => { if (topHidden) setTopHidden(false) }}>
         <button className="d-brand-pill" onClick={() => setMenu('account')} aria-label="媒体库与账号" title="切换媒体库 / 账号">
           <span className="side-mark">V</span>
           <span className="d-brand-name">VidRidge</span>
@@ -792,10 +817,8 @@ export default function App() {
               <span>{activeName}</span>
             </button>
             <span className="vh-spacer" />
-            {/* 桌面端右侧操作区：搜索 / 服务器切换 / 设置 / 更多（Windows 习惯：logo 左、操作右） */}
+            {/* 对齐 VidHub Android 原版首页顶部：左侧来源胶囊 + 右侧仅「搜索」「···」两个圆钮（设置走底部 Tab，切换来源走胶囊，不加冗余按钮） */}
             <button className="vh-circle vh-search-circle" onClick={() => setSearchOpen(true)} aria-label="搜索"><IconSearch size={18} /></button>
-            <button className="vh-circle vh-top-action" onClick={() => setMenu('account')} aria-label="切换媒体库 / 服务器" title="切换媒体库 / 服务器"><IconServer size={18} /></button>
-            <button className="vh-circle vh-top-action" onClick={() => switchTab('settings')} aria-label="设置" title="设置"><IconSettings size={18} /></button>
             <button className="vh-circle" onClick={() => setMenu('more')} aria-label="更多"><IconMore size={19} /></button>
           </>
         ) : tab === 'discover' ? (
@@ -826,7 +849,7 @@ export default function App() {
             <button className="vh-circle" onClick={() => setMenu('account')} aria-label="账号与同步"><IconUser size={18} /></button>
           </>
         )}
-        {/* VidHub Android TV 式双行顶栏（Windows 键鼠适配：行高压缩、工具按钮常驻 title、悬停反馈与 :focus-visible 键盘环） */}
+        {/* VidHub Android TV 式顶栏：行1 设置|来源 + 搜索/刷新/媒体管理/云端/加源/加服；行2 主导航；首页第3行 首页/收藏 */}
         <div className="tv-top-row">
           <div className="tv-quickbar">
             <button type="button" className={tab === 'settings' ? 'tv-qbtn tv-settings-btn active' : 'tv-qbtn tv-settings-btn'}
@@ -841,17 +864,32 @@ export default function App() {
             </button>
             <div className="tv-actions" role="toolbar" aria-label="快捷操作">
               <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /></button>
-              <button type="button" className="tv-icon" title="刷新媒体库" aria-label="刷新媒体库" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span></button>
+              <button type="button" className="tv-icon" title="刷新首页" aria-label="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span></button>
+              <button type="button" className="tv-icon" title="媒体管理" aria-label="媒体管理" onClick={() => switchTab('sources')}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+              </button>
+              <button type="button" className="tv-icon" title="获取云端数据" aria-label="获取云端数据" onClick={() => { void pullConfig().then(applyRemote); notify('已获取云端数据') }}>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.5 18.5H7a4 4 0 1 1 .5-7.97A5.5 5.5 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 9Z" /><path d="M12 12v6M9.5 15.5 12 18l2.5-2.5" /></svg>
+              </button>
               <button type="button" className="tv-icon" title="添加 / 修改文件源" aria-label="添加文件源" onClick={() => setWizard(true)}>
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M12 11v5M9.5 13.5h5" /></svg>
               </button>
               <button type="button" className="tv-icon" title="添加影视服务器" aria-label="添加影视服务器" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1); switchTab('servers') }}>
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="6" rx="1.5" /><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M20 10v6M17 13h6M6.5 7h.01M6.5 16h.01" /></svg>
               </button>
-              <button type="button" className="tv-icon" title="更多功能" aria-label="更多功能" onClick={() => setMenu(menu === 'more' ? null : 'more')}><IconMore size={20} /></button>
             </div>
           </div>
           <div className="tv-right-group">
+            <button type="button" className={cfg.preferences.mirrorLayout ? 'tv-mirror-btn active' : 'tv-mirror-btn'}
+              title={cfg.preferences.mirrorLayout ? '当前：左右镜像布局，点击切回常规（导航靠左、标题左下）' : '当前：常规布局，点击切换左右镜像（导航靠右、标题右下）'}
+              aria-pressed={!!cfg.preferences.mirrorLayout}
+              onClick={() => {
+                const next = !cfg.preferences.mirrorLayout
+                update((d) => { d.preferences.mirrorLayout = next }, ['preferences'])
+                notify(next ? '已切换为左右镜像布局' : '已切换为常规布局')
+              }}>
+              <span className="tv-mirror-glyph" aria-hidden="true">⇄</span><span>左右布局</span>
+            </button>
             <span className="tv-clock" aria-label="当前时间">{clockText}</span>
             <button type="button" className="tv-brand-mark" title="返回媒体库首页" onClick={() => switchTab('home')}>
               <svg className="tv-logo-icon" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 4.8c0-1.6 1.8-2.5 3.1-1.6l16.2 11.2c1.2.8 1.2 2.4 0 3.2L10.1 28.8C8.8 29.7 7 28.8 7 27.2z" fill="currentColor" /></svg>
@@ -865,14 +903,13 @@ export default function App() {
               <button key={id} type="button" className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
             ))}
           </nav>
-          {tab === 'home' && !searchOpen && !section && (
-            <div className="tv-subseg" role="tablist" aria-label="媒体库视图">
-              <span className="tv-sub-div" aria-hidden="true" />
-              <button type="button" role="tab" aria-selected={!homeFav} className={!homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(false)}>首页</button>
-              <button type="button" role="tab" aria-selected={homeFav} className={homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(true)}>收藏</button>
-            </div>
-          )}
         </div>
+        {tab === 'home' && !searchOpen && !section && (
+          <div className="tv-subtabs" role="tablist" aria-label="媒体库视图">
+            <button type="button" role="tab" aria-selected={!homeFav} className={!homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(false)}>首页</button>
+            <button type="button" role="tab" aria-selected={homeFav} className={homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(true)}>收藏</button>
+          </div>
+        )}
       </header>
       <nav className="tabbar" aria-label="主导航">
         <div className="side-brand" aria-hidden="true">
@@ -1913,6 +1950,8 @@ function SettingsPage(props: {
             <option value="dark">深色</option><option value="light">浅色</option><option value="auto">跟随系统</option></select></label>
           <label className="setting-line">默认倍速<select value={p.rate} onChange={(e) => update((d) => { d.preferences.rate = Number(e.target.value) }, ['preferences'])}>
             {[0.75, 1, 1.25, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
+          <label className="switch-line"><span>左右镜像布局（导航靠右、标题右下）</span><input type="checkbox" checked={!!p.mirrorLayout}
+            onChange={(e) => update((d) => { d.preferences.mirrorLayout = e.target.checked }, ['preferences'])} /></label>
           <label className="switch-line"><span>自动跳过片头片尾</span><input type="checkbox" checked={p.autoSkipIntro}
             onChange={(e) => update((d) => { d.preferences.autoSkipIntro = e.target.checked }, ['preferences'])} /></label>
           <label className="setting-line">播放内核（Windows）<select value={p.playerEngine === 'html5' ? 'html5' : 'auto'}

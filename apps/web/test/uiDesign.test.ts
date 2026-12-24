@@ -42,7 +42,7 @@ test('UI 红线：Windows 键鼠适配——设置可 Esc 返回，:focus-visibl
   assert.ok(app.includes("else if (tab === 'settings') switchTab(lastMainTabRef.current)"), 'Esc 应从设置返回最近主标签')
   assert.ok(d.includes(':focus:not(:focus-visible)') && d.includes(':focus-visible'), 'desktop.css 应区分鼠标点击焦点与键盘 :focus-visible 焦点环')
   assert.ok(d.includes('.settings-page .vh-group .vh-row-item .vh-icon { display: none; }'), '桌面设置行应隐藏左侧彩色方块图标以对齐 VidHub')
-  assert.ok(/(^|\n)\.tv-brand-group, \.tv-actions, \.tv-navrow, \.tv-top-row, \.tv-right-group \{ display: none; \}/m.test(d), '桌面顶栏行容器必须全局默认隐藏，仅在 desktop 平台显示')
+  assert.ok(/(^|\n)\.tv-brand-group, \.tv-actions, \.tv-navrow, \.tv-top-row, \.tv-right-group, \.tv-subtabs \{ display: none; \}/m.test(d), '桌面顶栏行容器必须全局默认隐藏，仅在 desktop 平台显示')
 })
 
 test('UI 红线：Hero 轮播保持纯展示无播放/详情按钮，点击进入详情再播放（对齐 VidHub）', () => {
@@ -90,4 +90,28 @@ test('UI 红线：首页零顶距仅限 is-fullbleed，搜索/分类页不显示
   assert.ok(app.includes("' is-fullbleed'"), 'App.tsx 应按 is-fullbleed 区分首页出血与搜索/分类页')
   assert.equal(/\.content\.tab-home\s*\{[^}]*padding-top:\s*0/.test(d), false, 'desktop.css 不得对裸 .content.tab-home 设置 padding-top: 0')
   assert.ok(app.includes("{tab === 'home' && !searchOpen && !section && ("), '顶栏「首页/收藏」分段控件仅在首页无搜索/分类时渲染')
+})
+
+test('UI 红线：左右布局切换按钮常驻桌面顶栏且真实接通 mirrorLayout 镜像 CSS', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes('className={cfg.preferences.mirrorLayout ? \'tv-mirror-btn active\' : \'tv-mirror-btn\'}'), '桌面顶栏应有左右布局切换按钮')
+  assert.ok(app.includes('d.preferences.mirrorLayout = next'), '按钮必须写入持久化 mirrorLayout')
+  assert.ok(d.includes('[data-mirror="1"] .topbar .tv-top-row { flex-direction: row-reverse; }'), '镜像态应有顶栏左右翻转规则')
+  assert.ok(d.includes('[data-mirror="1"] .home > .vh-hero .vh-hero-shade { transform: scaleX(-1); }'), '镜像态应有 Hero 压暗翻转规则')
+  assert.ok(app.includes('左右镜像布局（导航靠右、标题右下）'), '设置页也应保留镜像开关')
+})
+
+test('UI 红线：Windows 首页下滚隐藏顶栏并释放焦点，保留鼠标焦点消失修复', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes("'topbar is-top-hidden'"), '桌面首页下滚应给顶栏加 is-top-hidden')
+  assert.ok(app.includes('topbarRef.current?.contains(active)) active.blur()'), '顶栏隐藏时必须 blur 掉内部残留焦点')
+  assert.ok(d.includes('.topbar.is-top-hidden { transform: translateY(-112%) !important; pointer-events: none; }'), 'is-top-hidden 应平滑移出屏幕并禁指针事件')
+  assert.ok(d.includes('button:focus:not(:focus-visible)'), '鼠标点击不出粗焦点框的修复必须保留')
+})
+
+test('UI 红线：Android/移动端首页顶部不堆冗余按钮，仅保留搜索与 ··· 圆钮', () => {
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes('vh-top-action'), false, '移动端首页顶栏不应再放 vh-top-action 服务器/设置冗余圆钮')
 })
