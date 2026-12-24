@@ -69,7 +69,7 @@ flowchart LR
 | Android 手机 / TV | `.../releases/download/<tag>/vidnest-mobile-app-<abi>-release.apk`、`vidnest-tv-release.apk` | 现有命名 |
 | 服务端镜像 | `ghcr.io/3055909481/vidnest:<tag>` / `:latest` | 清单内记录 `digest` |
 
-- 仓库仍为公开。**CDN 加速已参数化**：在仓库 Actions Variables 设置 `UPDATE_CDN_BASE`（如 `https://cdn.example.com/vidnest`），CDN 侧将 `/<tag>/<filename>` 回源到 `https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`；CI 生成清单时把资产主地址改写为 CDN 地址，GitHub 直链自动写入 `mirrors` 供客户端回退。未设置该变量时全部走 GitHub Release。
+- 仓库仍为公开。**CDN 加速已配置（v1.27.0 起生效）**：仓库 Actions Variable `UPDATE_CDN_BASE` = `https://gh-proxy.com/https://github.com/3055909481/VidNest/releases/download`（GitHub Release 加速代理，清单按 `<UPDATE_CDN_BASE>/<tag>/<filename>` 生成主地址，等价于 `https://gh-proxy.com/https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`）；CI 生成清单时把资产主地址改写为 CDN 代理地址，GitHub 直链自动写入 `mirrors` 供客户端回退。更换 CDN 只需修改该变量，无需改代码。未设置该变量时全部走 GitHub Release。
 - 镜像下载的内容仍要过签名 / SHA-256，镜像不可信也不影响安全。
 - 可选服务端代理：给 Go 服务端加 `GET /api/updates/manifest`（缓存 GitHub 清单 5 分钟）+ `GET /api/updates/download/:platform`（302 到对应资产或对象存储）。客户端仅在配置了镜像时使用，不作为默认依赖。
 
@@ -391,7 +391,7 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
 
 | 决策项 | 结论 | 落地情况 |
 |---|---|---|
-| ① 更新源 | **走 CDN 加速** | CI 读取 Actions Variable `UPDATE_CDN_BASE` 改写清单资产主地址，GitHub 直链自动写入 `mirrors` 回退；**需在 GitHub 仓库设置该 Variable 并配置 CDN 回源后生效**（未配置时自动走 GitHub Release，功能不受影响） |
+| ① 更新源 | **走 CDN 加速** | CI 读取 Actions Variable `UPDATE_CDN_BASE` 改写清单资产主地址，GitHub 直链自动写入 `mirrors` 回退；**已配置为 `https://gh-proxy.com/https://github.com/3055909481/VidNest/releases/download`**，v1.27.0 Release 清单与 `latest.json` 已切换为 CDN 主地址 + GitHub 镜像（实测全部 URL 206 可达） |
 | ② Android versionCode | **立即迁移** | CI 改为 `MA*1_000_000 + MI*1_000 + PA`（`v1.26.21 → 1,026,021`，大于旧编码 `12,621`，可无缝覆盖安装）；`patch > 999` 直接构建失败；清单与单测校验 |
 | ③ Windows 签名 | **不用 Authenticode** | 不配置代码签名证书；保留 Tauri updater 必需的 minisign 更新签名（密钥已生成并写入 GitHub Secrets，公钥内嵌 `tauri.conf.json`） |
 | ④ TV 下载/安装 | **不用确认** | TV `isTv=true` 时自动检查 → 下载 → SHA-256/证书指纹校验 → 调起系统安装器，仅显示进度卡片（系统安装器确认由 Android 系统强制） |
@@ -410,7 +410,10 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
 - **服务端 Docker**：`scripts/update-server.sh`（备份数据 → 固定 tag pull → up → 健康检查 `version` → 失败自动回滚镜像与数据备份）；`web.go` 对 `/version.json` 设置 `no-store`。
 - **验证**：CI 脚本 19 项单测 + Web 131 项 + Flutter core 47 / mobile 8 / TV 6 项全部通过；`go build ./...`、`flutter analyze`、Web 构建通过。
 
-### 使用前置（需仓库管理员操作）
-1. **CDN**：在 GitHub 仓库 `Settings → Secrets and variables → Actions → Variables` 新增 `UPDATE_CDN_BASE`（例如 `https://cdn.example.com/vidnest`），CDN 侧配置 `/<tag>/<filename>` 回源到 `https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`。清单体内所有资产 URL 会自动切换，GitHub 作为回退镜像。
-2. **TAURI_SIGNING_PRIVATE_KEY**：已写入 Actions Secrets（本次发布前完成）；无需 Authenticode 证书。
-3. 发布新 tag 后，Release 会多出 `update-manifest.json`、`latest.json`、`VidNest-Windows-Setup-<tag>.exe.sig`、`mobile-signers.json`；后续客户端据此检查更新。
+### 使用前置（当前均已就绪）
+1. **CDN（已配置）**：仓库 Actions Variable `UPDATE_CDN_BASE` = `https://gh-proxy.com/https://github.com/3055909481/VidNest/releases/download`（GitHub 代理加速，非自建对象存储；无需额外回源配置）。清单内资产主地址为 `<UPDATE_CDN_BASE>/<tag>/<filename>`，GitHub 直链保留在 `mirrors` / `updater_mirrors` 作为回退。
+   - 实测（2026-12-24）：Windows exe、Android 手机三 ABI、TV APK、`update-manifest.json`、`latest.json` 经 gh-proxy 全部返回 200/206（支持 Range 断点续传），耗时 0.5–1.8s。
+   - **更换 CDN**：在 `Settings → Secrets and variables → Actions → Variables` 修改 `UPDATE_CDN_BASE` 即可（若换为自建 CDN，回源规则为 `/<tag>/<filename>` → `https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`）。下次发布会使用新地址；也可用 `actions/variables` API 直接更新。
+   - 已发布版本（v1.27.0）的 `update-manifest.json` / `latest.json` 也已同步改写为 CDN 地址并覆盖上传；GitHub 资产边缘缓存需数分钟刷新。
+2. **TAURI_SIGNING_PRIVATE_KEY**：已写入 Actions Secrets；无需 Authenticode 证书。
+3. 发布新 tag 后，Release 会包含 `update-manifest.json`、`latest.json`、`VidNest-Windows-Setup-<tag>.exe.sig`、`mobile-signers.json`；后续客户端据此检查更新。

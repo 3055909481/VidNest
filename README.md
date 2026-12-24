@@ -88,7 +88,7 @@ docker compose up -d
 `JWT_SECRET` 留空时首次启动自动生成强随机值写入 `data/jwt_secret`，重启不变；数据在 `deploy/data/`。
 
 **服务端更新（保留数据，失败自动回滚）**：`./scripts/update-server.sh v1.26.22`（或 `latest` 从更新清单解析最新版）；脚本先备份 `deploy/data/`，拉取固定版本镜像并重建容器，再校验 `/api/health` 的 `version`；不通过自动回滚镜像与数据。
-**多端在线更新**：Windows 客户端应用内检查/下载/验签/安装（启动 15 秒后自动检查，也可在「设置 → 关于与更新」手动检查）；Android 手机「设置 → 检查更新」下载并校验 APK 后调起系统安装器；Android TV 启动后自动检查、下载并调起安装器；Web 端通过 `/version.json` 探测新构建并提示点击刷新。发布流水线会生成 `update-manifest.json` / `latest.json` 随 Release 发布，详见 [docs/online-update.md](docs/online-update.md)。配置仓库 Actions Variable `UPDATE_CDN_BASE`（如 `https://cdn.example.com/vidnest`）后，清单内安装包地址自动切换为 CDN 主地址 + GitHub 回退。
+**多端在线更新**：Windows 客户端应用内检查/下载/验签/安装（启动 15 秒后自动检查，也可在「设置 → 关于与更新」手动检查）；Android 手机「设置 → 检查更新」下载并校验 APK 后调起系统安装器；Android TV 启动后自动检查、下载并调起安装器；Web 端通过 `/version.json` 探测新构建并提示点击刷新。发布流水线会生成 `update-manifest.json` / `latest.json` 随 Release 发布，详见 [docs/online-update.md](docs/online-update.md)。已配置仓库 Actions Variable `UPDATE_CDN_BASE` = `https://gh-proxy.com/https://github.com/3055909481/VidNest/releases/download`（GitHub Release 加速代理，按 `<CDN>/<tag>/<filename>` 拼接），清单内安装包主地址自动走 CDN 加速、GitHub 直链写入 `mirrors` 回退；更换 CDN 只需修改该变量。
 
 客户端在设置里填服务端地址（如 `http://192.168.1.10:8080`）即可登录并同步配置；媒体文件由客户端直连，不经过服务端。
 
