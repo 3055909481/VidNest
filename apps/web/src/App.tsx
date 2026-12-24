@@ -1152,7 +1152,7 @@ export default function App() {
           <div className="vh-dialog-actions"><button type="button" onClick={() => setLocalOpen(false)}>关闭</button></div>
         </div>
       </div>}
-      {menu && <PopupMenu items={menuItems()} side={menu === 'account' ? 'left' : 'right'} onClose={() => setMenu(null)} />}
+      {menu && <PopupMenu items={menuItems()} side={menu === 'account' ? (cfg.preferences.mirrorLayout ? 'right' : 'left') : 'right'} onClose={() => setMenu(null)} />}
       {desktopUpdate && !player && (
         <div className="vn-update-banner" role="status">
           <span className="vn-update-dot" aria-hidden="true" />

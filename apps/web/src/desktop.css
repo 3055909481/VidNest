@@ -2030,10 +2030,10 @@
 :root[data-platform="desktop"] .tv-mirror-btn.active { background: var(--brand-pill); border-color: transparent; color: #fff; }
 :root[data-platform="desktop"] .tv-mirror-glyph { font-size: 14px; line-height: 1; }
 
-/* 左右镜像布局（data-mirror="1"）：对齐 VidHub TV 镜像——动作/导航组靠右、时钟 Logo 靠左、Hero 文字右下 + 右侧压暗 */
-:root[data-platform="desktop"][data-mirror="1"] .topbar .tv-top-row { flex-direction: row-reverse; }
-:root[data-platform="desktop"][data-mirror="1"] .topbar .tv-navrow { justify-content: flex-end; }
-:root[data-platform="desktop"][data-mirror="1"] .topbar .tv-subtabs { justify-content: flex-end; }
+/* 左右镜像布局（data-mirror="1"）：对齐项目 TV 端 Directionality(rtl) 规范与 VidHub 镜像——
+   顶栏整体 direction:rtl：动作/来源/导航组整组靠右（媒体库最靠右、首页紧贴媒体库正下方），
+   Logo/时钟/左右布局组靠左；Hero 文字右下 + 右侧压暗。按钮内部方向锁定 ltr，文字不翻到图标左侧。 */
+:root[data-platform="desktop"][data-mirror="1"] .topbar { direction: rtl; }
 :root[data-platform="desktop"][data-mirror="1"] .home > .vh-hero .vh-hero-shade { transform: scaleX(-1); }
 :root[data-platform="desktop"][data-mirror="1"] .home > .vh-hero .vh-hero-info,
 :root[data-platform="desktop"][data-mirror="1"][data-theme="light"] .home > .vh-hero .vh-hero-info {
@@ -2367,10 +2367,15 @@
 :root[data-platform="desktop"] .topbar .tv-icon:hover > svg { transform: scale(1.08); }
 :root[data-platform="desktop"] .topbar .tv-icon:hover .tv-glyph { transform: scale(1.08) !important; }
 :root[data-platform="desktop"] .topbar .tv-icon-refresh:hover .tv-glyph { transform: rotate(180deg) !important; }
-/* 窄窗口（960px 最小宽度）下来源胶囊优先弹性收缩省略文字，保证展开态不挤压右侧品牌区 */
-:root[data-platform="desktop"] .topbar .tv-quickbar { flex: 1; min-width: 0; }
+/* 窄窗口（960px 最小宽度）下来源胶囊优先弹性收缩省略文字，保证展开态不挤压品牌区；
+   quickbar 用 0 1 auto 不额外撑宽，避免镜像态在按钮组外侧留出大片空白 */
+:root[data-platform="desktop"] .topbar .tv-quickbar { flex: 0 1 auto; min-width: 0; }
 :root[data-platform="desktop"] .topbar .tv-source { flex: 0 1 auto; min-width: 92px; }
 :root[data-platform="desktop"] .topbar .tv-right-group { flex: none; }
+:root[data-platform="desktop"] .topbar :is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-brand-mark) { direction: ltr; }
+:root[data-platform="desktop"][data-mirror="1"] .vh-menu-mask .vh-menu:not(.left):not(.center) {
+  right: var(--page-x); left: auto; top: 48px;
+}
 
 /* ==========================================================================
    品牌 Logo 与字标：图标取自应用 Logo 中心流光播放三角（brand-play.png，透明底）；
