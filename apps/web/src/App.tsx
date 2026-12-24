@@ -108,7 +108,7 @@ export default function App() {
   })
   const [toast, setToast] = useState('')
   const [excludedServers, setExcludedServers] = useState<string[]>([])
-  const [menu, setMenu] = useState<'account' | 'more' | 'sources' | 'servers' | null>(null)
+  const [menu, setMenu] = useState<'account' | 'sync' | 'more' | 'sources' | 'servers' | null>(null)
   const [addSignal, setAddSignal] = useState(0)
   const [addKind, setAddKind] = useState<MediaServer['kind'] | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -687,17 +687,21 @@ export default function App() {
     const pulled = () => { void pullConfig().then(applyRemote); notify('已获取云端数据') }
     switch (menu) {
       case 'account':
+        // 来源胶囊只切换来源（对齐 VidHub 纯净来源列表）；刷新/媒体管理/文件源等动作走顶栏专属按钮
         return [
-          { label: '刷新首页', icon: '↻', onClick: pulled },
-          { label: '媒体管理', icon: '☰', onClick: () => switchTab('settings') },
-          { label: '文件源', icon: '▣', onClick: () => switchTab('sources') },
-          { label: '', sep: true },
           ...cfg.media_servers.map((s) => ({
             label: serverDisplayName(s), checked: s.enabled !== false,
             onClick: () => selectServer(s),
           })),
           { label: '我的媒体库', checked: !cfg.media_servers.some((m) => m.enabled !== false),
             onClick: () => { update((d) => { d.media_servers.forEach((m) => { m.enabled = true }) }, ['media_servers']); switchTab('home') } },
+        ]
+      case 'sync':
+        // 移动端设置页的「账号与同步」图标专用菜单（不与来源切换混用）
+        return [
+          { label: '获取云端数据', icon: '☁', onClick: pulled },
+          { label: '刷新在线影视数据', icon: '↻', onClick: () => { void refreshAllServers() } },
+          { label: '管理影视服务器', icon: '☰', onClick: () => switchTab('servers') },
         ]
       case 'more':
         return [
@@ -855,7 +859,7 @@ export default function App() {
             <span className="vh-logo">V</span>
             <span className="vh-title">设置</span>
             <span className="vh-spacer" />
-            <button className="vh-circle" onClick={() => setMenu('account')} aria-label="账号与同步"><IconUser size={18} /></button>
+            <button className="vh-circle" onClick={() => setMenu('sync')} aria-label="账号与同步"><IconUser size={18} /></button>
           </>
         )}
         {/* VidHub Android TV 式顶栏：行1 设置|来源 + 搜索/刷新/媒体管理/云端/加源/加服；行2 主导航；首页第3行 首页/收藏 */}

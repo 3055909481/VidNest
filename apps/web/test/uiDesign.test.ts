@@ -241,3 +241,15 @@ test('UI 红线：Android/移动端首页顶部不堆冗余按钮，仅保留搜
   const app = readSrc('App.tsx')
   assert.equal(app.includes('vh-top-action'), false, '移动端首页顶栏不应再放 vh-top-action 服务器/设置冗余圆钮')
 })
+
+test('UI 红线：来源胶囊菜单只列来源切换，不混入刷新首页/媒体管理/文件源动作', () => {
+  const app = readSrc('App.tsx')
+  const accStart = app.indexOf("case 'account':")
+  const syncStart = app.indexOf("case 'sync':")
+  const moreStart = app.indexOf("case 'more':", syncStart)
+  assert.ok(accStart > 0 && syncStart > accStart && moreStart > syncStart, '应找到 account 与 sync 菜单分支')
+  const accBlock = app.slice(accStart, syncStart)
+  assert.ok(!accBlock.includes("label: '刷新首页'") && !accBlock.includes("label: '媒体管理'") && !accBlock.includes("label: '文件源'") && !accBlock.includes('sep: true'), '来源胶囊菜单不应再混入刷新首页/媒体管理/文件源动作项')
+  assert.ok(accBlock.includes('cfg.media_servers.map') && accBlock.includes('selectServer(s)') && accBlock.includes('我的媒体库'), '来源菜单应只包含各服务器来源与全部媒体库')
+  assert.ok(app.includes("onClick={() => setMenu('sync')} aria-label=\"账号与同步\""), '移动端设置页账号与同步按钮应走独立的 sync 菜单')
+})
