@@ -26,7 +26,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: '影视服务器 @ $label');
 
-      await tester.tap(find.text('设置').first);
+      await tester.tap(find.byIcon(Icons.settings_outlined).first);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: '设置 @ $label');
     });

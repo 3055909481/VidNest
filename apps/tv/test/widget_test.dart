@@ -16,7 +16,7 @@ void main() {
     expect(find.text('打造你的家庭影院'), findsOneWidget);
     expect(find.text('添加影视服务器'), findsOneWidget);
     expect(find.text('添加网盘 / NAS'), findsOneWidget);
-    expect(find.text('游客模式 · 本地媒体库'), findsOneWidget);
+    expect(find.textContaining('添加 Emby / Jellyfin / Plex 影视服务器'), findsOneWidget);
   });
 
   testWidgets('TV 切换到影视服务器与设置', (WidgetTester tester) async {
@@ -30,7 +30,7 @@ void main() {
     await tester.tap(find.text('影视服务器').first);
     await tester.pumpAndSettle();
     expect(find.text('还没有影视服务器'), findsOneWidget);
-    await tester.tap(find.text('设置').first);
+    await tester.tap(find.byIcon(Icons.settings_outlined).first);
     await tester.pumpAndSettle();
     expect(find.text('登录以跨设备同步'), findsOneWidget);
     expect(find.text('清理媒体库缓存'), findsOneWidget);

@@ -31,7 +31,11 @@ import {
   IconAnimation, IconChevronDown, IconClock, IconDiscover, IconDocumentary, IconFilm, IconFolder, IconHome, IconMore,
   IconPanelLeft, IconSearch, IconServer, IconSettings, IconSparkle, IconTvShows, IconUser,
 } from './uiIcons'
-import { APP_VERSION, RELEASES_URL, fetchLatestRelease, isNewerVersion, openExternal } from './update'
+import {
+  APP_VERSION, RELEASES_URL, checkDesktopUpdate, fetchUpdateManifest, installDesktopUpdate, isNewerVersion, openExternal,
+  type DesktopUpdate, type WebVersionInfo,
+} from './update'
+import { dismissWebUpdate, startWebUpdateWatch } from './webUpdate'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
 
 type Tab = 'home' | 'discover' | 'sources' | 'servers' | 'settings'
@@ -123,6 +127,10 @@ export default function App() {
     try { return localStorage.getItem('vidnest-sidebar-collapsed') === '1' } catch { return false }
   })
   const [scrolled, setScrolled] = useState(false)
+  const [webUpdate, setWebUpdate] = useState<WebVersionInfo | null>(null)
+  const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdate | null>(null)
+  const [desktopBusy, setDesktopBusy] = useState(false)
+  const [desktopProgress, setDesktopProgress] = useState('')
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -719,6 +727,36 @@ export default function App() {
   }, [player, searchOpen, linkOpen, loginOpen, detail, menu, section])
 
 
+  // Web 端检测服务端新前端构建：提示刷新，不打断播放
+  useEffect(() => startWebUpdateWatch((info) => setWebUpdate(info)), [])
+
+  // Windows 客户端启动后后台检查应用内更新（15 秒后，首屏/播放稳定后再联网）
+  useEffect(() => {
+    if (!isNative || !cacheBooted) return
+    let alive = true
+    const timer = window.setTimeout(() => {
+      void checkDesktopUpdate().then((u) => { if (alive && u) setDesktopUpdate(u) }).catch(() => { /* 静默失败，设置页可手动检查 */ })
+    }, 15000)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [cacheBooted])
+
+  const runDesktopInstall = async () => {
+    if (desktopBusy) return
+    setDesktopBusy(true)
+    setDesktopProgress('准备下载更新包…')
+    try {
+      await installDesktopUpdate((p) => {
+        if (p.phase === 'downloading') setDesktopProgress(p.total > 0 ? `正在下载 ${p.percent}%` : '正在下载更新包…')
+        else if (p.phase === 'installing' || p.phase === 'finished') setDesktopProgress('正在安装更新，应用将自动重启…')
+      })
+      setDesktopProgress('正在安装更新，应用将自动重启…')
+    } catch (e) {
+      setDesktopBusy(false)
+      setDesktopProgress('')
+      notify(String(e).replace(/^Error:\s*/, '').slice(0, 120))
+    }
+  }
+
   if (!cacheBooted) {
     return (
       <div className="app-shell boot-splash" aria-busy="true" aria-label="正在加载媒体库缓存">
@@ -1054,6 +1092,27 @@ export default function App() {
         </div>
       </div>}
       {menu && <PopupMenu items={menuItems()} side={menu === 'account' ? 'left' : 'right'} onClose={() => setMenu(null)} />}
+      {desktopUpdate && !player && (
+        <div className="vn-update-banner" role="status">
+          <span className="vn-update-dot" aria-hidden="true" />
+          <span>{desktopProgress || `发现新版本 v${desktopUpdate.version}（当前 ${desktopUpdate.currentVersion}）`}</span>
+          <button type="button" className="vn-update-refresh" disabled={desktopBusy} onClick={() => void runDesktopInstall()}>
+            {desktopBusy ? '更新中…' : '立即更新'}
+          </button>
+          {!desktopBusy && <button type="button" className="vn-update-dismiss" onClick={() => setDesktopUpdate(null)}>稍后</button>}
+        </div>
+      )}
+      {webUpdate && !player && (
+        <div className="vn-update-banner" role="status">
+          <span className="vn-update-dot" aria-hidden="true" />
+          <span>发现新版本 {webUpdate.version || webUpdate.build_id}，刷新页面即可使用</span>
+          <button type="button" className="vn-update-refresh" onClick={() => location.reload()}>立即刷新</button>
+          <button type="button" className="vn-update-dismiss" aria-label="稍后" onClick={() => {
+            dismissWebUpdate(String(webUpdate.build_id || webUpdate.version || ''))
+            setWebUpdate(null)
+          }}>稍后</button>
+        </div>
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   )
@@ -1685,21 +1744,56 @@ function SettingsPage(props: {
   const [subPage, setSubPage] = useState<string | null>(null)
   const [updating, setUpdating] = useState(false)
   const [updateNote, setUpdateNote] = useState('')
+  const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdate | null>(null)
+  const [installing, setInstalling] = useState(false)
+  const [installProgress, setInstallProgress] = useState('')
   const say = (s: string) => () => notify(s)
+  const nowLabel = APP_VERSION === 'dev' ? '开发版' : APP_VERSION
   const checkUpdate = async () => {
     setUpdating(true); setUpdateNote('')
     try {
-      const r = await fetchLatestRelease()
-      if (isNewerVersion(APP_VERSION, r.tag)) {
-        setUpdateNote(`发现新版本 ${r.tag}（当前 ${APP_VERSION}），点「打开发布页」下载安装包。`)
-        notify(`发现新版本 ${r.tag}`)
+      if (isNative) {
+        // Windows：走 Tauri updater（latest.json + minisign）；未配置签名 / 开发版时返回 null
+        const u = await checkDesktopUpdate()
+        setDesktopUpdate(u)
+        if (u) {
+          const note = u.notes ? `：${u.notes.replace(/\s+/g, ' ').slice(0, 120)}` : ''
+          setUpdateNote(`发现新版本 v${u.version}（当前 ${u.currentVersion}）${note}`)
+          notify(`发现新版本 v${u.version}`)
+        } else {
+          setUpdateNote(APP_VERSION === 'dev' || APP_VERSION === '0.1.0'
+            ? '开发版不检查更新；正式安装包会自动检查并可一键更新'
+            : `已是最新（当前 ${nowLabel}）`)
+        }
       } else {
-        setUpdateNote(`已是最新：${r.tag}（当前 ${APP_VERSION === 'dev' ? '开发版' : APP_VERSION}）`)
+        const r = await fetchUpdateManifest()
+        if (isNewerVersion(APP_VERSION, r.tag)) {
+          const note = r.notes ? `：${r.notes.replace(/\s+/g, ' ').slice(0, 100)}` : ''
+          setUpdateNote(`发现新版本 ${r.tag}（当前 ${nowLabel}）${note}。Web 端请刷新页面；Docker 部署请先在宿主机更新服务端镜像。`)
+          notify(`发现新版本 ${r.tag}`)
+        } else {
+          setUpdateNote(`已是最新：${r.tag}（当前 ${nowLabel}）`)
+        }
       }
     } catch (e) {
+      setDesktopUpdate(null)
       setUpdateNote(String(e).replace(/^Error:/, '').trim())
     }
     setUpdating(false)
+  }
+  const doInstallDesktopUpdate = async () => {
+    if (!desktopUpdate || installing) return
+    setInstalling(true); setInstallProgress('准备下载更新包…'); setUpdateNote('')
+    try {
+      await installDesktopUpdate((p) => {
+        if (p.phase === 'downloading') setInstallProgress(p.total > 0 ? `正在下载 ${p.percent}%` : '正在下载更新包…')
+        else if (p.phase === 'installing' || p.phase === 'finished') setInstallProgress('正在安装更新，应用将自动重启…')
+      })
+      setInstallProgress('正在安装更新，应用将自动重启…')
+    } catch (e) {
+      setInstalling(false); setInstallProgress('')
+      setUpdateNote(String(e).replace(/^Error:/, '').trim())
+    }
   }
   const doTestServer = async () => {
     setTesting(true); setServerNote('')
@@ -1753,11 +1847,13 @@ function SettingsPage(props: {
       <div className="block vh-about">
         <h3>关于与更新</h3>
         <div className="setting-line"><span>当前版本</span><code>{APP_VERSION === 'dev' ? '开发版' : APP_VERSION}</code></div>
-        <div className="setting-line"><span>更新方式</span><span>从 GitHub Releases 下载新版安装包</span></div>
+        <div className="setting-line"><span>更新方式</span><span>{isNative ? '应用内下载、验签并安装（启动后自动检查）' : '刷新页面加载新前端；Docker 部署需在宿主机更新镜像'}</span></div>
         <div className="form-actions">
-          <button onClick={checkUpdate} disabled={updating}>{updating ? '检查中…' : '检查更新'}</button>
+          <button onClick={checkUpdate} disabled={updating || installing}>{updating ? '检查中…' : '检查更新'}</button>
+          {desktopUpdate && <button className="primary" onClick={() => void doInstallDesktopUpdate()} disabled={installing}>{installing ? '更新中…' : `立即更新 v${desktopUpdate.version}`}</button>}
           <button onClick={() => void openExternal(RELEASES_URL)}>打开发布页</button>
         </div>
+        {installProgress && <div className="form-note">{installProgress}</div>}
         {updateNote && <div className="form-note">{updateNote}</div>}
       </div>
 

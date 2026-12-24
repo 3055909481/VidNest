@@ -39,8 +39,12 @@ func (s *Server) mountWeb(r *gin.Engine) {
 			}
 			full := filepath.Join(dir, clean)
 			if st, serr := os.Stat(full); serr == nil && !st.IsDir() {
-				if strings.HasPrefix(rel, "assets/") {
+				switch {
+				case strings.HasPrefix(rel, "assets/"):
 					c.Header("Cache-Control", "public, max-age=31536000, immutable")
+				case rel == "version.json":
+					// Web 在线更新探测：禁止缓存，始终反映当前容器内前端构建
+					c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
 				}
 				http.ServeFile(c.Writer, c.Request, full)
 				return

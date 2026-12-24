@@ -49,6 +49,18 @@
         "installerIcon": "icons/installer.ico",
         "uninstallerIcon": "icons/installer.ico"
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNBOEE4RkIyOTZDRDE3ODcKUldTSEY4MldzbytLT2tOVEJNVjNUUWtzUUdJeXhKQVlqaDRLSkVlNnFBNWdzRGk3ZzRhcWtZVzQK",
+      "endpoints": [
+        "https://github.com/3055909481/VidNest/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

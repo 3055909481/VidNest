@@ -12,6 +12,7 @@ dependencies:
   material_ui: ^1.14.0
   cupertino_ui: ^1.1.8
   http: ^1.2.2
+  crypto: ^3.0.3
   shared_preferences: ^2.5.0
   # 播放内核：media_kit（libmpv）替代 video_player（ExoPlayer）——支持 MKV/HEVC/AC3/DTS/ASS 等
   # Emby/Jellyfin/Plex 常见封装，硬解自动选择，Android / Android TV 通用

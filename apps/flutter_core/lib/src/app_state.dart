@@ -10,6 +10,7 @@ import 'config_logic.dart';
 import 'models.dart';
 import 'server_gateway.dart';
 import 'storage_gateway.dart';
+import 'update_service.dart';
 
 class ImportOutcome {
   final MediaServer server;
@@ -23,6 +24,9 @@ class VidNestAppState extends ChangeNotifier {
   final VidNestApi api;
   final MediaServerGateway servers;
   final StorageGateway storageGateway;
+  /// TV 端：发现更新后无需确认，自动下载并调起安装器
+  final bool isTv;
+  late final AppUpdateController updater;
 
   ClientConfig cfg = ClientConfig();
   AuthUser? user;
@@ -34,6 +38,7 @@ class VidNestAppState extends ChangeNotifier {
 
   VidNestAppState({
     required this.storage,
+    this.isTv = false,
     VidNestApi? api,
     MediaServerGateway? servers,
     StorageGateway? storageGateway,
@@ -41,6 +46,7 @@ class VidNestAppState extends ChangeNotifier {
         servers = servers ?? HttpMediaServerGateway(),
         storageGateway = storageGateway ?? HttpStorageGateway() {
     this.api.baseUrl = storage.serverUrl.isNotEmpty ? storage.serverUrl : defaultServerBase;
+    updater = AppUpdateController(isTv: isTv);
   }
 
   static const defaultServerBase = 'http://127.0.0.1:8080';
@@ -64,6 +70,8 @@ class VidNestAppState extends ChangeNotifier {
     ready = true;
     notifyListeners();
     unawaited(_refreshServerNamesQuietly());
+    // 启动后台检查更新（开发版自动跳过；TV 自动下载并安装）
+    unawaited(updater.autoCheck());
   }
 
   /// 启动时后台同步服务器真实名称（轻量：只读 Public / identity）：修正旧缓存名与表情大小写差异，不重读媒体库
@@ -546,6 +554,7 @@ class VidNestAppState extends ChangeNotifier {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    updater.dispose();
     super.dispose();
   }
 }

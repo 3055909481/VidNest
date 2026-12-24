@@ -69,6 +69,10 @@ class _VidNestAppState extends State<VidNestApp> {
               : theme == 'dark'
                   ? ThemeMode.dark
                   : ThemeMode.system,
+          builder: (context, child) => VinUpdateLayer(
+            controller: widget.state.updater,
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: widget.state.ready ? HomeShell(state: widget.state) : const _BootSplash(),
         );
       },
@@ -1609,6 +1613,18 @@ class _SettingsTab extends StatelessWidget {
 
               _groupLabel(context, '关于'),
               VinListCard(children: [
+                _SettingRow(
+                  icon: Icons.system_update_rounded,
+                  title: '检查更新',
+                  subtitle: '应用内下载、校验签名并安装（不丢失本地数据）',
+                  value: state.updater.phase == UpdatePhase.downloading ? '下载中' : null,
+                  onTap: () async {
+                    final found = await state.updater.check(manual: true);
+                    if (!context.mounted) return;
+                    final msg = state.updater.message;
+                    showVinToast(context, msg.isNotEmpty ? msg : (found ? '发现新版本' : '已是最新版本'));
+                  },
+                ),
                 _SettingRow(icon: Icons.info_outline_rounded, title: 'VidRidge for Android', value: appVersion == 'dev' ? '开发版' : 'v$appVersion'),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 12, 16, 14),

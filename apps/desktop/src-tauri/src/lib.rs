@@ -4,6 +4,7 @@ mod mpv;
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(mpv::MpvHandle(std::sync::Arc::new(mpv::MpvState::default())))
         .setup(|app| {
             mpv::attach_window_sync(app);

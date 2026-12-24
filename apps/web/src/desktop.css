@@ -2075,3 +2075,30 @@
   transition: max-width .24s ease .06s, opacity .18s ease .1s, margin .24s ease .06s;
 }
 :root[data-platform="desktop"] .tv-icon { transition: background .18s ease; }
+
+/* ==========================================================================
+   Web 端「发现新版本，点击刷新」提示条（不打断播放、不自动 reload）
+   ========================================================================== */
+.vn-update-banner {
+  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 460;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px);
+  padding: 8px 10px 8px 14px; border-radius: 999px;
+  background: rgba(16, 22, 30, .84); color: #eef4fb; font-size: 12.5px; font-weight: 550;
+  border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .38);
+  backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+.vn-update-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #14c4ba); box-shadow: 0 0 10px var(--accent, #14c4ba); flex: none; }
+.vn-update-banner > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vn-update-refresh {
+  height: 28px; padding: 0 12px; border-radius: 999px; border: none; cursor: pointer; flex: none;
+  background: var(--accent, #14c4ba); color: #04171a; font-size: 12px; font-weight: 700; font-family: inherit;
+}
+.vn-update-refresh:hover { filter: brightness(1.08); }
+.vn-update-dismiss {
+  height: 28px; padding: 0 9px; border-radius: 999px; border: none; cursor: pointer; flex: none;
+  background: transparent; color: #9aa7b8; font-size: 12px; font-family: inherit;
+}
+.vn-update-dismiss:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+:root[data-theme="light"] .vn-update-banner { background: rgba(255, 255, 255, .9); color: #14202e; border-color: rgba(15, 23, 42, .1); box-shadow: 0 14px 40px rgba(15, 23, 42, .16); }
+:root[data-theme="light"] .vn-update-dismiss { color: #64748b; }

@@ -69,8 +69,8 @@ flowchart LR
 | Android 手机 / TV | `.../releases/download/<tag>/vidnest-mobile-app-<abi>-release.apk`、`vidnest-tv-release.apk` | 现有命名 |
 | 服务端镜像 | `ghcr.io/3055909481/vidnest:<tag>` / `:latest` | 清单内记录 `digest` |
 
-- 仓库仍为公开，首期零运维成本。
-- 后续如国内下载不稳定：加一个可配置镜像源（自有域名 / 对象存储回源到 Release），清单中每个产物可带 `mirrors: []`，客户端按顺序回退；镜像下载的内容仍要过签名 / SHA-256，镜像不可信也不影响安全。
+- 仓库仍为公开。**CDN 加速已参数化**：在仓库 Actions Variables 设置 `UPDATE_CDN_BASE`（如 `https://cdn.example.com/vidnest`），CDN 侧将 `/<tag>/<filename>` 回源到 `https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`；CI 生成清单时把资产主地址改写为 CDN 地址，GitHub 直链自动写入 `mirrors` 供客户端回退。未设置该变量时全部走 GitHub Release。
+- 镜像下载的内容仍要过签名 / SHA-256，镜像不可信也不影响安全。
 - 可选服务端代理：给 Go 服务端加 `GET /api/updates/manifest`（缓存 GitHub 清单 5 分钟）+ `GET /api/updates/download/:platform`（302 到对应资产或对象存储）。客户端仅在配置了镜像时使用，不作为默认依赖。
 
 ---
@@ -93,10 +93,13 @@ flowchart LR
   "platforms": {
     "windows-x86_64": {
       "kind": "nsis",
-      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/VidNest_1.26.21_x64-setup.nsis.zip",
-      "size": 41234567,
+      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/VidNest-Windows-Setup-v1.26.21.exe",
+      "mirrors": ["…CDN 回退时 GitHub 直链…"],
+      "size": 39550489,
       "sha256": "…",
-      "signature": "…minisign 签名字符串…"
+      "updater_url": "https://…/VidNest-Windows-Setup-v1.26.21.exe",
+      "signature": "…VidNest-Windows-Setup-v1.26.21.exe.sig 内容（minisign）…",
+      "updater_sha256": "…"
     },
     "android-arm64-v8a": {
       "kind": "apk",
@@ -152,8 +155,8 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
   "pub_date": "2026-12-24T12:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "<.nsis.zip.sig 内容>",
-      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/VidNest_1.26.21_x64-setup.nsis.zip"
+      "signature": "<VidNest-Windows-Setup-v1.26.21.exe.sig 内容（minisign）>",
+      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/VidNest-Windows-Setup-v1.26.21.exe"
     }
   }
 }
@@ -187,7 +190,8 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
     }
   }
   ```
-- 密钥：`npx tauri signer generate -w vidnest-updater.key`；公钥写入 `tauri.conf.json`，私钥与密码存 GitHub Secrets：`TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。CI 构建 Windows 时注入这两个环境变量，收集 `bundle/nsis/*.nsis.zip` 与 `*.nsis.zip.sig` 一起上传（产物命名如 `VidNest_<ver>_x64-setup.nsis.zip`，以实际 tauri 输出为准）。
+- 密钥：`npx tauri signer generate -w vidnest-updater.key`；公钥写入 `tauri.conf.json`（明文内容，不是路径），私钥存 GitHub Secrets `TAURI_SIGNING_PRIVATE_KEY`（密码可选 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）。**不做 Authenticode / 证书签名**（已确认），但 Tauri updater 的 minisign 更新签名不可关闭，属于更新机制本身。
+- CI 收集 NSIS 安装包 `VidNest-Windows-Setup-<tag>.exe` 与其签名 `VidNest-Windows-Setup-<tag>.exe.sig`（Tauri v2 对 NSIS 的 updater 产物命名；同时兼容旧版 `*.nsis.zip` + `.sig`）。若 `TAURI_SIGNING_PRIVATE_KEY` 未配置，CI 会以 `createUpdaterArtifacts:false` 降级构建仅手动安装包，不写入 `latest.json`。
 - `APP_VERSION` 来自前端构建；Tauri 侧 `getVersion()` 与清单 `version` 比较；开发版（无 tag / `0.1.0`）不自动检查，只在设置页显示「开发版」。
 
 **风险点（必须 E2E 验证）**
@@ -238,6 +242,7 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
 - 下载中显示遥控器可取消的进度条；下载完成后提示「按 OK 安装」拉起系统安装器；若未授予「安装未知应用」权限，对话框引导用户到设置页（`ACTION_MANAGE_UNKNOWN_APP_SOURCES`）。
 - 注意：TV 上不要自动下载，必须用户确认；不要请求与手机互斥的包名；安装器占用界面期间应用进入后台属正常现象。
 - `applicationId`、签名、versionCode 规则与手机端一致；ABI 由 universal 包覆盖，不需要客户端选 ABI。
+- **交互（已确认）**：TV 不做更新确认弹窗——启动检查到新版本后自动下载、校验并调起系统安装器，仅以底部进度卡片反馈；系统安装器自身的确认界面无法绕过，需要一次遥控器确认。下载/校验失败显示错误卡片可重试。
 
 ### 5.4 Web（Docker 内嵌前端）
 
@@ -337,7 +342,7 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
 
 ## 8. 发布策略、灰度与回滚
 
-- **顺序**：同一 tag 的 web / docker / windows / mobile 构建 → 清单 → Release。Windows / Android 若某个 job 失败（`continue-on-error`），该平台不出现在清单中；客户端「检查更新」提示「当前平台暂无更新包」，不报错。
+- **顺序**：同一 tag 的 web / docker / windows / mobile 构建 → 清单（`manifest` job）→ Release。Windows / Android 若某个 job 失败（`continue-on-error`），该平台不出现在清单中且 `partial=true`；客户端「检查更新」提示「当前平台暂无更新包」，不报错。
 - **语义版本 / versionCode**：Android 先切 §5.2 的编码；清单生成时检查大于上一 tag，失败则 CI 失败。
 - **灰度（P2）**：`rollout.percent` 由 `deploy/update-policy.json` 或环境变量控制；客户端按 `hash(deviceId+salt)%100` 决策；先在 5% 观察崩溃/安装失败日志（可选匿名上报）再放大。
 - **强制更新**：`min_supported_version` 高于当前版本时，客户端弹不可关闭的升级提示；只用于协议/安全不兼容。
@@ -379,3 +384,33 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
 3. **Windows Authenticode**：是否有代码签名证书？没有则先只做 Tauri minisign，SmartScreen 提示属预期。
 4. **TV 下载策略**：仅 Wi-Fi 默认 + 用户确认（推荐）；是否允许移动网络 / 仅缓存不足时提示？
 5. **Beta 通道**：是否需要 prerelease 通道（如 `v1.27.0-beta.1`）？需要时补一个固定 beta 清单地址（分支文件或服务端代理）。
+
+---
+
+## 12. 决策结论与落地状态（v1.27.0 基线）
+
+| 决策项 | 结论 | 落地情况 |
+|---|---|---|
+| ① 更新源 | **走 CDN 加速** | CI 读取 Actions Variable `UPDATE_CDN_BASE` 改写清单资产主地址，GitHub 直链自动写入 `mirrors` 回退；**需在 GitHub 仓库设置该 Variable 并配置 CDN 回源后生效**（未配置时自动走 GitHub Release，功能不受影响） |
+| ② Android versionCode | **立即迁移** | CI 改为 `MA*1_000_000 + MI*1_000 + PA`（`v1.26.21 → 1,026,021`，大于旧编码 `12,621`，可无缝覆盖安装）；`patch > 999` 直接构建失败；清单与单测校验 |
+| ③ Windows 签名 | **不用 Authenticode** | 不配置代码签名证书；保留 Tauri updater 必需的 minisign 更新签名（密钥已生成并写入 GitHub Secrets，公钥内嵌 `tauri.conf.json`） |
+| ④ TV 下载/安装 | **不用确认** | TV `isTv=true` 时自动检查 → 下载 → SHA-256/证书指纹校验 → 调起系统安装器，仅显示进度卡片（系统安装器确认由 Android 系统强制） |
+| ⑤ Beta 通道 | **暂时不用** | 仅 stable 通道；预留清单 `channel` 字段与 `UPDATE_MANIFEST_URL` 覆盖入口，后续可加 |
+
+### 已实现清单
+- **发布流水线**（`.github/workflows/release.yml`）
+  - 新增 `manifest` job：`build_update_manifest.py` 汇总 Windows / 手机三 ABI / TV / Web / Docker digest，生成 `update-manifest.json` 与 `latest.json`（含 minisign 签名与 SHA-256），发布到 Release。
+  - Docker 镜像构建注入 `VITE_APP_VERSION` 与 `VIDNEST_VERSION`（`/api/health` 返回 `version`）。
+  - Windows 签名构建 + `.exe.sig` 产物收集；缺少 secret 时降级为手动安装包。
+  - Android 构建使用新 versionCode 并注入 `APP_VERSION_CODE`；`apksigner` 提取证书指纹写入 `mobile-signers.json`。
+- **Web**：`/version.json` + `__VN_BUILD_ID__`；`webUpdate.ts` 轮询并显示「发现新版本 → 立即刷新/稍后」横幅（播放中不显示、不自动 reload）；设置页「检查更新」改读统一清单。
+- **Windows**：`tauri-plugin-updater`（`latest.json` + minisign + NSIS passive）；启动 15 秒后静默检查；顶栏更新提示条与设置页一键更新；`hooks.nsh` 静默安装完成后自动拉起新客户端。
+- **Android 手机**：`flutter_core/update_service.dart` 统一清单检查、ABI 分包选择、CDN/镜像回退下载、SHA-256 校验；Kotlin 通道校验包名/版本/签名证书指纹并通过 FileProvider 拉起系统安装器；设置页「检查更新」。
+- **Android TV**：复用核心更新模块，启动自动检查、自动下载安装，遥控器可操作底部进度/错误卡片；设置页也可手动触发。
+- **服务端 Docker**：`scripts/update-server.sh`（备份数据 → 固定 tag pull → up → 健康检查 `version` → 失败自动回滚镜像与数据备份）；`web.go` 对 `/version.json` 设置 `no-store`。
+- **验证**：CI 脚本 19 项单测 + Web 131 项 + Flutter core 47 / mobile 8 / TV 6 项全部通过；`go build ./...`、`flutter analyze`、Web 构建通过。
+
+### 使用前置（需仓库管理员操作）
+1. **CDN**：在 GitHub 仓库 `Settings → Secrets and variables → Actions → Variables` 新增 `UPDATE_CDN_BASE`（例如 `https://cdn.example.com/vidnest`），CDN 侧配置 `/<tag>/<filename>` 回源到 `https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`。清单体内所有资产 URL 会自动切换，GitHub 作为回退镜像。
+2. **TAURI_SIGNING_PRIVATE_KEY**：已写入 Actions Secrets（本次发布前完成）；无需 Authenticode 证书。
+3. 发布新 tag 后，Release 会多出 `update-manifest.json`、`latest.json`、`VidNest-Windows-Setup-<tag>.exe.sig`、`mobile-signers.json`；后续客户端据此检查更新。

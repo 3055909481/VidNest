@@ -21,4 +21,5 @@ export 'src/server_gateway.dart';
 export 'src/storage_form.dart';
 export 'src/storage_gateway.dart';
 export 'src/theme.dart';
+export 'src/update_service.dart';
 export 'src/widgets.dart';

@@ -48,6 +48,9 @@ def label_for(name: str, tag: str) -> tuple[str, str, str]:
         "vidnest-tv-release.apk": ("【TV 客户端】Android TV", "电视/盒子，遥控器方向键导航"),
     }
     deploy = {
+        "update-manifest.json": ("【更新】多端统一更新清单", "Windows / Android / TV / Web / Docker 版本与下载地址 + 校验值"),
+        "latest.json": ("【更新】Windows 应用内更新清单", "Tauri updater 读取（含 minisign 签名）"),
+        "mobile-signers.json": ("【更新】Android APK 签名证书指纹", "供在线更新校验 APK 来源"),
         "SHA256SUMS": ("【校验】全部产物 SHA256 校验和", "下载后用 sha256sum -c 校验"),
     }
     for group, table in (("server", server), ("client", client), ("deploy", deploy)):
@@ -191,7 +194,7 @@ def DEMO_ASSETS(tag: str) -> list[str]:
         f"vidnest-deploy-{tag}.tar.gz", f"VidNest-Windows-Setup-{tag}.exe",
         "vidnest-mobile-app-arm64-v8a-release.apk", "vidnest-mobile-app-armeabi-v7a-release.apk",
         "vidnest-mobile-app-x86_64-release.apk", "vidnest-tv-release.apk",
-        "SHA256SUMS",
+        "update-manifest.json", "latest.json", "SHA256SUMS",
     ]
 
 

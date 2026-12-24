@@ -21,6 +21,12 @@
 !macro NSIS_HOOK_POSTINSTALL
   ; 通知资源管理器刷新图标/关联缓存，避免覆盖升级后任务栏、开始菜单仍沿用旧图标
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ; 应用内静默更新（Tauri updater 以 /S 运行安装器）结束后自动拉起新版客户端；
+  ; 手动双击安装时保持由完成页「运行」复选框控制，不重复启动。
+  IfSilent 0 VidNestSkipUpdateRelaunch
+  IfFileExists "$INSTDIR\vidnest-desktop.exe" 0 VidNestSkipUpdateRelaunch
+  Exec '"$INSTDIR\vidnest-desktop.exe"'
+  VidNestSkipUpdateRelaunch:
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

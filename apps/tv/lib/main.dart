@@ -12,7 +12,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   initVidPlayer(); // 初始化 media_kit（libmpv）播放内核
   final storage = await openAppStorage();
-  runApp(VidNestTvApp(state: VidNestAppState(storage: storage)));
+  runApp(VidNestTvApp(state: VidNestAppState(storage: storage, isTv: true)));
 }
 
 bool _activateKey(LogicalKeyboardKey k) =>
@@ -107,6 +107,10 @@ class _VidNestTvAppState extends State<VidNestTvApp> {
         title: 'VidRidge TV',
         debugShowCheckedModeBanner: false,
         theme: buildVidTheme(Brightness.dark),
+        builder: (context, child) => VinUpdateLayer(
+          controller: widget.state.updater,
+          child: child ?? const SizedBox.shrink(),
+        ),
         home: widget.state.ready ? TvShell(state: widget.state) : const _TvSplash(),
       ),
     );
@@ -1406,8 +1410,10 @@ class _TvServersTab extends StatelessWidget {
           ),
         Expanded(
           child: servers.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(52, 34, 52, 0),
+              ? SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: Padding(
+                  padding: const EdgeInsets.fromLTRB(52, 34, 52, 40),
                   child: Container(
                     padding: const EdgeInsets.all(30),
                     constraints: const BoxConstraints(maxWidth: 860),
@@ -1431,6 +1437,7 @@ class _TvServersTab extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
                 )
               : ListView(
                   physics: const BouncingScrollPhysics(),
@@ -1676,6 +1683,19 @@ class _TvSettingsTab extends StatelessWidget {
                     if (choice == 0) {
                       await state.clearCache();
                       onToast('已清理媒体库缓存');
+                    }
+                  },
+                ),
+                _TvSettingTile(
+                  icon: Icons.system_update_rounded,
+                  title: '检查更新',
+                  subtitle: '${tvAppVersion == 'dev' ? '开发版' : 'v$tvAppVersion'} · 发现新版本自动下载并调起安装器',
+                  onTap: () async {
+                    final found = await state.updater.check(manual: true);
+                    if (found && state.updater.phase == UpdatePhase.available) {
+                      unawaited(state.updater.downloadAndInstall());
+                    } else {
+                      onToast(state.updater.message.isEmpty ? '已是最新版本' : state.updater.message);
                     }
                   },
                 ),

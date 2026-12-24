@@ -87,6 +87,9 @@ docker compose up -d
 从 Release 的部署包启动：解压 `vidnest-deploy-<tag>.tar.gz` 后同样是 `cp .env.example .env && docker compose up -d`。
 `JWT_SECRET` 留空时首次启动自动生成强随机值写入 `data/jwt_secret`，重启不变；数据在 `deploy/data/`。
 
+**服务端更新（保留数据，失败自动回滚）**：`./scripts/update-server.sh v1.26.22`（或 `latest` 从更新清单解析最新版）；脚本先备份 `deploy/data/`，拉取固定版本镜像并重建容器，再校验 `/api/health` 的 `version`；不通过自动回滚镜像与数据。
+**多端在线更新**：Windows 客户端应用内检查/下载/验签/安装（启动 15 秒后自动检查，也可在「设置 → 关于与更新」手动检查）；Android 手机「设置 → 检查更新」下载并校验 APK 后调起系统安装器；Android TV 启动后自动检查、下载并调起安装器；Web 端通过 `/version.json` 探测新构建并提示点击刷新。发布流水线会生成 `update-manifest.json` / `latest.json` 随 Release 发布，详见 [docs/online-update.md](docs/online-update.md)。配置仓库 Actions Variable `UPDATE_CDN_BASE`（如 `https://cdn.example.com/vidnest`）后，清单内安装包地址自动切换为 CDN 主地址 + GitHub 回退。
+
 客户端在设置里填服务端地址（如 `http://192.168.1.10:8080`）即可登录并同步配置；媒体文件由客户端直连，不经过服务端。
 
 **权限**：admin 可管理媒体源/扫描/刮削/重建索引/任务；member 只能浏览、播放、保存进度与同步。
@@ -212,7 +215,7 @@ git tag -a v1.4.0 -m "VidNest v1.4.0" && git push origin v1.4.0
 | --- | --- |
 | 本地弹幕（B1） | 播放器右侧面板新增「弹幕」：加载 B 站 XML 或通用 JSON（`[{ time, text, mode, color }]`），滚动/顶部/底部三种模式；字号、透明度、滚动时长、屏蔽词可调，`D` 键开关；轨道稳定不跳行。在线弹幕源（弹弹play 等）需原生客户端/代理，UI 中已注明。 |
 | ASS/SSA 字幕（B3） | 字幕弹窗/面板支持加载 `.ass/.ssa`：自动转换为 WebVTT（保留时间轴、换行、基础顶部/底部对齐，去掉绘制与特效标签）；SRT/VTT 照旧。 |
-| 检查更新（B2） | 设置页「关于与更新」与列表「检查更新」：显示当前版本（CI 构建时注入 tag），查询 GitHub Release 并与当前版本比较，一键在系统浏览器打开发布页（Windows 客户端走 Tauri `open_url`）。私有仓库 API 返回 404 时给出明确提示。 |
+| 检查更新（B2） | 设置页「关于与更新」与列表「检查更新」：查询统一 `update-manifest.json` 比较版本；Windows 走 Tauri updater 应用内下载、minisign 验签、NSIS 被动安装并自动重启；Android 手机/TV 下载 APK，校验 SHA-256 / 证书指纹 / 包名后调起系统安装器（TV 无需确认自动执行）；Web 通过 `/version.json` 提示点击刷新；支持 CDN 主地址与 GitHub 镜像回退。 |
 | 本机视频（C1） | Windows 客户端「文件源 → 打开本地视频」：Tauri `list_native_dir` 列本机目录 / SMB UNC（修复为返回完整路径），浏览文件夹并点击视频用 `asset` 协议直接播放；Web 端说明改用「打开视频链接」或 WebDAV/AList。 |
 | 下载管理（B4） | 播放器「··· → 下载当前影片」加入队列（最多 2 路并发，fetch 流式读取 + 进度 + 取消/重试/删除），完成后触发浏览器/客户端保存到本机；设置 → 下载 显示「正在下载 / 已下载」；流地址（含 api_key）不写入本地记录。 |
 | 章节跳转（B7） | Emby/Jellyfin 导入时保留 `MediaSources[0].Chapters`（ticks → 秒），播放器「··· → 章节」列出章节并点击跳转。 |

@@ -1,3 +1,4 @@
+import 'dart:ffi' show Abi;
 // 核心纯逻辑单测：文件名解析、服务器/存储表单、URL 构造、配置同步合并
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vidnest_core/vidnest_core.dart';
@@ -614,5 +615,87 @@ void main() {
     final back = MediaServer.fromJson(ms.toJson());
     expect(back.icon, 'https://example.com/emby-cat.png');
     expect(back.copyWith(serverName: '这只猫🐱Emby').icon, 'https://example.com/emby-cat.png');
+  });
+
+  group('多端在线更新：清单解析 / 版本比较 / ABI 选择', () {
+    test('parseUpdateManifest：解析平台条目、镜像、版本与签名指纹', () {
+      final m = parseUpdateManifest({
+        'schema': 1,
+        'tag': 'v1.26.22',
+        'version': '1.26.22',
+        'notes': '修复若干问题',
+        'min_supported_version': '1.20.0',
+        'partial': false,
+        'platforms': {
+          'android-arm64-v8a': {
+            'kind': 'apk',
+            'url': 'https://cdn.example.com/v1.26.22/arm64.apk',
+            'mirrors': ['https://github.com/3055909481/VidNest/releases/download/v1.26.22/arm64.apk'],
+            'size': 12345,
+            'sha256': 'ABCDEF',
+            'package': 'com.vidnest.vidnest_mobile',
+            'version_code': 1026022,
+            'signer_sha256': 'AA11',
+          },
+          'android-tv': {
+            'url': 'https://github.com/3055909481/VidNest/releases/download/v1.26.22/vidnest-tv-release.apk',
+            'size': 54321,
+            'sha256': 'ff00',
+            'package': 'com.vidnest.vidnest_tv',
+            'version_code': 1026022,
+          },
+        },
+      });
+      expect(m.tag, 'v1.26.22');
+      expect(m.version, '1.26.22');
+      expect(m.notes, '修复若干问题');
+      expect(m.minSupportedVersion, '1.20.0');
+      final arm = m.platforms['android-arm64-v8a']!;
+      expect(arm.package, 'com.vidnest.vidnest_mobile');
+      expect(arm.versionCode, 1026022);
+      expect(arm.sha256, 'abcdef', reason: '哈希统一小写');
+      expect(arm.signerSha256, 'aa11');
+      expect(arm.downloadUrls, [
+        'https://cdn.example.com/v1.26.22/arm64.apk',
+        'https://github.com/3055909481/VidNest/releases/download/v1.26.22/arm64.apk',
+      ]);
+      final tv = m.platforms['android-tv']!;
+      expect(tv.mirrors, isEmpty);
+      expect(tv.downloadUrls, [tv.url]);
+    });
+
+    test('parseUpdateManifest：缺失 tag / version 抛 FormatException', () {
+      expect(() => parseUpdateManifest({'version': '1.0.0', 'platforms': {}}), throwsFormatException);
+      expect(() => parseUpdateManifest({'tag': 'v1.0.0', 'platforms': {}}), throwsFormatException);
+      expect(() => parseUpdateManifest('oops'), throwsFormatException);
+    });
+
+    test('compareAppVersion / isNewerAppVersion：忽略 v 前缀与预发布后缀', () {
+      expect(compareAppVersion('v1.26.22', '1.26.21'), 1);
+      expect(compareAppVersion('1.26.21', 'v1.26.21'), 0);
+      expect(compareAppVersion('1.27.0-beta.1', '1.27.0'), 0);
+      expect(isNewerAppVersion('v1.26.21', '1.26.22'), isTrue);
+      expect(isNewerAppVersion('v1.26.21', 'v1.26.21'), isFalse);
+      expect(isNewerAppVersion('dev', 'v9.9.9'), isFalse, reason: '开发版不提示更新');
+    });
+
+    test('platformKeyForAbi：手机按 ABI 选分包，TV 使用 android-tv', () {
+      expect(platformKeyForAbi(Abi.androidArm64), 'android-arm64-v8a');
+      expect(platformKeyForAbi(Abi.androidArm), 'android-armeabi-v7a');
+      expect(platformKeyForAbi(Abi.androidX64), 'android-x86_64');
+      expect(platformKeyForAbi(Abi.linuxX64), 'android-arm64-v8a');
+      expect(platformKeyForAbi(Abi.androidArm64, isTv: true), 'android-tv');
+    });
+
+    test('AppUpdateController：开发版跳过检查且不请求网络', () async {
+      final c = AppUpdateController(isTv: true);
+      c.currentVersion = 'dev';
+      final found = await c.check(manual: true);
+      expect(found, isFalse);
+      expect(c.phase, UpdatePhase.idle);
+      expect(c.showLayer, isFalse);
+      expect(c.hasUsableVersion, isFalse);
+      c.dispose();
+    });
   });
 }

@@ -59,6 +59,9 @@ type Server struct {
 	log          *slog.Logger
 }
 
+// BuildVersion 构建版本（由 -ldflags "-X github.com/3055909481/VidNest/server/internal/api.BuildVersion=v1.x.y" 注入）
+var BuildVersion = "dev"
+
 func New(db *gorm.DB, cfg *config.Config, log *slog.Logger) *Server {
 	client := metadata.NewTMDbClient(cfg.TMDb.APIKey)
 	outputRoot := cfg.Storage.TranscodeDir
@@ -148,7 +151,7 @@ func (s *Server) Router() *http.Server {
 
 	// ---------- 公开端点 ----------
 	r.GET("/api/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "vidnest", "ts": time.Now().Unix()})
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "vidnest", "version": BuildVersion, "ts": time.Now().Unix()})
 	})
 	r.POST("/api/auth/register", s.register)
 	r.POST("/api/auth/login", s.login)
