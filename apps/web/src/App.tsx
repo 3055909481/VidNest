@@ -151,42 +151,72 @@ export default function App() {
 
   useEffect(() => { cfgRef.current = cfg }, [cfg])
 
-  // macOS Dock 式放大（PR #17 修订）：按光标距离只缩放图标图形（--dock），
-  // 按钮位置与标签不缩放、不挤动布局；标签仍横向显示在图标旁
+  // macOS Dock 式放大（第一版）：按光标到图标图形中心的距离缩放图形（--dock），不改布局；
+  // 鼠标最近图标（<26px）标记 .dock-open 保持标签展开，滑到下一个图标时前一个不突然收回；
+  // 只有离开整条动作栏 / 窗口失焦才统一复位（标签展开由 CSS inline 完成，复刻 VidHub）
   useEffect(() => {
     if (!cacheBooted) return
     const bar = document.querySelector<HTMLElement>('.tv-actions')
     if (!bar) return
-    const icons = () => Array.from(bar.querySelectorAll<HTMLElement>('.tv-icon'))
+    const items = () => Array.from(bar.querySelectorAll<HTMLElement>('.tv-icon')).map((el) => ({
+      el,
+      glyph: el.querySelector<HTMLElement>('svg, .tv-glyph') || el,
+    }))
     const onMove = (e: MouseEvent) => {
-      const list = icons()
-      const dists: number[] = []
-      let nearest = -1
+      const list = items()
+      let near = -1
       let best = Infinity
       for (let i = 0; i < list.length; i++) {
-        const r = list[i].getBoundingClientRect()
+        const r = list[i].glyph.getBoundingClientRect()
         const d = Math.abs(e.clientX - (r.left + r.width / 2))
-        dists.push(d)
-        if (d < best) { best = d; nearest = i }
-      }
-      for (let i = 0; i < list.length; i++) {
-        const d = dists[i]
+        if (d < best) { best = d; near = i }
         const scale = 1 + 0.5 * Math.exp(-(d * d) / (2 * 64 * 64))
-        list[i].style.setProperty('--dock', scale.toFixed(3))
-        // 仅最近且贴近图标的那个显示标签：滑过图标间隙时标签平滑交接，不会出现无提示空档
-        list[i].classList.toggle('dock-near', i === nearest && best < 26)
+        list[i].el.style.setProperty('--dock', scale.toFixed(3))
       }
+      if (near >= 0 && best < 26) list[near].el.classList.add('dock-open')
     }
     const onLeave = () => {
-      for (const el of icons()) { el.style.removeProperty('--dock'); el.classList.remove('dock-near') }
+      for (const { el } of items()) {
+        el.style.removeProperty('--dock')
+        el.classList.remove('dock-open')
+      }
+    }
+    // 第二行导航（媒体库/发现/文件源/影视服务器 + 首页/收藏）：同款 Dock 涟漪放大
+    const nav = document.querySelector<HTMLElement>('.tv-navrow')
+    const navTabs = () => nav
+      ? Array.from(nav.querySelectorAll<HTMLElement>('.tv-tab, .tv-subtab'))
+      : []
+    const onNavMove = (e: MouseEvent) => {
+      for (const el of navTabs()) {
+        const r = el.getBoundingClientRect()
+        // 只放大光标所在那一行（上行主导航 / 下行 首页·收藏），避免跨行误放大
+        if (e.clientY < r.top - 6 || e.clientY > r.bottom + 6) {
+          el.style.removeProperty('--dock')
+          continue
+        }
+        const sub = el.classList.contains('tv-subtab')
+        const sigma = sub ? 52 : 64
+        const amp = sub ? 0.16 : 0.22
+        const d = Math.abs(e.clientX - (r.left + r.width / 2))
+        el.style.setProperty('--dock', (1 + amp * Math.exp(-(d * d) / (2 * sigma * sigma))).toFixed(3))
+      }
+    }
+    const onNavLeave = () => {
+      for (const el of navTabs()) el.style.removeProperty('--dock')
     }
     bar.addEventListener('mousemove', onMove)
     bar.addEventListener('mouseleave', onLeave)
+    nav?.addEventListener('mousemove', onNavMove)
+    nav?.addEventListener('mouseleave', onNavLeave)
     window.addEventListener('blur', onLeave)
+    window.addEventListener('blur', onNavLeave)
     return () => {
       bar.removeEventListener('mousemove', onMove)
       bar.removeEventListener('mouseleave', onLeave)
+      nav?.removeEventListener('mousemove', onNavMove)
+      nav?.removeEventListener('mouseleave', onNavLeave)
       window.removeEventListener('blur', onLeave)
+      window.removeEventListener('blur', onNavLeave)
     }
   }, [cacheBooted])
 
