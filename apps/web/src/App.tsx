@@ -152,74 +152,7 @@ export default function App() {
 
   useEffect(() => { cfgRef.current = cfg }, [cfg])
 
-  // macOS Dock 式放大（第一版）：按光标到图标图形中心的距离缩放图形（--dock），不改布局；
-  // 鼠标最近图标（<26px）标记 .dock-open 保持标签展开，滑到下一个图标时前一个不突然收回；
-  // 只有离开整条动作栏 / 窗口失焦才统一复位（标签展开由 CSS inline 完成，复刻 VidHub）
-  useEffect(() => {
-    if (!cacheBooted) return
-    const bar = document.querySelector<HTMLElement>('.tv-actions')
-    if (!bar) return
-    const items = () => Array.from(bar.querySelectorAll<HTMLElement>('.tv-icon')).map((el) => ({
-      el,
-      glyph: el.querySelector<HTMLElement>('svg, .tv-glyph') || el,
-    }))
-    const onMove = (e: MouseEvent) => {
-      const list = items()
-      let near = -1
-      let best = Infinity
-      for (let i = 0; i < list.length; i++) {
-        const r = list[i].glyph.getBoundingClientRect()
-        const d = Math.abs(e.clientX - (r.left + r.width / 2))
-        if (d < best) { best = d; near = i }
-        const scale = 1 + 0.5 * Math.exp(-(d * d) / (2 * 64 * 64))
-        list[i].el.style.setProperty('--dock', scale.toFixed(3))
-      }
-      if (near >= 0 && best < 26) list[near].el.classList.add('dock-open')
-    }
-    const onLeave = () => {
-      for (const { el } of items()) {
-        el.style.removeProperty('--dock')
-        el.classList.remove('dock-open')
-      }
-    }
-    // 第二行导航（媒体库/发现/文件源/影视服务器 + 首页/收藏）：同款 Dock 涟漪放大
-    const nav = document.querySelector<HTMLElement>('.tv-navrow')
-    const navTabs = () => nav
-      ? Array.from(nav.querySelectorAll<HTMLElement>('.tv-tab, .tv-subtab'))
-      : []
-    const onNavMove = (e: MouseEvent) => {
-      for (const el of navTabs()) {
-        const r = el.getBoundingClientRect()
-        // 只放大光标所在那一行（上行主导航 / 下行 首页·收藏），避免跨行误放大
-        if (e.clientY < r.top - 6 || e.clientY > r.bottom + 6) {
-          el.style.removeProperty('--dock')
-          continue
-        }
-        const sub = el.classList.contains('tv-subtab')
-        const sigma = sub ? 52 : 64
-        const amp = sub ? 0.16 : 0.22
-        const d = Math.abs(e.clientX - (r.left + r.width / 2))
-        el.style.setProperty('--dock', (1 + amp * Math.exp(-(d * d) / (2 * sigma * sigma))).toFixed(3))
-      }
-    }
-    const onNavLeave = () => {
-      for (const el of navTabs()) el.style.removeProperty('--dock')
-    }
-    bar.addEventListener('mousemove', onMove)
-    bar.addEventListener('mouseleave', onLeave)
-    nav?.addEventListener('mousemove', onNavMove)
-    nav?.addEventListener('mouseleave', onNavLeave)
-    window.addEventListener('blur', onLeave)
-    window.addEventListener('blur', onNavLeave)
-    return () => {
-      bar.removeEventListener('mousemove', onMove)
-      bar.removeEventListener('mouseleave', onLeave)
-      nav?.removeEventListener('mousemove', onNavMove)
-      nav?.removeEventListener('mouseleave', onNavLeave)
-      window.removeEventListener('blur', onLeave)
-      window.removeEventListener('blur', onNavLeave)
-    }
-  }, [cacheBooted])
+  // 桌面鼠标端不启用 Dock 涟漪放大（UI 评审 P1-1：避免相邻目标位移与文字缩放发虚）
 
   // 首页顶栏在 hero 上方时透明渐隐，滚动后恢复毛玻璃底色
   useEffect(() => {
@@ -707,7 +640,6 @@ export default function App() {
   }
   // 复刻 VidHub 的「···」/长按菜单，菜单项映射到真实动作
   const menuItems = (): MenuItem[] => {
-    const say = (s: string) => () => notify(s)
     const pulled = () => { void pullConfig().then(applyRemote); notify('已获取云端数据') }
     switch (menu) {
       case 'account':
@@ -725,8 +657,8 @@ export default function App() {
         ]
       case 'more':
         return [
-          { label: '首页', checked: true, onClick: () => switchTab('home') },
-          { label: '收藏', icon: '☆', onClick: say('收藏：在影片详情页点「☆ 收藏」') },
+          { label: '首页', checked: !homeFav, onClick: () => { setHomeFav(false); switchTab('home') } },
+          { label: '收藏', icon: '☆', checked: homeFav, onClick: () => { setHomeFav(true); switchTab('home') } },
           { label: '获取云端数据', icon: '☁', onClick: pulled },
           { label: '添加/修改文件源', icon: '＋', onClick: () => setWizard(true) },
           { label: '添加影视服务器', icon: '＋', onClick: () => { setAddKind(null); setAddSignal((n) => n + 1); switchTab('servers') } },
@@ -737,37 +669,23 @@ export default function App() {
           { label: '添加/修改文件源', icon: '＋', onClick: () => setWizard(true) },
           { label: '打开视频链接', icon: '＋', onClick: () => { setLinkInput(''); setLinkOpen(true) } },
           { label: '打开本地视频', icon: '▤', onClick: () => { setLocalErr(''); setLocalOpen(true) } },
-          { label: '编辑', icon: '✎', onClick: () => { switchTab('sources'); notify('长按/右键文件源卡片可重命名、禁用、删除') } },
           { label: '', sep: true },
-          { label: '排序', icon: '☰' },
-          { label: '添加日期', checked: true },
-          { label: '修改日期', onClick: say('暂支持按添加日期排序') },
-          { label: '名称', onClick: () => {
+          { label: '按名称排序', icon: '☰', onClick: () => {
             update((d) => { d.file_sources.sort((a, b) => a.name.localeCompare(b.name)) }, ['file_sources'])
             notify('已按名称排序')
           } },
-          { label: '类型', onClick: () => {
+          { label: '按类型排序', icon: '☰', onClick: () => {
             update((d) => { d.file_sources.sort((a, b) => a.kind.localeCompare(b.kind)) }, ['file_sources'])
             notify('已按类型排序')
           } },
-          { label: '状态', onClick: () => {
-            update((d) => { d.file_sources.sort((a, b) => Number(b.enabled) - Number(a.enabled)) }, ['file_sources'])
-          } },
-          { label: '', sep: true },
-          { label: '图标', icon: '▦' },
-          { label: '列表', checked: true, icon: '☰' },
         ]
       case 'servers':
         return [
-          { label: '编辑', icon: '✎', onClick: say('在服务器卡片上点「编辑配置」') },
-          { label: '排序', icon: '☰', onClick: () => {
+          { label: '按名称排序', icon: '☰', onClick: () => {
             update((d) => { d.media_servers.sort((a, b) => a.name.localeCompare(b.name)) }, ['media_servers'])
           } },
           { label: '获取云端影视服务器', icon: '☁', onClick: pulled },
           { label: '刷新详情数据', icon: '↻', onClick: () => { cfg.media_servers.forEach((ms) => void refreshServer(ms)) } },
-          { label: '显示 - 简洁', icon: '▤', onClick: say('当前为简洁网格显示') },
-          { label: '隐藏观看时间', icon: '◷', onClick: say('观看时间显示设置暂未开放') },
-          { label: '隐藏隐私服务器', icon: '◉', onClick: say('隐私服务器标记在卡片菜单中设置') },
         ]
       default: return []
     }
@@ -1453,7 +1371,10 @@ function HomePage(props: {
             {hero.genres?.slice(0, 2).map((g) => <span className="pill" key={g}>{g}</span>)}
           </div>
           <p className="vh-hero-overview">{hero.overview || '点击查看影片详情与播放。'}</p>
-          <span className="vh-hero-hint" aria-hidden="true">查看详情 ›</span>
+          <div className="vh-hero-actions" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+            <button type="button" className="vh-hero-play" onClick={() => onPlay(hero)}>▶ 播放</button>
+            <button type="button" className="vh-hero-more" onClick={() => onOpen(hero)}>详情</button>
+          </div>
         </div>
         {heroes.length > 1 && <div className="hero-dots">
           {heroes.map((h, i) => (
@@ -1809,6 +1730,7 @@ function SettingsPage(props: {
   const [serverNote, setServerNote] = useState('')
   const [testing, setTesting] = useState(false)
   const [subPage, setSubPage] = useState<string | null>(null)
+  const [advOpen, setAdvOpen] = useState(() => window.innerWidth >= 900)
   const [updating, setUpdating] = useState(false)
   const [updateNote, setUpdateNote] = useState('')
   const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdate | null>(null)
@@ -1885,11 +1807,13 @@ function SettingsPage(props: {
       <div className="settings-grid">
         <div className="settings-col">
       <div className="vh-pro"><h2>VidRidge <span className="pro-tag">Pro</span></h2><small>查看详情 ›</small></div>
-      <div className="vh-toggle-row" style={{ marginBottom: 8 }}>
-        <span>2.0 播放核心</span>
-        <button className="vh-switch on" onClick={say('已启用 2.0 播放核心')} />
-      </div>
-      <div className="hint" style={{ margin: '0 4px 18px' }}>更强的解码能力，支持 ISO、杜比视界…（由客户端播放器实现）</div>
+      {isNative && <>
+        <div className="vh-toggle-row" style={{ marginBottom: 8 }}>
+          <span>2.0 播放核心</span>
+          <button className="vh-switch on" onClick={say('已启用 2.0 播放核心')} />
+        </div>
+        <div className="hint" style={{ margin: '0 4px 18px' }}>更强的解码能力，支持 ISO、杜比视界…（由客户端播放器实现）</div>
+      </>}
 
       <div className="vh-group">
         {row('通用', '⚙')}{row('资源', '▤')}{row('下载', '↓')}{row('同步', '↻')}
@@ -1914,7 +1838,7 @@ function SettingsPage(props: {
       <div className="block vh-about">
         <h3>关于与更新</h3>
         <div className="setting-line"><span>当前版本</span><code>{APP_VERSION === 'dev' ? '开发版' : APP_VERSION}</code></div>
-        <div className="setting-line"><span>更新方式</span><span>{isNative ? '应用内下载、验签并安装（启动后自动检查）' : '刷新页面加载新前端；Docker 部署需在宿主机更新镜像'}</span></div>
+        <div className="setting-line"><span>更新方式</span><span>{isNative ? '应用内下载、验签并安装（启动后自动检查）' : '网页版发布新版本后自动提示刷新'}</span></div>
         <div className="form-actions">
           <button onClick={checkUpdate} disabled={updating || installing}>{updating ? '检查中…' : '检查更新'}</button>
           {desktopUpdate && <button className="primary" onClick={() => void doInstallDesktopUpdate()} disabled={installing}>{installing ? '更新中…' : `立即更新 v${desktopUpdate.version}`}</button>}
@@ -1924,8 +1848,8 @@ function SettingsPage(props: {
         {updateNote && <div className="form-note">{updateNote}</div>}
       </div>
 
-      <details className="help-panel">
-        <summary>高级设置（本机配置 / 同步开关）</summary>
+      <details className="help-panel" open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>高级设置（本机配置 / 外观 / 同步开关）</summary>
         <div className="block" style={{ marginTop: 12 }}>
           <h3>账号与同步</h3>
           <div className="setting-line"><span>{user ? '已登录：跨设备同步已启用' : '未登录：仅本机使用'}</span><span className="pill">{user ? '已启用' : '仅本机'}</span></div>
@@ -1956,8 +1880,6 @@ function SettingsPage(props: {
             <option value="dark">深色</option><option value="light">浅色</option><option value="auto">跟随系统</option></select></label>
           <label className="setting-line">默认倍速<select value={p.rate} onChange={(e) => update((d) => { d.preferences.rate = Number(e.target.value) }, ['preferences'])}>
             {[0.75, 1, 1.25, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
-          <label className="switch-line"><span>左右镜像布局（导航靠右）</span><input type="checkbox" checked={p.mirrorLayout !== false}
-            onChange={(e) => update((d) => { d.preferences.mirrorLayout = e.target.checked }, ['preferences'])} /></label>
           <label className="switch-line"><span>自动跳过片头片尾</span><input type="checkbox" checked={p.autoSkipIntro}
             onChange={(e) => update((d) => { d.preferences.autoSkipIntro = e.target.checked }, ['preferences'])} /></label>
           <label className="setting-line">播放内核（Windows）<select value={p.playerEngine === 'html5' ? 'html5' : 'auto'}

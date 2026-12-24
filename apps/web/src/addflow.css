@@ -159,12 +159,12 @@
   border: 1px solid rgba(255, 255, 255, .32); border-radius: 999px; background: rgba(8, 12, 18, .26);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
-.vh-hero-actions { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px; }
+.vh-hero-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; }
 .vh-hero-play, .vh-hero-more { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 42px; padding: 0 20px; border-radius: 999px; font-family: inherit; font-size: 14px; font-weight: 600;
-  cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.vh-hero-play { background: #fff; color: #111; border: none; }
-.vh-hero-more { background: rgba(255, 255, 255, .16); color: #fff; border: 1px solid rgba(255, 255, 255, .18);
+  height: 40px; padding: 0 24px; border-radius: 10px; font-family: inherit; font-size: 14px; font-weight: 700;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .18s ease, background .18s ease; }
+.vh-hero-play { background: #14c4ba; color: #04201f; border: none; }
+.vh-hero-more { background: rgba(28, 34, 44, .58); color: #fff; border: 1px solid rgba(255, 255, 255, .2);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 
 /* 设置子页外层：移动端不产生盒子，保持原有全屏子页；桌面端在 desktop.css 中改为遮罩网格 */

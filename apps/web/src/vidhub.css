@@ -42,7 +42,7 @@ body { background: var(--vh-bg); }
   position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
   z-index: 40; width: min(calc(100% - 32px), 488px); height: 62px;
   display: flex; align-items: center; justify-content: space-around;
-  background: rgba(72, 72, 74, .88); backdrop-filter: blur(24px);
+  background: rgba(40, 42, 46, .94); backdrop-filter: blur(24px);
   border: 1px solid rgba(255, 255, 255, .07); border-radius: 34px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
 }
@@ -78,13 +78,18 @@ body { background: var(--vh-bg); }
 
 /* ---------- 首页轮播 ---------- */
 .vh-hero { position: relative; min-height: 430px; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 20px 10px; }
-.vh-hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center 30%; opacity: .55; mask-image: linear-gradient(to bottom, #000 25%, rgba(0, 0, 0, .6) 62%, transparent 100%); }
-.vh-hero-info { position: relative; text-align: center; padding-top: 190px; }
+.vh-hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center 26%; opacity: .88; mask-image: linear-gradient(to bottom, #000 0%, #000 44%, rgba(0, 0, 0, .72) 72%, transparent 100%); }
+.vh-hero-info { position: relative; z-index: 2; text-align: center; padding-top: 148px; }
 .vh-hero-title { font-size: 30px; font-weight: 800; letter-spacing: 1px; margin: 0 0 10px; text-shadow: 0 2px 20px rgba(0, 0, 0, .8); }
 .vh-hero-meta { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: #e5e5ea; margin-bottom: 10px; }
 .vh-hero-meta .pill { background: rgba(255, 255, 255, .16); border-radius: 4px; padding: 1px 6px; font-size: 11px; }
-.vh-hero-overview { color: #c7c7cc; font-size: 12.5px; line-height: 1.6; margin: 0 auto 14px; max-width: 440px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.hero-dots { justify-content: center; display: flex; gap: 6px; margin: 4px 0 10px; position: relative; }
+.vh-hero-actions { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 2px 0 0; position: relative; z-index: 3; }
+.vh-hero-play, .vh-hero-more { height: 38px; padding: 0 24px; border-radius: 999px; font-size: 13.5px; font-weight: 700; font-family: inherit; cursor: pointer; border: none; display: inline-flex; align-items: center; justify-content: center; }
+.vh-hero-play { background: #14c4ba; color: #04201f; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
+.vh-hero-more { background: rgba(44, 44, 46, .72); color: #fff; border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.vh-hero-hint { display: none; }
+.vh-hero-overview { color: #d5d8de; font-size: 12.5px; line-height: 1.6; margin: 0 auto 14px; max-width: 440px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.hero-dots { justify-content: center; display: flex; gap: 6px; margin: 12px 0 6px; position: relative; left: auto; right: auto; top: auto; bottom: auto; padding: 0; }
 .hero-dots .dot { width: 6px; height: 6px; border-radius: 50%; border: none; background: rgba(255, 255, 255, .35); padding: 0; }
 .hero-dots .dot.active { background: #fff; width: 16px; border-radius: 4px; }
 .vh-row { margin: 16px 0 0; }

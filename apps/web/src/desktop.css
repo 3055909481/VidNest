@@ -1003,14 +1003,16 @@
   transition: opacity .18s ease, transform .18s ease;
 }
 :root[data-platform="desktop"] .home .vh-continue:hover .vh-play-badge { opacity: 1; transform: scale(1); }
-:root[data-platform="desktop"] .home .vh-continue-info {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+:root[data-platform="desktop"] .home .vh-continue-info,
+:root[data-platform="desktop"] .vh-continue-info {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
   padding: 10px 2px 0;
 }
-:root[data-platform="desktop"] .home .vh-continue-info strong {
-  font-size: 13.5px; font-weight: 600; color: var(--d-text);
+:root[data-platform="desktop"] .vh-continue-info strong {
+  width: 100%; font-size: 13.5px; font-weight: 600; color: var(--d-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+:root[data-platform="desktop"][data-theme="light"] .vh-continue-info small { color: #475569; font-size: 12px; }
 :root[data-platform="desktop"] .home .vh-continue-info small { color: var(--d-muted); font-size: 11.5px; flex: none; }
 :root[data-platform="desktop"] .home .vh-continue-bar { height: 3px; background: rgba(255, 255, 255, .22); }
 :root[data-platform="desktop"] .home .vh-continue-bar i { background: var(--d-teal-bright); }
@@ -1070,7 +1072,7 @@
 }
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row { margin-top: -64px; }
 
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-info { padding-bottom: clamp(42px, 6vh, 64px); }
+
 
 /* ==========================================================================
    悬浮顶栏 + 液态玻璃设计系统（AinanPlayer 布局参考，玻璃质感升级）
@@ -1946,8 +1948,7 @@
    Hero 宽 100vw+48px 对称出血，超出部分由 html overflow-x:clip 裁掉，
    与分辨率/DPR 无关，任何窗口宽度都贴满右缘。 */
 :root[data-platform="desktop"] .home > .vh-hero {
-  width: calc(100vw + 48px);
-  margin-left: calc(50% - 50vw - 24px);
+  width: 100%; margin-left: 0;
 }
 
 /* ==========================================================================
@@ -1958,7 +1959,7 @@
 .tv-brand-group, .tv-actions, .tv-navrow { display: none; }
 :root[data-platform="desktop"] .topbar {
   left: 0 !important; height: 64px; min-height: 64px; flex-wrap: nowrap; align-items: center;
-  gap: 20px; padding: 0 32px; margin: 0;
+  gap: 20px; padding: 0 clamp(32px, 4vw, 56px); margin: 0;
   background: rgba(10, 13, 18, .76);
   backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
   border-bottom: 1px solid var(--d-line);
@@ -2087,3 +2088,57 @@
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-overview { color: #374151 !important; text-shadow: none !important; }
 :root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot { background: rgba(15, 23, 42, .22); }
 :root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot.active { background: #0a8079; }
+
+
+/* ---------- 批次二 P1：Hero 左参考线、主按钮品牌色、桌面文件源网格化 ---------- */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
+  padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px);
+  padding-bottom: clamp(124px, 14.5vh, 156px);
+  width: min(660px, 56vw); max-width: none;
+}
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-info { padding-bottom: clamp(124px, 14.5vh, 156px); }
+:root[data-platform="desktop"] .home .vh-row-head { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
+:root[data-platform="desktop"] .home .row-scroll { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
+:root[data-platform="desktop"] .home .vh-cat-tiles { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
+:root[data-platform="desktop"] .home > .vh-hero .hero-dots { right: clamp(32px, 4vw, 56px); }
+
+/* Hero 主按钮统一品牌青 + 深墨字（7.82:1），次按钮清透毛玻璃 */
+:root[data-platform="desktop"] .home .vh-hero-play,
+:root[data-platform="desktop"] .vh-hero-play {
+  background: #14c4ba !important; color: #04201f !important; border: none;
+  border-radius: 10px; padding: 0 28px; box-shadow: 0 10px 26px rgba(20, 196, 186, .24);
+}
+:root[data-platform="desktop"] .home .vh-hero-play:hover { background: #2fd6cc !important; transform: translateY(-1px); }
+:root[data-platform="desktop"] .home .vh-hero-more { border-radius: 10px; padding: 0 24px; }
+
+/* 分段控件未激活文字色跟随语义 muted，深浅主题均清晰 */
+:root[data-platform="desktop"] .tv-subseg button { color: var(--d-muted); }
+:root[data-platform="desktop"] .tv-subseg button.on { color: #fff; }
+:root[data-platform="desktop"][data-theme="light"] .tv-subseg button { color: #475569; }
+:root[data-platform="desktop"][data-theme="light"] .tv-subseg button.on { color: #0f172a; }
+
+/* 桌面文件源：由通栏窄行改为响应式卡片网格（移动端仍保留原分组列表） */
+:root[data-platform="desktop"] .sources-page .vh-group {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px;
+  background: transparent; border: none; border-radius: 0; overflow: visible; padding: 0;
+}
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item {
+  background: var(--d-card); border: 1px solid var(--d-line); border-radius: 14px;
+  padding: 16px 18px; align-items: center; transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item:hover { background: var(--d-card-bg); border-color: rgba(20, 196, 186, .36); transform: translateY(-1px); }
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev {
+  width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 16px; color: var(--d-muted);
+}
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev:hover { background: var(--d-hover); color: var(--d-text); }
+
+:root[data-platform="desktop"] .home .vh-hero-actions { justify-content: flex-start; align-items: center; margin: 0; }
+
+/* 浅色 Hero 次按钮：白玻璃底深墨字，避免深灰块突兀 */
+:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more {
+  background: rgba(255, 255, 255, .76); color: #0f172a; border-color: rgba(15, 23, 42, .12);
+}
+:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more:hover { background: #ffffff; }
+/* 发现页继续观看卡固定舒适宽度 */
+:root[data-platform="desktop"] .vh-discover .vh-continue { flex: 0 0 300px; }

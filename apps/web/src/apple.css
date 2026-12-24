@@ -89,7 +89,7 @@ button:active { transform: scale(.97); }
   padding: 7px 16px; font-size: 13px; font-weight: 500; white-space: nowrap;
 }
 .vh-segmented button.on { background: rgba(255,255,255,.14); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.22); font-weight: 600; }
-:root[data-theme="light"] .vh-segmented button { color: #6b7280; }
+:root[data-theme="light"] .vh-segmented button { color: #475569; }
 :root[data-theme="light"] .vh-segmented button.on { background: #fff; color: #111827; }
 
 /* ---------- 快捷键提示层 ---------- */
@@ -190,7 +190,7 @@ button:active { transform: scale(.97); }
 .vh-dialog-actions button.primary { background: var(--apple-accent-dark); color: #fff; font-weight: 600; }
 
 /* 手机端 5 Tab：缩小图标与字号，保证「影视服务器」不挤压 */
-:root[data-platform="mobile"] .tabbar .tab { font-size: 9px; gap: 2px; padding: 5px 0; }
+:root[data-platform="mobile"] .tabbar .tab { font-size: 11px; gap: 3px; padding: 6px 0; }
 :root[data-platform="mobile"] .tabbar .tab-icon { font-size: 17px; }
 :root[data-platform="mobile"] .tabbar .tab span:last-child { white-space: nowrap; }
 
