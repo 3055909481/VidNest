@@ -788,8 +788,8 @@ export default function App() {
           </>
         )}
         <div className="tv-actions">
-          <span className="tv-clock">{new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
           <span className="side-mark">V</span><span className="tv-brand">VidRidge</span>
+          <span className="tv-clock">{new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
           <span className="vh-spacer" />
           <button className="tv-source" title="切换来源" onClick={() => setMenu('account')}>⇅ {activeName}</button>
           <button className="tv-icon" title="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={21} /><span>搜索</span></button>
