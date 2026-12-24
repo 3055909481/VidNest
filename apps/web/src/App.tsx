@@ -1515,11 +1515,6 @@ function HomePage(props: {
         </section>
       ))}
 
-      <section className="vh-row">
-        <div className="vh-row-head"><h2>我的媒体</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>
-        <ScrollRow>{homeRowItems(dedupeBrowseItems(all), 14).map(poster)}</ScrollRow>
-      </section>
-
       {visible.map((sec) => {
         // 分类行由真实 genres 动态生成；内置的电影/电视剧/动画等仅在无对应动态分类时补充，避免重复
         if (sec.id === 'recent' || sec.id === 'movies' || sec.id === 'shows' || genreNames.has(sec.label)) return null
