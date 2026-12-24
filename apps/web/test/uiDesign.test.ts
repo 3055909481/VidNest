@@ -52,6 +52,32 @@ test('UI 红线：Hero 轮播保持纯展示无播放/详情按钮，点击进�
   assert.ok(app.includes('onClick={() => { if (skipHeroClick.current) { skipHeroClick.current = false; return } onOpen(hero) }'), '点击 Hero 应直接进入详情 onOpen(hero)')
 })
 
+test('UI 红线：桌面轮播多图常驻叠放做真交叉溶解，通铺到顶且移动端只显示当前图', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('heroes.map((h, i) => ('), 'Hero 背景应按 heroes 全量挂载以保留旧图参与渐隐')
+  assert.ok(app.includes("'vh-hero-bg vh-hero-item is-active'"), '当前轮播项应带 vh-hero-item is-active 类')
+  assert.equal(app.includes('vh-hero-bg-soft'), false, '不应再渲染多余的 vh-hero-bg-soft 副本层')
+  assert.ok(/(^|\n)\.vh-hero-item:not\(\.is-active\) \{ display: none; \}/m.test(d), '非桌面端必须裸规则隐藏非当前轮播图')
+  const activeRule = d.match(/\.home > \.vh-hero \.vh-hero-bg\.vh-hero-item\.is-active \{[^}]+\}/)?.[0] || ''
+  assert.ok(activeRule.includes('opacity: 1') && activeRule.includes('transition-duration: .72s'), '当前轮播图应有 .72s 透明度渐显过渡')
+  const baseRule = d.match(/\.home > \.vh-hero \.vh-hero-bg\.vh-hero-item \{[^}]+\}/)?.[0] || ''
+  assert.ok(baseRule.includes('display: block') && baseRule.includes('animation: none') && baseRule.includes('transition-delay: .8s'), '桌面非当前图应常驻底层延迟归零，关闭 vhHeroIn 闪烁动画')
+  assert.ok(d.includes('.home > .vh-hero { isolation: isolate; margin-top: 0; border-radius: 0; }'), 'Hero 应建立层叠上下文并顶到视口顶边 0 圆角')
+})
+
+test('UI 红线：桌面主页顶栏按钮 hover 底色统一且带微动效与按压回弹', () => {
+  const d = readSrc('desktop.css')
+  assert.ok(d.includes('--tb-hover-bg: rgba(255, 255, 255, .13);') && d.includes('--tb-hover-bg: rgba(15, 23, 42, .08);'), '应定义深/浅主题统一的 --tb-hover-bg Token')
+  assert.ok(d.includes(':is(.tv-qbtn, .tv-source, .tv-icon, .tv-mirror-btn, .tv-tab, .tv-subtab):not(.active):not(:active):hover'), '非激活顶栏按钮应共享同一条 hover 规则')
+  assert.ok(d.includes('.topbar .tv-brand-mark:not(:active):hover'), '品牌 Logo 按钮也应有统一 hover 反馈')
+  assert.ok(d.includes('transform: translateY(-1.5px);'), 'hover 应有统一微抬升动效')
+  assert.ok(d.includes('transform: translateY(0) scale(.95);'), '按压 :active 应有 scale(.95) 回弹')
+  assert.ok(d.includes('.tv-source:hover .tv-caret { transform: rotate(180deg);'), '来源按钮 hover 应有箭头翻转微动效')
+  assert.ok(d.includes('.tv-icon-refresh:hover .tv-glyph'), '刷新按钮 hover 应有旋转动效')
+  assert.ok(d.includes('button:focus:not(:focus-visible)'), '统一 hover 后仍须保留鼠标焦点无粗框修复')
+})
+
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
   const app = readSrc('App.tsx')
   assert.ok(app.includes('{fmtClock(pos)} / {fmtClock(dur)}'), '继续观看时间应使用 fmtClock')

@@ -864,7 +864,7 @@ export default function App() {
             </button>
             <div className="tv-actions" role="toolbar" aria-label="快捷操作">
               <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /></button>
-              <button type="button" className="tv-icon" title="刷新首页" aria-label="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span></button>
+              <button type="button" className="tv-icon tv-icon-refresh" title="刷新首页" aria-label="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span></button>
               <button type="button" className="tv-icon" title="媒体管理" aria-label="媒体管理" onClick={() => switchTab('sources')}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
               </button>
@@ -1426,8 +1426,11 @@ function HomePage(props: {
           const th = heroes[ti]
           return th ? <div className="vh-hero-bg vh-hero-bg-next" data-dir={dragDir} style={{ backgroundImage: `url(${backdropOf(th)})` }} /> : null
         })()}
-        <div key={hero.id} className="vh-hero-bg" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
-        <div key={`soft-${hero.id}`} className="vh-hero-bg vh-hero-bg-soft" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />
+        {heroes.map((h, i) => (
+          <div key={`${h.id}-${i}`} aria-hidden="true"
+            className={i === (((heroIndex % heroes.length) + heroes.length) % heroes.length) ? 'vh-hero-bg vh-hero-item is-active' : 'vh-hero-bg vh-hero-item'}
+            style={{ backgroundImage: `url(${backdropOf(h)})` }} />
+        ))}
         <div className="vh-hero-shade" aria-hidden="true" />
         {heroes.length > 1 && <>
           <button type="button" className="vh-hero-arrow prev" aria-label="上一张"
