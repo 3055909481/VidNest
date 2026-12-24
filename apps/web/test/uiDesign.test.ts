@@ -171,8 +171,10 @@ test('UI 红线：播放器支持真正的下一集/播放列表选集抽屉与�
   assert.ok(pv.includes("onSwitchRef.current(nx)"), '剧集播完应自动连播下一集')
   assert.ok(pv.includes('engineRef.current?.seek(startMs)'), '断点续播应在内核加载后 seek 到 startMs')
   assert.ok(pv.includes('vp-ep-item') && pv.includes('playlistItemLabel'), '播放列表项应展示 剧名 第X季 第Y集 - 集名')
-  assert.ok(d.includes('.vh-player-panel.vp-drawer') && d.includes('left: 0; right: auto'), '桌面选集/设置抽屉应位于左侧滑出')
+  assert.ok(d.includes('.vh-player-panel.vp-drawer') && d.includes('right: 0; left: auto'), '桌面右侧按钮组打开的选集/设置抽屉应在右侧滑出（与按钮同侧）')
   assert.ok(d.includes('.vp-ep-item.current') && d.includes('background: #ffffff; color: #121417'), '当前播放项应为白底黑字并带勾选标识')
+  assert.ok(pv.includes('openPopup(\'speed\', \'right\'') && pv.includes('vp-pop-left') && pv.includes('vp-pop-right'), '浮动弹窗应跟随触发按钮所在侧（右侧按钮弹右侧、左侧按钮弹左侧）')
+  assert.ok(d.includes('.vh-player-popup.vp-pop-right') && d.includes('.vh-player-popup.vp-pop-left'), 'CSS 应同时提供弹窗左/右两侧定位规则')
 })
 
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {

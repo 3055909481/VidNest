@@ -71,6 +71,8 @@ export default function PlayerView(props: Props) {
   const [controls, setControls] = useState(true)
   const [locked, setLocked] = useState(false)
   const [popup, setPopup] = useState<'quality' | 'speed' | 'chapters' | 'more' | null>(null)
+  const [popupSide, setPopupSide] = useState<'left' | 'right'>('right')
+  const [popupPos, setPopupPos] = useState<{ left?: number; right?: number }>({ right: 24 })
   const [panel, setPanel] = useState<'playlist' | 'video' | 'audio' | 'subtitle' | 'danmaku' | null>(null)
   const [aspect, setAspect] = useState<'默认' | '拉伸' | '填充' | '16:9' | '4:3'>('默认')
   const [autoSkip, setAutoSkip] = useState(!!autoSkipIntro)
@@ -414,7 +416,21 @@ export default function PlayerView(props: Props) {
     return () => { document.head.removeChild(style) }
   }, [subStyle])
 
-  const openPopup = (p: typeof popup) => { setPopup(popup === p ? null : p); setPanel(null); touch() }
+  const openPopup = (p: typeof popup, side: 'left' | 'right' = 'right', anchor?: HTMLElement | null) => {
+    if (popup === p) { setPopup(null) }
+    else {
+      setPopup(p)
+      setPopupSide(side)
+      if (anchor) {
+        const r = anchor.getBoundingClientRect()
+        setPopupPos(side === 'right'
+          ? { right: Math.max(16, Math.round(window.innerWidth - r.right)) }
+          : { left: Math.max(16, Math.round(r.left)) })
+      }
+    }
+    setPanel(null)
+    touch()
+  }
   const openPanel = (p: typeof panel) => { setPanel(panel === p ? null : p); setPopup(null); touch() }
 
   // ---------- 触屏手势：双击快进 / 左右滑进度 / 左音量 / 右亮度 ----------
@@ -732,7 +748,7 @@ export default function PlayerView(props: Props) {
         <div className="vp-top-right">
           <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); void screenshot() }} aria-label="截图" title="截图 (S)"><IconCamera size={19} /></button>
           {engineKind !== 'mpv' && <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); void pip() }} aria-label="画中画" title="画中画 (P)"><IconPip size={19} /></button>}
-          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); openPopup('more') }} aria-label="更多" title="更多">
+          <button className="vp-btn vp-glass" onClick={(e) => { e.stopPropagation(); openPopup('more', 'right', e.currentTarget) }} aria-label="更多" title="更多">
             <IconMore size={20} />
           </button>
         </div>
@@ -786,7 +802,7 @@ export default function PlayerView(props: Props) {
           {/* 右侧顺序：1.0x → 视频 → 音频 → 字幕 → 弹幕 → 选集 → 音量 → ··· → 全屏 */}
           <div className="vp-group vp-group-right">
             <button type="button" className={`vp-pill vp-dsk ${popup === 'speed' ? 'on' : ''}`} title="倍速 ( [ / ] )"
-              onClick={(e) => { e.stopPropagation(); openPopup('speed') }}>
+              onClick={(e) => { e.stopPropagation(); openPopup('speed', 'right', e.currentTarget) }}>
               {formatRate(speed)}
             </button>
             <button type="button" className={`vp-pill vp-dsk ${panel === 'video' ? 'on' : ''}`}
@@ -829,7 +845,7 @@ export default function PlayerView(props: Props) {
                   onChange={(e) => onVolumeInput(Number(e.target.value))} onClick={(e) => e.stopPropagation()} />
               </div>
             </div>
-            <button type="button" className="vp-btn vp-dsk-more vp-dsk-only" onClick={(e) => { e.stopPropagation(); openPopup('more') }}
+            <button type="button" className="vp-btn vp-dsk-more vp-dsk-only" onClick={(e) => { e.stopPropagation(); openPopup('more', 'right', e.currentTarget) }}
               aria-label="更多播放设置" title="更多（章节 / 版本 / 下载 / 快捷键）">
               <IconMore size={21} />
             </button>
@@ -845,7 +861,10 @@ export default function PlayerView(props: Props) {
         <IconLock size={16} /> 点击解锁
       </button>}
 
-      {popup && <div className="vh-player-popup vp-popup" onClick={(e) => e.stopPropagation()}>
+      {popup && (
+        <div className={`vh-player-popup vp-popup ${popupSide === 'left' ? 'vp-pop-left' : 'vp-pop-right'}`}
+          style={popupSide === 'left' ? { left: popupPos.left ?? 24, right: 'auto' } : { right: popupPos.right ?? 24, left: 'auto' }}
+          onClick={(e) => e.stopPropagation()}>
         {popup === 'quality' && <>
           <div className="vh-popup-head">资源</div>
           {variants.length ? variants.map((v) => (
@@ -873,7 +892,7 @@ export default function PlayerView(props: Props) {
         </>}
         {popup === 'more' && <>
           <div className="vh-popup-head">更多</div>
-          <button className="vh-popup-item" onClick={() => openPopup('chapters')}>章节 / 跳过片头</button>
+          <button className="vh-popup-item" onClick={() => openPopup('chapters', popupSide)}>章节 / 跳过片头</button>
           {variants.length > 1 && <button className="vh-popup-item" onClick={() => switchVariant(1)}>切换资源版本（共 {variants.length} 个）</button>}
           <button className="vh-popup-item" onClick={() => openPanel('video')}>视频设置（比例 / 片头）</button>
           <button className="vh-popup-item" onClick={() => openPanel('audio')}>音频设置</button>
@@ -883,7 +902,8 @@ export default function PlayerView(props: Props) {
           <button className="vh-popup-item" onClick={() => { setPopup(null); onDownload?.() }}>下载当前影片</button>
           <button className="vh-popup-item" onClick={() => { setPopup(null); setHelpOpen(true) }}>快捷键提示（?）</button>
         </>}
-      </div>}
+        </div>
+      )}
       <input ref={subInput} type="file" accept=".srt,.vtt,.ass,.ssa" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void loadSubtitle(f); e.target.value = '' }} />
       <input ref={dmInput} type="file" accept=".xml,.json" hidden
