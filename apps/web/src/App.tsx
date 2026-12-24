@@ -823,7 +823,7 @@ export default function App() {
               <button key={id} className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
             ))}
           </nav>
-          {tab === 'home' && (
+          {tab === 'home' && !searchOpen && !section && (
             <div className="vh-segmented tv-subseg" role="tablist" aria-label="媒体库视图">
               <button role="tab" aria-selected={!homeFav} className={!homeFav ? 'on' : ''} onClick={() => setHomeFav(false)}>首页</button>
               <button role="tab" aria-selected={homeFav} className={homeFav ? 'on' : ''} onClick={() => setHomeFav(true)}>收藏</button>
@@ -869,7 +869,7 @@ export default function App() {
       <button className="vh-side-toggle" title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
         onClick={() => setSidebarCollapsed((v) => !v)}><IconPanelLeft size={16} /></button>
 
-      <main className={`content tab-${tab}`}>
+      <main className={`content tab-${tab}${tab === 'home' && !searchOpen && !section ? ' is-fullbleed' : ''}`}>
         {searchOpen ? (
           <SearchPage query={search} onQuery={doSearch} items={items} history={history}
             servers={cfg.media_servers} excluded={excludedServers}

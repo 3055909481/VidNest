@@ -22,6 +22,10 @@
   --d-teal: var(--amb-accent, #10b9b0);
   --d-teal-bright: var(--amb-accent-bright, #2fd6cc);
   --d-teal-soft: var(--amb-accent-soft, rgba(16, 185, 176, .14));
+  --brand: #14c4ba;
+  --brand-hover: #2fd6cc;
+  --on-brand: #04201f;
+  --brand-strong: #0a8079;
   --d-shadow: 0 18px 50px rgba(0, 0, 0, .45);
   --d-page-max: 1480px;
   /* 让仍在使用 --vh-* 的组件自动继承桌面配色 */
@@ -56,6 +60,10 @@
   --d-teal: var(--amb-accent, #0e9e96);
   --d-teal-bright: var(--amb-accent-bright, #0b8c84);
   --d-teal-soft: var(--amb-accent-soft, rgba(14, 158, 150, .1));
+  --brand: #0a8079;
+  --brand-hover: #097770;
+  --on-brand: #ffffff;
+  --brand-strong: #0a8079;
   --d-shadow: 0 18px 50px rgba(15, 23, 42, .12);
   --vh-bg: var(--d-bg);
   --vh-card: var(--d-card);
@@ -302,10 +310,8 @@
   height: 38px; padding: 0 18px; border-radius: 10px; border: 1px solid transparent;
   font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; font-family: inherit;
 }
-.d-btn.primary { background: #14c4ba; color: #04201f; box-shadow: 0 6px 18px rgba(20, 196, 186, .2); }
-:root[data-theme="light"] .d-btn.primary { background: #0a8079; color: #fff; }
-:root[data-platform="desktop"] .primary { background: #14c4ba; border-color: transparent; color: #04201f; }
-:root[data-platform="desktop"][data-theme="light"] .primary { background: #0a8079; border-color: transparent; color: #fff; }
+.d-btn.primary { background: var(--brand); color: var(--on-brand); box-shadow: 0 6px 18px rgba(20, 196, 186, .2); }
+:root[data-theme="light"] .d-btn.primary { background: var(--brand); color: var(--on-brand); }
 .d-btn.primary:hover { filter: brightness(1.08); }
 .d-btn.ghost { background: var(--d-surface-2); border-color: var(--d-line); color: var(--d-text); }
 .d-btn.ghost:hover { background: var(--d-hover); }
@@ -531,11 +537,11 @@
   border: 1px solid var(--d-line);
 }
 :root[data-platform="desktop"] .wizard-body .form-actions button.primary {
-  background: var(--d-teal); color: #fff; border-color: transparent;
-  box-shadow: 0 6px 18px rgba(16, 185, 176, .2);
+  background: var(--brand); color: var(--on-brand); border-color: transparent;
+  box-shadow: 0 6px 18px rgba(20, 196, 186, .2);
 }
 :root[data-platform="desktop"] .wizard-body .form-actions button:hover { background: var(--d-hover); filter: none; }
-:root[data-platform="desktop"] .wizard-body .form-actions button.primary:hover { background: var(--d-teal); filter: brightness(1.08); }
+:root[data-platform="desktop"] .wizard-body .form-actions button.primary:hover { background: var(--brand); filter: brightness(1.06); }
 /* 头部已提供「下一步 / 完成」主操作时，桌面端不再重复底部按钮 */
 :root[data-platform="desktop"] .wizard-body.flow-form .form-actions,
 :root[data-platform="desktop"] .wizard-body.flow-confirm .form-actions { display: none; }
@@ -763,11 +769,11 @@
 :root[data-platform="desktop"] .vh-subgroup-title { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 14px 4px 8px; }
 :root[data-platform="desktop"] .vh-subnote { font-size: 12px; }
 :root[data-platform="desktop"] .vh-stat { background: var(--d-field); border-radius: 10px; padding: 14px 6px; }
-:root[data-platform="desktop"] .vh-bigbtn { border-radius: 12px; padding: 13px; font-size: 14px; background: #14c4ba; color: #04201f; }
+:root[data-platform="desktop"] .vh-bigbtn { border-radius: 12px; padding: 13px; font-size: 14px; background: var(--brand); color: var(--on-brand); }
 
 /* ---------- 通用控件在桌面端统一 ---------- */
-:root[data-platform="desktop"] .primary { background: #14c4ba; border-color: transparent; color: #04201f; }
-:root[data-platform="desktop"][data-theme="light"] .primary { background: #0a8079; border-color: transparent; color: #fff; }
+:root[data-platform="desktop"] .primary { background: var(--brand); border-color: transparent; color: var(--on-brand); }
+:root[data-platform="desktop"][data-theme="light"] .primary { background: var(--brand); border-color: transparent; color: var(--on-brand); }
 :root[data-platform="desktop"] .link,
 :root[data-platform="desktop"] .vh-quick-icon,
 :root[data-platform="desktop"] .vh-import-running { color: var(--d-teal-bright); }
@@ -822,7 +828,7 @@
 /* ==========================================================================
    首页：Netflix 式全幅 Hero + 流媒体横行
    ========================================================================== */
-:root[data-platform="desktop"] .content.tab-home { padding-top: 0; }
+:root[data-platform="desktop"] .content.tab-home.is-fullbleed { padding-top: 0; }
 
 /* 首页顶栏：位于 hero 上方时透明渐隐，滚动后恢复毛玻璃 */
 :root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] {
@@ -1273,7 +1279,7 @@
 :root[data-platform="desktop"] .content {
   margin-left: 0 !important; padding: 88px 0 56px; max-width: none; width: auto;
 }
-:root[data-platform="desktop"] .content.tab-home { padding-top: 0; }
+:root[data-platform="desktop"] .content.tab-home.is-fullbleed { padding-top: 0; }
 :root[data-platform="desktop"][data-sidebar="collapsed"] .content { margin-left: 0 !important; }
 :root[data-platform="desktop"] .vh-menu-mask { left: 0 !important; width: 100% !important; }
 :root[data-platform="desktop"] .vh-menu { top: 78px; right: 20px; }
@@ -1646,7 +1652,7 @@
    ========================================================================== */
 
 /* Hero 直接铺满窗口（贴顶、贴边、无边框），顶栏胶囊悬浮在背景上 */
-:root[data-platform="desktop"] .content.tab-home { padding-top: 0 !important; }
+:root[data-platform="desktop"] .content.tab-home.is-fullbleed { padding-top: 0 !important; }
 :root[data-platform="desktop"] .home { padding-left: 0; padding-right: 0; }
 :root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] {
   box-shadow: none !important;
@@ -1952,30 +1958,19 @@
 }
 
 /* ==========================================================================
-   桌面单行顶栏（UI 评审 P0/P1 重构，替代原 TV 三行复刻段）
-   左：品牌 + 来源库切换 | 中：4 项主导航 +（首页时）首页/收藏分段控件 | 右：4 个工具图标
-   高度固定 64px，「首页/收藏」不再占第三行，Hero 文案无需让位给 170px 高顶栏。
+   桌面单行顶栏与 Hero 规范（UI 评审收敛版 · 替代历史 TV 复刻与多轮胶囊补丁）
+   结构：左品牌+来源库 | 中主导航(4项)+首页/收藏分段 | 右 4 工具图标；固定高 64px
    ========================================================================== */
 .tv-brand-group, .tv-actions, .tv-navrow { display: none; }
 :root[data-platform="desktop"] .topbar {
   left: 0 !important; height: 64px; min-height: 64px; flex-wrap: nowrap; align-items: center;
-  gap: 20px; padding: 0 clamp(32px, 4vw, 56px); margin: 0;
-  background: rgba(10, 13, 18, .76);
-  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border-bottom: 1px solid var(--d-line);
-}
-:root[data-platform="desktop"] .topbar[data-scrolled="1"],
-:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] {
-  background: rgba(10, 13, 18, .82) !important;
+  gap: 20px; padding: 0 clamp(32px, 4vw, 56px); margin: 0; z-index: 56;
+  background: rgba(10, 13, 18, .84) !important;
   backdrop-filter: blur(22px) saturate(160%) !important; -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+  border-bottom: 1px solid var(--d-line); box-shadow: none;
 }
-:root[data-platform="desktop"][data-theme="light"] .topbar,
-:root[data-platform="desktop"][data-theme="light"] .topbar[data-scrolled="1"],
-:root[data-platform="desktop"][data-theme="light"] .topbar[data-tab="home"][data-scrolled="0"] {
-  background: rgba(250, 251, 253, .82) !important;
-  backdrop-filter: blur(22px) saturate(160%) !important; -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
-  border-bottom-color: var(--d-line) !important;
-  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+:root[data-platform="desktop"][data-theme="light"] .topbar {
+  background: rgba(250, 251, 253, .86) !important;
 }
 :root[data-platform="desktop"] .topbar .d-brand-pill,
 :root[data-platform="desktop"] .topbar .d-search-pill,
@@ -1986,15 +1981,11 @@
 :root[data-platform="desktop"] .topbar .vh-top-link,
 :root[data-platform="desktop"] .topbar .vh-spacer { display: none !important; }
 
-:root[data-platform="desktop"] .topbar .tv-brand-group {
-  display: flex; align-items: center; gap: 10px; flex: none; min-width: 0;
-}
-:root[data-platform="desktop"] .topbar .tv-brand-group .side-mark {
-  width: 30px; height: 30px; border-radius: 9px; font-size: 15px; flex: none;
-}
+:root[data-platform="desktop"] .topbar .tv-brand-group { display: flex; align-items: center; gap: 10px; flex: none; min-width: 0; }
+:root[data-platform="desktop"] .topbar .tv-brand-group .side-mark { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; flex: none; }
 :root[data-platform="desktop"] .tv-brand { font-size: 15.5px; font-weight: 700; letter-spacing: -.015em; color: var(--d-text); white-space: nowrap; }
 :root[data-platform="desktop"] .tv-source {
-  display: inline-flex; align-items: center; gap: 7px; max-width: 210px; margin-left: 4px;
+  display: inline-flex; align-items: center; gap: 7px; max-width: 200px; margin-left: 4px;
   background: var(--d-surface-2); border: 1px solid var(--d-line); color: var(--d-text);
   font-size: 12.5px; font-weight: 550; padding: 7px 11px; border-radius: 10px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; font-family: inherit;
@@ -2003,43 +1994,104 @@
 :root[data-platform="desktop"] .tv-caret { font-size: 10px; color: var(--d-muted); margin-left: 2px; }
 
 :root[data-platform="desktop"] .tv-navrow {
-  flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 14px;
-  min-width: 0; margin: 0;
+  flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 14px; min-width: 0; margin: 0;
 }
 :root[data-platform="desktop"] .tv-tabs { display: flex; align-items: center; gap: 4px; margin: 0; }
 :root[data-platform="desktop"] .tv-tab {
   background: transparent; border: none; cursor: pointer; color: var(--d-muted);
   font-size: 14px; font-weight: 500; padding: 7px 16px; border-radius: 10px; white-space: nowrap;
-  font-family: inherit; transition: background .16s ease, color .16s ease;
+  font-family: inherit; transform: none; transition: background .16s ease, color .16s ease;
 }
 :root[data-platform="desktop"] .tv-tab:hover { color: var(--d-text); background: var(--d-hover); }
 :root[data-platform="desktop"] .tv-tab.active { color: var(--d-teal-bright); font-weight: 600; background: var(--d-teal-soft); }
-:root[data-platform="desktop"][data-theme="light"] .tv-tab.active { color: #0a8079; background: rgba(10, 128, 121, .1); }
+:root[data-platform="desktop"][data-theme="light"] .tv-tab.active { color: var(--brand-strong); background: rgba(10, 128, 121, .1); }
+
 :root[data-platform="desktop"] .tv-subseg { flex: none; padding: 2px; border-radius: 9px; }
-:root[data-platform="desktop"] .tv-subseg button { padding: 4px 12px; font-size: 12px; border-radius: 7px; }
+:root[data-platform="desktop"] .tv-subseg button { padding: 4px 12px; font-size: 12px; border-radius: 7px; color: var(--d-muted); }
+:root[data-platform="desktop"] .tv-subseg button.on { color: #fff; }
+:root[data-platform="desktop"][data-theme="light"] .tv-subseg button { color: #475569; }
+:root[data-platform="desktop"][data-theme="light"] .tv-subseg button.on { color: #0f172a; }
 
 :root[data-platform="desktop"] .tv-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: none; margin: 0; width: auto; }
-:root[data-platform="desktop"] .tv-actions .tv-source { margin: 0; }
 :root[data-platform="desktop"] .tv-icon {
   display: grid; place-items: center; position: relative; width: 36px; height: 36px; padding: 0;
   background: transparent; border: 1px solid transparent; border-radius: 10px; cursor: pointer;
   color: var(--d-muted); transition: background .16s ease, color .16s ease, border-color .16s ease;
 }
 :root[data-platform="desktop"] .tv-icon:hover { background: var(--d-hover); color: var(--d-text); }
-:root[data-platform="desktop"] .tv-icon.active { color: var(--d-teal-bright); background: var(--d-teal-soft); border-color: transparent; }
-:root[data-platform="desktop"][data-theme="light"] .tv-icon.active { color: #0a8079; background: rgba(10, 128, 121, .1); }
+:root[data-platform="desktop"] .tv-icon.active { color: var(--d-teal-bright); background: var(--d-teal-soft); }
+:root[data-platform="desktop"][data-theme="light"] .tv-icon.active { color: var(--brand-strong); background: rgba(10, 128, 121, .1); }
 :root[data-platform="desktop"] .tv-icon span:last-child { display: none !important; }
-:root[data-platform="desktop"] .tv-icon .tv-glyph { font-size: 20px; line-height: 1; }
+:root[data-platform="desktop"] .tv-icon .tv-glyph { font-size: 20px; line-height: 1; transform: none !important; }
 :root[data-platform="desktop"] .tv-sep, :root[data-platform="desktop"] .tv-clock { display: none; }
 :root[data-platform="desktop"] .topbar .vh-menu { top: 64px; right: 24px; }
+
+/* 桌面旧侧边栏 / 胶囊 tabbar 隐藏；主导航只由 .topbar 承担 */
 :root[data-platform="desktop"] .tabbar,
 :root[data-platform="desktop"] .vh-side-toggle { display: none !important; }
+
+/* 页面垂直留白：非首页顶栏 64px + 32px 间距；首页 Hero 全幅出血 */
+:root[data-platform="desktop"] .content { padding-top: 96px; }
+:root[data-platform="desktop"] .content.tab-home.is-fullbleed { padding-top: 0 !important; }
 :root[data-platform="desktop"] .vh-row-head .link { color: var(--d-muted); font-size: 12.5px; }
 :root[data-platform="desktop"] .vh-row-head .link:hover { color: var(--d-text); }
 
-/* 非首页内容顶部只留 64px 顶栏 + 32px 呼吸空间（替代原 140px） */
-:root[data-platform="desktop"] .content { padding-top: 96px; }
-:root[data-platform="desktop"] .content.tab-home { padding-top: 0 !important; }
+/* Hero 文案：左参考线对齐顶栏与列表；底部为叠层首行留位 */
+:root[data-platform="desktop"] .home > .vh-hero { width: 100%; margin-left: 0; }
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info,
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-info {
+  width: min(660px, 56vw); max-width: none; margin-left: 0; margin-right: auto; align-self: flex-start;
+  padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px);
+  padding-bottom: clamp(124px, 14.5vh, 156px);
+  align-items: flex-start; text-align: left;
+}
+:root[data-platform="desktop"] .home .vh-hero-actions { justify-content: flex-start; align-items: center; gap: 12px; margin: 0; }
+:root[data-platform="desktop"] .home .vh-row-head,
+:root[data-platform="desktop"] .home .row-scroll,
+:root[data-platform="desktop"] .home .vh-cat-tiles { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
+:root[data-platform="desktop"] .home > .vh-hero .hero-dots { right: clamp(32px, 4vw, 56px); }
+
+/* Hero 双按钮与主按钮 Token 化 */
+:root[data-platform="desktop"] .home .vh-hero-play,
+:root[data-platform="desktop"] .vh-hero-play {
+  background: var(--brand) !important; color: var(--on-brand) !important; border: none;
+  border-radius: 10px; height: 44px; padding: 0 28px; box-shadow: 0 10px 26px rgba(20, 196, 186, .24);
+}
+:root[data-platform="desktop"] .home .vh-hero-play:hover { background: var(--brand-hover) !important; transform: translateY(-1px); }
+:root[data-platform="desktop"] .home .vh-hero-more { border-radius: 10px; height: 44px; padding: 0 24px; }
+
+/* 浅色主题 Hero：浅底渐变压层 + 深色文字 Token */
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-shade::before {
+  background: linear-gradient(90deg, rgba(243, 245, 249, .96) 0%, rgba(243, 245, 249, .86) 30%, rgba(243, 245, 249, .42) 56%, transparent 80%);
+}
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-title { color: #0f172a !important; text-shadow: none !important; }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-kicker { color: var(--brand-strong); text-shadow: none; }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-kicker::before { background: var(--brand-strong); }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta { color: #334155; text-shadow: none; }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta > span:first-child { color: #b45309; }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta .pill { color: #334155; background: rgba(15, 23, 42, .05); border-color: rgba(15, 23, 42, .14); }
+:root[data-platform="desktop"][data-theme="light"] .vh-hero-overview { color: #374151 !important; text-shadow: none !important; }
+:root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot { background: rgba(15, 23, 42, .22); }
+:root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot.active { background: var(--brand-strong); }
+:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more { background: rgba(255, 255, 255, .76); color: #0f172a; border-color: rgba(15, 23, 42, .12); }
+:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more:hover { background: #ffffff; }
+
+/* 桌面文件源：响应式卡片网格（移动端仍为分组列表） */
+:root[data-platform="desktop"] .sources-page .vh-group {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px;
+  background: transparent; border: none; border-radius: 0; overflow: visible; padding: 0;
+}
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item {
+  background: var(--d-card); border: 1px solid var(--d-line); border-radius: 14px;
+  padding: 16px 18px; align-items: center; transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item:hover { background: var(--d-card-bg); border-color: rgba(20, 196, 186, .36); transform: translateY(-1px); }
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev {
+  width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 16px; color: var(--d-muted);
+}
+:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev:hover { background: var(--d-hover); color: var(--d-text); }
+:root[data-platform="desktop"] .vh-discover .vh-continue { flex: 0 0 300px; }
 
 /* ==========================================================================
    Web 端「发现新版本，点击刷新」提示条（不打断播放、不自动 reload）
@@ -2068,77 +2120,6 @@
 :root[data-theme="light"] .vn-update-banner { background: rgba(255, 255, 255, .9); color: #14202e; border-color: rgba(15, 23, 42, .1); box-shadow: 0 14px 40px rgba(15, 23, 42, .16); }
 :root[data-theme="light"] .vn-update-dismiss { color: #64748b; }
 
-/* 桌面鼠标端不使用 macOS Dock 涟漪放大与 inline 标签挤压（评审 P1-1）；
-   --dock 变量保留兼容但不作用于任何 transform，避免相邻按钮位移与文字缩放发虚。 */
-:root[data-platform="desktop"] .tv-icon > svg,
-:root[data-platform="desktop"] .tv-icon > .tv-glyph,
-:root[data-platform="desktop"] .tv-tab,
-:root[data-platform="desktop"] .tv-subtab { transform: none !important; }
 
-/* ---------- 浅色主题 Hero：浅底渐变压层 + 深色文字（P0-2 对比度修复） ---------- */
-:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-shade::before {
-  background: linear-gradient(90deg, rgba(243, 245, 249, .96) 0%, rgba(243, 245, 249, .86) 30%, rgba(243, 245, 249, .42) 56%, transparent 80%);
-}
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-title { color: #0f172a !important; text-shadow: none !important; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-kicker { color: #0a8079; text-shadow: none; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-kicker::before { background: #0a8079; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta { color: #334155; text-shadow: none; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta > span:first-child { color: #b45309; }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-meta .pill { color: #334155; background: rgba(15, 23, 42, .05); border-color: rgba(15, 23, 42, .14); }
-:root[data-platform="desktop"][data-theme="light"] .vh-hero-overview { color: #374151 !important; text-shadow: none !important; }
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot { background: rgba(15, 23, 42, .22); }
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero .hero-dots .dot.active { background: #0a8079; }
-
-
-/* ---------- 批次二 P1：Hero 左参考线、主按钮品牌色、桌面文件源网格化 ---------- */
-:root[data-platform="desktop"] .home > .vh-hero .vh-hero-info {
-  padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px);
-  padding-bottom: clamp(124px, 14.5vh, 156px);
-  width: min(660px, 56vw); max-width: none;
-}
-:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-info { padding-bottom: clamp(124px, 14.5vh, 156px); }
-:root[data-platform="desktop"] .home .vh-row-head { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
-:root[data-platform="desktop"] .home .row-scroll { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
-:root[data-platform="desktop"] .home .vh-cat-tiles { padding-left: clamp(32px, 4vw, 56px); padding-right: clamp(32px, 4vw, 56px); }
-:root[data-platform="desktop"] .home > .vh-hero .hero-dots { right: clamp(32px, 4vw, 56px); }
-
-/* Hero 主按钮统一品牌青 + 深墨字（7.82:1），次按钮清透毛玻璃 */
-:root[data-platform="desktop"] .home .vh-hero-play,
-:root[data-platform="desktop"] .vh-hero-play {
-  background: #14c4ba !important; color: #04201f !important; border: none;
-  border-radius: 10px; padding: 0 28px; box-shadow: 0 10px 26px rgba(20, 196, 186, .24);
-}
-:root[data-platform="desktop"] .home .vh-hero-play:hover { background: #2fd6cc !important; transform: translateY(-1px); }
-:root[data-platform="desktop"] .home .vh-hero-more { border-radius: 10px; padding: 0 24px; }
-
-/* 分段控件未激活文字色跟随语义 muted，深浅主题均清晰 */
-:root[data-platform="desktop"] .tv-subseg button { color: var(--d-muted); }
-:root[data-platform="desktop"] .tv-subseg button.on { color: #fff; }
-:root[data-platform="desktop"][data-theme="light"] .tv-subseg button { color: #475569; }
-:root[data-platform="desktop"][data-theme="light"] .tv-subseg button.on { color: #0f172a; }
-
-/* 桌面文件源：由通栏窄行改为响应式卡片网格（移动端仍保留原分组列表） */
-:root[data-platform="desktop"] .sources-page .vh-group {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px;
-  background: transparent; border: none; border-radius: 0; overflow: visible; padding: 0;
-}
-:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item {
-  background: var(--d-card); border: 1px solid var(--d-line); border-radius: 14px;
-  padding: 16px 18px; align-items: center; transition: border-color .18s ease, background .18s ease, transform .18s ease;
-}
-:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item:hover { background: var(--d-card-bg); border-color: rgba(20, 196, 186, .36); transform: translateY(-1px); }
-:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev {
-  width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
-  font-size: 16px; color: var(--d-muted);
-}
-:root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev:hover { background: var(--d-hover); color: var(--d-text); }
-
-:root[data-platform="desktop"] .home .vh-hero-actions { justify-content: flex-start; align-items: center; margin: 0; }
-
-/* 浅色 Hero 次按钮：白玻璃底深墨字，避免深灰块突兀 */
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more {
-  background: rgba(255, 255, 255, .76); color: #0f172a; border-color: rgba(15, 23, 42, .12);
-}
-:root[data-platform="desktop"][data-theme="light"] .home .vh-hero-more:hover { background: #ffffff; }
-/* 发现页继续观看卡固定舒适宽度 */
-:root[data-platform="desktop"] .vh-discover .vh-continue { flex: 0 0 300px; }
+/* 桌面详情页主播放按钮收紧比例（替代 380px 宽移动端大胶囊） */
+:root[data-platform="desktop"] .vh-play-big { width: 260px; border-radius: 12px; padding: 13px 20px; font-size: 15px; background: var(--brand, #14c4ba); color: var(--on-brand, #04201f); }

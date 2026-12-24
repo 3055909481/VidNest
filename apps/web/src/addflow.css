@@ -116,14 +116,14 @@
 .srv-empty-icon { margin-bottom: 6px; }
 .srv-empty h2 { font-size: 19px; margin: 0; color: var(--vh-text); }
 .srv-empty p { color: var(--vh-muted); font-size: 13px; line-height: 1.75; margin: 0 0 10px; max-width: 420px; }
-.srv-empty-btn { background: var(--vh-teal); color: #fff; border: none; border-radius: 999px; padding: 12px 26px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.srv-empty-btn { background: var(--brand, #14c4ba); color: var(--on-brand, #04201f); border: none; border-radius: 999px; padding: 12px 26px; font-size: 15px; font-weight: 600; cursor: pointer; }
 .srv-empty-btn:hover { filter: brightness(1.06); }
 
 /* 服务器网格卡片内的品牌图标 */
 .vh-server-card .vh-sicon.srv-card-icon { width: auto; height: auto; background: transparent; margin-bottom: 12px; padding: 0; display: block; }
 .vh-server-card .srv-card-icon .srv-brand { width: 34px; height: 34px; display: grid; place-items: center; }
 .srv-list-actions { margin-top: 16px; }
-.srv-list-actions .primary { border: none; border-radius: 12px; padding: 11px 20px; font-size: 14px; font-weight: 600; cursor: pointer; background: var(--vh-teal); color: #fff; }
+.srv-list-actions .primary { border: none; border-radius: 12px; padding: 11px 20px; font-size: 14px; font-weight: 600; cursor: pointer; background: var(--brand, #14c4ba); color: var(--on-brand, #04201f); }
 
 
 /* ================= 添加流程共享骨架：移动端全屏页面 / 桌面端居中对话框（desktop.css 覆盖） ================= */

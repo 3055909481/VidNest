@@ -77,7 +77,15 @@ body { background: var(--vh-bg); }
 .vh-menu-head { padding: 12px 18px 6px; color: var(--vh-muted); font-size: 12px; }
 
 /* ---------- 首页轮播 ---------- */
-.vh-hero { position: relative; min-height: 430px; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 20px 10px; }
+.vh-hero { position: relative; min-height: 430px; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 20px 12px; border-radius: 18px; overflow: hidden; margin-left: 0; margin-right: 0; }
+:root[data-platform="mobile"] .vh-hero::after {
+  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(6, 8, 12, .16) 0%, rgba(6, 8, 12, .28) 38%, rgba(6, 8, 12, .78) 76%, rgba(6, 8, 12, .96) 100%);
+}
+:root[data-platform="mobile"] .vh-hero-title { color: #fff; }
+:root[data-platform="mobile"] .vh-hero-meta { color: #e5e7eb; position: relative; z-index: 2; }
+:root[data-platform="mobile"] .vh-hero-meta .pill { background: rgba(255, 255, 255, .16); color: #fff; }
+:root[data-platform="mobile"] .vh-hero-overview { color: #d6d9df; position: relative; z-index: 2; }
 .vh-hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center 26%; opacity: .88; mask-image: linear-gradient(to bottom, #000 0%, #000 44%, rgba(0, 0, 0, .72) 72%, transparent 100%); }
 .vh-hero-info { position: relative; z-index: 2; text-align: center; padding-top: 148px; }
 .vh-hero-title { font-size: 30px; font-weight: 800; letter-spacing: 1px; margin: 0 0 10px; text-shadow: 0 2px 20px rgba(0, 0, 0, .8); }
@@ -89,7 +97,7 @@ body { background: var(--vh-bg); }
 .vh-hero-more { background: rgba(44, 44, 46, .72); color: #fff; border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .vh-hero-hint { display: none; }
 .vh-hero-overview { color: #d5d8de; font-size: 12.5px; line-height: 1.6; margin: 0 auto 14px; max-width: 440px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.hero-dots { justify-content: center; display: flex; gap: 6px; margin: 12px 0 6px; position: relative; left: auto; right: auto; top: auto; bottom: auto; padding: 0; }
+.hero-dots { justify-content: center; display: flex; gap: 6px; margin: 12px 0 6px; position: relative; z-index: 2; left: auto; right: auto; top: auto; bottom: auto; padding: 0; }
 .hero-dots .dot { width: 6px; height: 6px; border-radius: 50%; border: none; background: rgba(255, 255, 255, .35); padding: 0; }
 .hero-dots .dot.active { background: #fff; width: 16px; border-radius: 4px; }
 .vh-row { margin: 16px 0 0; }
@@ -216,7 +224,7 @@ body { background: var(--vh-bg); }
 .empty-hero h1 { font-size: 22px; }
 .center-note { color: var(--vh-muted); font-size: 13px; text-align: center; padding: 40px 16px; }
 .toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: 90; background: var(--vh-card-2); color: #fff; border-radius: 999px; padding: 12px 20px; font-size: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); max-width: 90vw; text-align: center; }
-.primary { background: var(--vh-teal); border-color: var(--vh-teal); color: #fff; }
+.primary { background: var(--brand, #14c4ba); border-color: transparent; color: var(--on-brand, #04201f); }
 .ghost { background: var(--vh-card-2); border: none; border-radius: 999px; }
 .detail-overlay { padding: 0; }
 .detail-body { padding: 16px; flex-direction: column; }
@@ -224,7 +232,7 @@ body { background: var(--vh-bg); }
 .modal-card { background: var(--vh-card); border-radius: 14px; padding: 18px; }
 .login-card { background: var(--vh-card); border: 1px solid var(--vh-line); border-radius: 18px; }
 .login-card input { background: var(--vh-card-2); border: none; }
-.login-card button[type="submit"] { background: var(--vh-teal); }
+.login-card button[type="submit"] { background: var(--brand, #14c4ba); color: var(--on-brand, #04201f); }
 .link-btn { color: var(--vh-teal); }
 .form-error { color: #ff453a; }
 .form-ok, .server-ok { color: var(--vh-teal); }
