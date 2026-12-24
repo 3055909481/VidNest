@@ -2196,7 +2196,7 @@
 :root[data-platform="desktop"] .home > .vh-hero { isolation: isolate; margin-top: 0; border-radius: 0; }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item {
   display: block;
-  inset: 0 0 -20vh 0;
+  inset: 0;
   z-index: -1;
   opacity: 0;
   animation: none;
@@ -2396,3 +2396,61 @@
 :root[data-platform="desktop"][data-theme="light"] .topbar .tv-brand { color: #0f172a; }
 :root[data-platform="desktop"][data-theme="light"] .topbar .tv-brand-tag { color: rgba(15, 23, 42, .52); }
 :root[data-platform="desktop"] .topbar .tv-clock { align-self: center; }
+
+/* ==========================================================================
+   Hero 通铺构图与无硬边修正 v2（单一权威覆盖，解决顶部裁头溢出与下滑异常横带）
+   1) 背景与遮罩严格 inset:0 限定在 Hero 内，Hero overflow:hidden——绝不向下出血侵入「继续观看/媒体库」；
+   2) JS 已移除 --vh-parallax 滚动位移，背景与遮罩始终刚性重合，滚动时不再出现错位横带；
+   3) background-position 统一 center 10%（原图顶部裁切约 5~6%，人物头部完整保留在视口内）；
+   4) 底部溶边统一由单层 .vh-hero-shade 平滑收束到 100% 不透明底色，去除旧 98%→transparent 突降硬边；
+   5) 下方首行强制正间距，浅色主题同样不再用 -64px 负 margin 上叠。
+   ========================================================================== */
+:root[data-platform="desktop"] .home > .vh-hero {
+  overflow: hidden !important; margin-top: 0 !important; border-radius: 0;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item {
+  inset: 0 !important;
+  background-size: cover !important;
+  background-position: center 10% !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  inset: 0 !important;
+  -webkit-mask-image: none !important; mask-image: none !important;
+  background: linear-gradient(to bottom in oklab,
+    rgba(0, 0, 0, .06) 0%,
+    rgba(0, 0, 0, 0) 28%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 10%, transparent) 48%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 32%, transparent) 66%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 58%, transparent) 80%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 82%, transparent) 90%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 96%, transparent) 97%,
+    var(--amb-bg, var(--d-bg)) 100%) !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
+  background: linear-gradient(90deg, rgba(0, 0, 0, .46), transparent 52%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 36%, transparent 88%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 36%, transparent 88%) !important;
+}
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-shade {
+  background: linear-gradient(to bottom in oklab,
+    rgba(243, 245, 249, .06) 0%,
+    rgba(243, 245, 249, 0) 30%,
+    color-mix(in oklab, var(--d-bg, #f3f5f9) 16%, transparent) 56%,
+    color-mix(in oklab, var(--d-bg, #f3f5f9) 46%, transparent) 74%,
+    color-mix(in oklab, var(--d-bg, #f3f5f9) 80%, transparent) 89%,
+    var(--d-bg, #f3f5f9) 100%) !important;
+}
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-shade::before {
+  background: linear-gradient(90deg, rgba(243, 245, 249, .88) 0%, rgba(243, 245, 249, .62) 28%, rgba(243, 245, 249, .22) 48%, transparent 72%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 88%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 88%) !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero + .vh-row,
+:root[data-platform="desktop"][data-theme="light"] .home > .vh-hero + .vh-row {
+  margin-top: 12px !important;
+  position: relative;
+  z-index: 3;
+}

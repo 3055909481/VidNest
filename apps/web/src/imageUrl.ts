@@ -1,0 +1,36 @@
+// 图片清晰度统一升级：在显示层把 TMDB 缩略档与媒体服务器低高限制升级为高清地址。
+// 背景横幅（Hero / 详情头图）用 TMDB original 原图（未经服务端缩放的最高清原图）；
+// 竖版海报卡片用 TMDB w780 / 服务器 maxWidth=780 quality=90（约 780px 宽，远超卡片 ~200px 显示宽度的 3 倍像素）。
+// 对已写入 localStorage / 媒体库缓存的存量低清链接（w500、w780、maxHeight=440）同样立即生效，无需重新刮削。
+
+const TMDB_SIZE_RE = /^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|[wh]\d+)(\/[^?\s#]+)([?#].*)?$/i
+
+function upgradeServerPrimary(url: string, maxWidth: number): string {
+  try {
+    const u = new URL(url)
+    u.searchParams.delete('maxHeight')
+    u.searchParams.set('maxWidth', String(maxWidth))
+    u.searchParams.set('quality', '90')
+    return u.toString()
+  } catch {
+    return url
+  }
+}
+
+export function upgradePosterUrl(url: string | undefined | null): string {
+  const u = (url || '').trim()
+  if (!u) return ''
+  const tm = u.match(TMDB_SIZE_RE)
+  if (tm) return `${tm[1]}w780${tm[2]}${tm[3] || ''}`
+  if (/^https?:\/\//i.test(u) && u.includes('/Images/Primary')) return upgradeServerPrimary(u, 780)
+  return u
+}
+
+export function upgradeBackdropUrl(url: string | undefined | null): string {
+  const u = (url || '').trim()
+  if (!u) return ''
+  const tm = u.match(TMDB_SIZE_RE)
+  if (tm) return `${tm[1]}original${tm[2]}${tm[3] || ''}`
+  if (/^https?:\/\//i.test(u) && u.includes('/Images/Primary')) return upgradeServerPrimary(u, 3840)
+  return u
+}

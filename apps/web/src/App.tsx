@@ -19,6 +19,7 @@ import { applyServerName, serverDisplayName, serverNameApplied } from './storage
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
 import { buildCategoryRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
+import { upgradeBackdropUrl, upgradePosterUrl } from './imageUrl'
 import { applyAmbient, buildPalette, extractAmbient, mixPalette, paletteFromHex, peekAmbient, type AmbientPalette } from './ambientColor'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
@@ -54,13 +55,13 @@ function fmtSize(n: number): string {
 }
 
 function posterOf(it: LibraryItem): string {
-  // 竖版海报优先（卡片 / 列表缩略图）
-  return it.poster || it.backdrop || ''
+  // 竖版海报优先（卡片 / 列表缩略图），统一升级为高清海报 URL（兼容存量低清缓存）
+  return upgradePosterUrl(it.poster || it.backdrop)
 }
 
 function backdropOf(it: LibraryItem): string {
-  // 宽屏背景图优先（Hero 轮播 / 继续观看 16:9 / 详情头图）
-  return it.backdrop || it.poster || ''
+  // 宽屏背景图优先（Hero 轮播 / 继续观看 16:9 / 详情头图），TMDB 升 original 原图
+  return upgradeBackdropUrl(it.backdrop || it.poster)
 }
 
 /** 每个服务器成功完成「含媒体库归属 / 高清背图」的完整导入后记录的结构版本；失败不写入，下次启动自动重试 */
@@ -1349,30 +1350,8 @@ function HomePage(props: {
     finishHeroDrag(false)
   }
 
-  // 滚动视差：海报以 scrollY*0.18 缓动下移（视觉上移更慢）并微降亮度；
-  // rAF 节流，prefers-reduced-motion 时关闭
-  useEffect(() => {
-    const el = heroRef.current
-    if (!el) return
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    let raf = 0
-    const apply = () => {
-      raf = 0
-      const y = Math.max(0, window.scrollY || 0)
-      const v = Math.min(y, 900)
-      el.style.setProperty('--vh-parallax', `${(v * 0.18).toFixed(1)}px`)
-      el.style.setProperty('--vh-dim', Math.min(0.22, v / 2800).toFixed(3))
-    }
-    const onScroll = () => { if (!raf) raf = window.requestAnimationFrame(apply) }
-    apply()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      window.removeEventListener('scroll', onScroll)
-      if (raf) window.cancelAnimationFrame(raf)
-      el.style.removeProperty('--vh-parallax')
-      el.style.removeProperty('--vh-dim')
-    }
-  }, [hero?.id])
+  // 说明：已移除滚动视差 --vh-parallax 位移——背景与遮罩层必须刚性对齐，
+  // 否则滚动时背景单独下移越出 Hero 边界，在「继续观看」行背后产生错位横带。
 
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>

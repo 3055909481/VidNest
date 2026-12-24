@@ -931,7 +931,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       genres,
       tags: normalizeTags(x.Tags),
       backdrop,
-      poster: `${serverBase(ms)}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxHeight=440${tag}`,
+      poster: `${serverBase(ms)}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=780&quality=90${tag}`,
       chapters: embyChapters(x),
       subtitles: embySubtitles(x),
       mediaSourceId: x.MediaSources?.[0]?.Id,

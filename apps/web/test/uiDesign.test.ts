@@ -106,6 +106,26 @@ test('UI 红线：首页不再渲染冗余的 vh-quick-row 分类快捷胶囊条
   assert.equal(app.includes('<h2>我的媒体</h2>'), false, '首页不应再渲染不受栏目配置控制且与分类行重复的写死「我的媒体」行')
 })
 
+test('UI 红线：桌面 Hero 背景不向下出血、无滚动视差错位、顶部少裁切且遮罩平滑收到底色', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes("setProperty('--vh-parallax'"), false, '不应再设置 --vh-parallax 让背景层相对遮罩下移错位')
+  assert.ok(d.includes('inset: 0 !important;'), 'Hero 背景与遮罩必须限定在 inset:0 内不向下出血')
+  assert.ok(d.includes('background-position: center 10% !important;'), 'Hero 背景定位应上移保护人物头部，不用裁头严重的 28%/32%')
+  assert.ok(d.includes('overflow: hidden !important; margin-top: 0 !important; border-radius: 0;'), 'Hero 容器应 overflow:hidden 裁住内部层')
+  assert.ok(/margin-top: 12px !important;/.test(d), '首行应使用正间距 12px 不与 Hero 叠压')
+})
+
+test('UI 红线：海报与横幅清晰度走高清档（TMDB original/w780，Emby Primary 不再限 440 高）', () => {
+  const scraper = readSrc('scraper.ts')
+  const conn = readSrc('connectors.ts')
+  const app = readSrc('App.tsx')
+  assert.ok(scraper.includes('${IMG}/original${hit.backdrop_path}'), 'TMDB 新抓横幅应直接写 original 原图')
+  assert.ok(scraper.includes('${IMG}/w780${hit.poster_path}'), 'TMDB 新抓海报应为 w780')
+  assert.equal(conn.includes('maxHeight=440'), false, '服务器竖版海报不应再用 maxHeight=440 低清参数')
+  assert.ok(app.includes('upgradeBackdropUrl(') && app.includes('upgradePosterUrl('), '显示层 posterOf/backdropOf 应对存量缓存做高清升级')
+})
+
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
   const app = readSrc('App.tsx')
   assert.ok(app.includes('{fmtClock(pos)} / {fmtClock(dur)}'), '继续观看时间应使用 fmtClock')
