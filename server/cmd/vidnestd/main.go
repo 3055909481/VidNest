@@ -20,6 +20,7 @@ import (
 
 	"github.com/3055909481/VidNest/server/internal/api"
 	"github.com/3055909481/VidNest/server/internal/config"
+	"github.com/3055909481/VidNest/server/internal/discovery"
 	"github.com/3055909481/VidNest/server/internal/model"
 )
 
@@ -142,6 +143,33 @@ func main() {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	defer bgCancel()
 	app.StartBackground(bgCtx)
+	if cfg.Discovery.Enabled {
+		discPort := cfg.Discovery.Port
+		if discPort <= 0 {
+			discPort = discovery.DefaultPort
+		}
+		httpPort := cfg.Discovery.HTTPPort
+		if httpPort <= 0 {
+			httpPort = cfg.Server.Port
+		}
+		discName := strings.TrimSpace(cfg.Discovery.Name)
+		if discName == "" {
+			if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
+				discName = strings.TrimSpace(h)
+			} else {
+				discName = "VidNest 服务端"
+			}
+		}
+		responder := discovery.New(discovery.Info{
+			Name: discName, Version: api.BuildVersion, HTTPPort: httpPort, Scheme: "http", AuthRequired: cfg.Auth.Required,
+		}, discPort)
+		logger.Info("lan discovery enabled", "udp_port", discPort, "http_port", httpPort, "name", discName)
+		go func() {
+			if err := responder.Serve(bgCtx); err != nil {
+				logger.Warn("lan discovery stopped", "err", err)
+			}
+		}()
+	}
 	srv := app.Router()
 	go func() {
 		logger.Info("vidnestd listening", "addr", srv.Addr)

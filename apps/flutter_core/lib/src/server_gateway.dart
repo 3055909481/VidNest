@@ -100,6 +100,19 @@ class MediaFolder {
   const MediaFolder(this.id, this.name);
 }
 
+/// Emby / Jellyfin Quick Connect 免密登录：电视端展示短码，在已登录的手机/网页端输入即可授权
+class QuickConnectChallenge {
+  final String code;
+  final String secret;
+  const QuickConnectChallenge({required this.code, required this.secret});
+}
+
+abstract class QuickConnectGateway {
+  Future<QuickConnectChallenge> quickConnectInitiate(MediaServer draft);
+  Future<bool> quickConnectPoll(MediaServer draft, String secret);
+  Future<({String token, String userId})> quickConnectAuthenticate(MediaServer draft, String secret);
+}
+
 abstract class MediaServerGateway {
   Future<ServerProbeInfo> test(MediaServer ms);
   Future<LibraryImport> importLibrary(MediaServer ms);
@@ -335,7 +348,7 @@ class _Ctx {
   _Ctx(this.server, this.token, this.userId, this.protocol, this.product, this.version, this.serverName, this.folders);
 }
 
-class HttpMediaServerGateway implements MediaServerGateway {
+class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway {
   final http.Client _client;
   final String deviceId;
   HttpMediaServerGateway({http.Client? client, this.deviceId = MediaServerUrls.defaultDeviceId}) : _client = client ?? http.Client();
@@ -386,6 +399,54 @@ class HttpMediaServerGateway implements MediaServerGateway {
       serverName: ctx.serverName.isNotEmpty ? ctx.serverName : ctx.server.serverName,
     );
     return LibraryImport(server: updated, items: items, errors: errors);
+  }
+
+  // ---------- Emby / Jellyfin Quick Connect 免密登录 ----------
+  Map<String, String> _qcHeaders(MediaServer ms) => {
+        ...MediaServerUrls.headers(ms, deviceId: deviceId),
+        'Content-Type': 'application/json',
+      };
+
+  @override
+  Future<QuickConnectChallenge> quickConnectInitiate(MediaServer draft) async {
+    final base = MediaServerUrls.base(draft);
+    final r = await _send('$base/QuickConnect/Initiate',
+        method: 'POST', headers: _qcHeaders(draft), body: const <String, dynamic>{});
+    if (r.statusCode == 404 || r.statusCode == 501) {
+      throw const ServerException('服务器未开启 Quick Connect（Jellyfin 需在后台「常规」里启用；老版本 Emby 可能不支持）');
+    }
+    final j = await _json(r, '发起 Quick Connect');
+    final code = str(j['Code']).trim();
+    final secret = str(j['Secret']).trim();
+    if (code.isEmpty || secret.isEmpty) {
+      throw const ServerException('服务器未返回 Quick Connect 配对码（可能不支持该登录方式）');
+    }
+    return QuickConnectChallenge(code: code, secret: secret);
+  }
+
+  @override
+  Future<bool> quickConnectPoll(MediaServer draft, String secret) async {
+    final base = MediaServerUrls.base(draft);
+    final r = await _send(
+      '$base/QuickConnect/Connect?secret=${Uri.encodeQueryComponent(secret)}',
+      headers: MediaServerUrls.headers(draft, deviceId: deviceId),
+    );
+    if (r.statusCode == 404) throw const ServerException('Quick Connect 会话已失效，请重新获取配对码');
+    final j = await _json(r, '检查 Quick Connect 状态');
+    return asBool(j['Authenticated']);
+  }
+
+  @override
+  Future<({String token, String userId})> quickConnectAuthenticate(MediaServer draft, String secret) async {
+    final base = MediaServerUrls.base(draft);
+    final r = await _send('$base/Users/AuthenticateWithQuickConnect',
+        method: 'POST', headers: _qcHeaders(draft), body: {'Secret': secret});
+    final j = await _json(r, 'Quick Connect 登录');
+    final token = str(j['AccessToken']).trim();
+    final user = j['User'];
+    final userId = user is Map ? str(user['Id']).trim() : '';
+    if (token.isEmpty) throw const ServerException('Quick Connect 登录失败：服务器未返回访问令牌');
+    return (token: token, userId: userId);
   }
 
   @override

@@ -20,6 +20,24 @@ class TokenResponse {
   const TokenResponse(this.tokens, this.user);
 }
 
+/// 电视/大屏扫码配对：设备码挑战（RFC 8628 风格）
+class DeviceCodeChallenge {
+  final String deviceCode;
+  final String userCode;
+  final String verificationUri;
+  final String verificationUriComplete;
+  final int expiresIn;
+  final int interval;
+  const DeviceCodeChallenge({
+    required this.deviceCode,
+    required this.userCode,
+    required this.verificationUri,
+    required this.verificationUriComplete,
+    required this.expiresIn,
+    required this.interval,
+  });
+}
+
 class VidNestApi {
   String baseUrl;
   AuthTokens? tokens;
@@ -129,6 +147,64 @@ class VidNestApi {
 
   Future<TokenResponse> register(String username, String password, String deviceId) =>
       _auth('register', username, password, deviceId);
+
+  // ---------- 电视/大屏扫码配对（设备码流程） ----------
+  /// 电视端发起配对：返回屏显短码与二维码链接（verificationUriComplete）
+  Future<DeviceCodeChallenge> requestDeviceCode({
+    String deviceName = 'VidNest 设备',
+    String platform = 'unknown',
+    String deviceId = '',
+  }) async {
+    final data = await _request('POST', '/api/auth/device/code', auth: false, retry: false, body: {
+      'device_name': deviceName,
+      'platform': platform,
+      'device_id': deviceId,
+    });
+    final challenge = DeviceCodeChallenge(
+      deviceCode: str(data['device_code']),
+      userCode: str(data['user_code']),
+      verificationUri: str(data['verification_uri']),
+      verificationUriComplete: str(data['verification_uri_complete']),
+      expiresIn: asInt(data['expires_in'], 300),
+      interval: asInt(data['interval'], 2).clamp(1, 30),
+    );
+    if (challenge.deviceCode.isEmpty || challenge.userCode.isEmpty) {
+      throw const ApiException(500, '服务端未返回配对码');
+    }
+    return challenge;
+  }
+
+  /// 电视端轮询：待授权返回 null；已授权返回令牌；过期/拒绝/失效抛 ApiException
+  Future<TokenResponse?> pollDeviceToken(String deviceCode) async {
+    try {
+      final data = await _request(
+        'GET',
+        '/api/auth/device/token?device_code=${Uri.encodeQueryComponent(deviceCode)}',
+        auth: false,
+        retry: false,
+      );
+      final t = AuthTokens(access: str(data['access_token']), refresh: str(data['refresh_token']));
+      if (t.access.isEmpty) throw const ApiException(500, '服务端未返回登录令牌');
+      final u = data['user'];
+      final user = u is Map
+          ? AuthUser.fromJson(Map<String, dynamic>.from(u))
+          : const AuthUser(id: '', username: '', role: 'member');
+      return TokenResponse(t, user);
+    } on ApiException catch (e) {
+      if (e.message.contains('authorization_pending')) return null;
+      rethrow;
+    }
+  }
+
+  /// 手机端批准/拒绝电视配对（需已登录）
+  Future<Map<String, dynamic>> approveDeviceCode(String userCode, {bool deny = false}) {
+    return _request('POST', '/api/auth/device/approve', body: {'user_code': userCode, 'deny': deny});
+  }
+
+  /// 配对确认页展示设备信息（需已登录）
+  Future<Map<String, dynamic>> inspectDeviceCode(String userCode) {
+    return _request('GET', '/api/auth/device/inspect?user_code=${Uri.encodeQueryComponent(userCode)}');
+  }
 
   Future<AuthUser> me() async {
     final data = await _request('GET', '/api/auth/me');

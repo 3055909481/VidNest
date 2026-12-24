@@ -163,15 +163,19 @@ class VidNestAppState extends ChangeNotifier {
   }
 
   // ---------- 可选登录（不登录也可使用本地全部功能） ----------
-  Future<void> login(String username, String password) async {
-    final res = await api.login(username.trim(), password, storage.deviceId);
+  Future<void> _applyLogin(TokenResponse res, {String deviceName = 'Flutter 客户端'}) async {
     api.tokens = res.tokens;
     user = res.user;
     await storage.saveTokens(res.tokens);
     notifyListeners();
     try {
-      await api.registerDevice(storage.deviceId, 'Flutter 客户端', defaultTargetPlatform.name);
+      await api.registerDevice(storage.deviceId, deviceName, defaultTargetPlatform.name);
     } catch (_) {}
+  }
+
+  Future<void> login(String username, String password) async {
+    final res = await api.login(username.trim(), password, storage.deviceId);
+    await _applyLogin(res);
     await pullCloud();
   }
 
@@ -183,6 +187,37 @@ class VidNestAppState extends ChangeNotifier {
     notifyListeners();
     await pushCloud(syncKeys);
   }
+
+  /// 扫码配对换到 token 后完成登录：保存令牌、注册设备并拉取云端配置（与账号密码登录一致）
+  Future<void> completeDeviceLogin(TokenResponse res, {String deviceName = 'Flutter 客户端'}) async {
+    await _applyLogin(res, deviceName: deviceName);
+    await pullCloud();
+  }
+
+  /// 电视端轮询已授权的设备码并登录；仍在等待授权时抛 ApiException('authorization_pending')
+  Future<void> loginWithDeviceCode(String deviceCode, {String deviceName = 'Flutter 客户端'}) async {
+    final res = await api.pollDeviceToken(deviceCode);
+    if (res == null) throw const ApiException(400, 'authorization_pending');
+    await completeDeviceLogin(res, deviceName: deviceName);
+  }
+
+  /// 手机端批准/拒绝其他设备的配对码（需已登录）
+  Future<Map<String, dynamic>> approveDeviceCode(String userCode, {bool deny = false}) =>
+      api.approveDeviceCode(userCode, deny: deny);
+
+  // ---------- Emby / Jellyfin Quick Connect 免密登录（电视端输入短码到已登录设备） ----------
+  QuickConnectGateway get _quickConnect {
+    final g = servers;
+    if (g is QuickConnectGateway) return g as QuickConnectGateway;
+    throw const ServerException('当前客户端不支持 Quick Connect');
+  }
+
+  Future<QuickConnectChallenge> quickConnectStart(MediaServer draft) => _quickConnect.quickConnectInitiate(draft);
+
+  Future<bool> quickConnectPoll(MediaServer draft, String secret) => _quickConnect.quickConnectPoll(draft, secret);
+
+  Future<({String token, String userId})> quickConnectFinish(MediaServer draft, String secret) =>
+      _quickConnect.quickConnectAuthenticate(draft, secret);
 
   Future<void> logout({bool silent = false}) async {
     await api.logout();

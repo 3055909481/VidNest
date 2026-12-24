@@ -122,6 +122,25 @@ type RefreshToken struct {
 
 func (RefreshToken) TableName() string { return "refresh_tokens" }
 
+// DeviceCode 电视/设备扫码配对的一次性设备码（RFC 8628 Device Authorization Grant 简化实现）
+// 仅存 device_code 的 SHA-256 哈希；user_code 由手机端扫码后输入/携带并授权。
+type DeviceCode struct {
+	DeviceCodeHash string     `gorm:"type:text;primaryKey" json:"-"`
+	UserCode       string     `gorm:"type:text;uniqueIndex;not null" json:"user_code"`
+	DeviceID       string     `gorm:"type:text" json:"device_id"`
+	DeviceName     string     `gorm:"type:text" json:"device_name"`
+	Platform       string     `gorm:"type:text" json:"platform"`
+	IP             string     `gorm:"type:text" json:"ip"`
+	Status         string     `gorm:"type:text;default:pending;index" json:"status"` // pending | approved | denied
+	UserID         *uuid.UUID `gorm:"type:uuid;index" json:"user_id,omitempty"`
+	Attempts       int        `gorm:"default:0" json:"attempts"`
+	ExpiresAt      time.Time  `gorm:"index" json:"expires_at"`
+	ApprovedAt     *time.Time `json:"approved_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
+func (DeviceCode) TableName() string { return "device_codes" }
+
 // RevokedAccess 已登出的 access token 黑名单（jti，过期后可清理）
 type RevokedAccess struct {
 	JTI       string    `gorm:"type:text;primaryKey" json:"jti"`

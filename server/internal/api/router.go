@@ -156,6 +156,8 @@ func (s *Server) Router() *http.Server {
 	r.POST("/api/auth/register", s.register)
 	r.POST("/api/auth/login", s.login)
 	r.POST("/api/auth/refresh", s.refresh)
+	r.POST("/api/auth/device/code", s.createDeviceCode)  // 电视/大屏扫码配对：生成设备码 + 短码
+	r.GET("/api/auth/device/token", s.pollDeviceToken)    // 电视轮询：待授权 / 过期 / 拒绝 / 换取 token
 	r.GET("/ws/sync", s.wsSync)                    // token 通过 ?token= 传递（浏览器 WS 不能自定义头）
 	r.GET("/api/images/:name", s.serveCachedImage) // 本地缓存的海报/背景图（随机 SHA-1 文件名）
 
@@ -176,6 +178,8 @@ func (s *Server) Router() *http.Server {
 	api := r.Group("/api", s.authRequired())
 	api.GET("/auth/me", s.me)
 	api.POST("/auth/logout", s.logout)
+	api.GET("/auth/device/inspect", s.inspectDeviceCode)   // 手机确认页：查看待配对设备信息
+	api.POST("/auth/device/approve", s.approveDeviceCode) // 手机确认/拒绝：批准电视登录
 	api.POST("/media/token", s.issueMediaToken)
 
 	// 管理类端点：仅 admin（媒体源/扫描/刮削/搜索重建）

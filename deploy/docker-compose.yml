@@ -6,12 +6,18 @@ services:
     container_name: vidnest
     ports:
       - "${HTTP_PORT:-8080}:8080"
+      # 局域网自动发现（TV/手机广播探测，Docker 需映射 UDP 端口才能发现）
+      - "${DISCOVERY_PORT:-41234}:41234/udp"
     volumes:
       - ./data:/app/data
     environment:
       # 留空则首次启动自动生成强随机密钥并持久化到 data/jwt_secret（重启不变）
       - VIDNEST_JWT_SECRET=${JWT_SECRET:-}
       - VIDNEST_AUTH_ALLOW_REGISTER=${ALLOW_REGISTER:-true}
+      - VIDNEST_DISCOVERY_ENABLED=${DISCOVERY_ENABLED:-true}
+      - VIDNEST_DISCOVERY_PORT=41234
+      - VIDNEST_DISCOVERY_HTTP_PORT=${HTTP_PORT:-8080}
+      - VIDNEST_DISCOVERY_NAME=${SERVER_NAME:-}
       - VIDNEST_SERVER_MODE=release
       # 浏览器连接桥：Web 客户端受 CORS 限制时按需转发目录/登录请求
       # 与服务端同机的 AList/Emby 需允许回环地址才设为 true

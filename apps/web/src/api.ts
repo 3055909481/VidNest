@@ -174,6 +174,15 @@ export interface TokenResponse {
   user: { id: string; username: string; role: string }
 }
 
+export interface DeviceCodeInfo {
+  user_code: string
+  device_name: string
+  platform: string
+  status: string
+  expires_in: number
+  created_at?: string
+}
+
 export interface SyncChange {
   seq: number
   entity: string
@@ -204,6 +213,14 @@ export const api = {
     post<TokenResponse>('/auth/login', { username, password, device_id: devId ?? '' }),
   logout: (all = false) => post<{ ok: boolean }>('/auth/logout' + (all ? '?all=true' : ''), {}),
   me: () => get<{ id: string; username: string; role: string }>('/auth/me'),
+  // ---- 电视扫码配对（手机确认页用）----
+  inspectDeviceCode: (userCode: string) =>
+    get<DeviceCodeInfo>(`/auth/device/inspect?user_code=${encodeURIComponent(userCode)}`),
+  approveDeviceCode: (userCode: string, deny = false) =>
+    post<{ approved: boolean; device_name?: string; platform?: string; username?: string }>('/auth/device/approve', {
+      user_code: userCode,
+      deny,
+    }),
   mediaToken: fetchMediaToken,
   // ---- sync ----
   syncPull: (since: number) => get<{ changes: SyncChange[]; cursor: number; has_more: boolean }>(`/sync/pull?since=${since}`),

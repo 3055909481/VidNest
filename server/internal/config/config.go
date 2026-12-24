@@ -71,6 +71,13 @@ type Config struct {
 		Required      bool `mapstructure:"required"`
 		AllowRegister bool `mapstructure:"allow_register"`
 	} `mapstructure:"auth"`
+	// Discovery 局域网自动发现：UDP 广播应答（TV/手机端无需输入 IP）
+	Discovery struct {
+		Enabled  bool   `mapstructure:"enabled"`
+		Port     int    `mapstructure:"port"`
+		HTTPPort int    `mapstructure:"http_port"` // 对外映射的 HTTP 端口（Docker 端口映射不同时手动指定）
+		Name     string `mapstructure:"name"`      // 局域网显示名，留空用主机名
+	} `mapstructure:"discovery"`
 	Scan struct {
 		IntervalMinutes int      `mapstructure:"interval_minutes"`
 		Watch           bool     `mapstructure:"watch"`
@@ -111,6 +118,7 @@ func Load(path string) (*Config, error) {
 		"bridge.allow_loopback",
 		"jwt.secret", "jwt.access_ttl_min", "jwt.refresh_ttl_days",
 		"auth.required", "auth.allow_register",
+		"discovery.enabled", "discovery.port", "discovery.http_port", "discovery.name",
 		"scan.workers", "scan.interval_minutes", "scan.watch",
 		"log.level",
 	} {
@@ -134,6 +142,8 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("bridge.allow_loopback", false)
 	v.SetDefault("auth.required", true)
 	v.SetDefault("auth.allow_register", true)
+	v.SetDefault("discovery.enabled", true)
+	v.SetDefault("discovery.port", 41234)
 	v.SetDefault("jwt.secret", "change-me-in-production")
 	v.SetDefault("scan.interval_minutes", 60)
 	v.SetDefault("scan.workers", 4)
@@ -165,6 +175,12 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("unmarshal config: %w", err)
 	}
 	cfg.Portable = portable
+	if cfg.Discovery.Port <= 0 {
+		cfg.Discovery.Port = 41234
+	}
+	if cfg.Discovery.HTTPPort <= 0 {
+		cfg.Discovery.HTTPPort = cfg.Server.Port
+	}
 	return &cfg, nil
 }
 

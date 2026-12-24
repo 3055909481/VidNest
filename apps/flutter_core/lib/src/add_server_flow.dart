@@ -1,10 +1,13 @@
 // 添加 / 编辑影视服务器：两步流程（类型选择 → 精简表单），移动端与 TV 共用
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'catalog.dart';
 import 'models.dart';
 import 'server_form.dart';
+import 'server_gateway.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -32,6 +35,14 @@ class _AddServerPageState extends State<AddServerPage> {
   bool _advanced = false;
   bool _guide = false;
 
+  // Emby / Jellyfin Quick Connect 免密登录
+  QuickConnectChallenge? _qc;
+  Timer? _qcTimer;
+  bool _qcBusy = false;
+  bool _qcPolling = false;
+  String? _qcError;
+  String? _qcStatus;
+
   bool get _editing => widget.existing != null;
 
   @override
@@ -55,6 +66,7 @@ class _AddServerPageState extends State<AddServerPage> {
 
   @override
   void dispose() {
+    _qcTimer?.cancel();
     for (final c in _ctl.values) {
       c.dispose();
     }
@@ -77,6 +89,12 @@ class _AddServerPageState extends State<AddServerPage> {
 
   void _startForm(ServerKind kind) {
     final sp = serverSpecOf(kind);
+    _qcTimer?.cancel();
+    _qcTimer = null;
+    _qc = null;
+    _qcError = null;
+    _qcStatus = null;
+    _qcBusy = false;
     _resetControllers();
     _form
       ..clear()
@@ -178,6 +196,154 @@ class _AddServerPageState extends State<AddServerPage> {
     var s = '$e';
     if (s.startsWith('Exception: ')) s = s.substring('Exception: '.length);
     return s;
+  }
+
+  // ---------- Emby / Jellyfin Quick Connect 免密登录 ----------
+  Future<void> _startQuickConnect() async {
+    final draft = _buildDraft();
+    if (draft.host.trim().isEmpty) {
+      setState(() => _qcError = '请先填写服务器地址');
+      return;
+    }
+    _qcTimer?.cancel();
+    setState(() {
+      _qcBusy = true;
+      _qcError = null;
+      _qcStatus = '正在向服务器申请配对码…';
+      _qc = null;
+    });
+    try {
+      final ch = await widget.state.quickConnectStart(draft);
+      if (!mounted) return;
+      setState(() {
+        _qc = ch;
+        _qcBusy = false;
+        _qcStatus = '在已登录的 ${serverSpecOf(_kind).label} 设备上输入上方配对码并允许登录';
+      });
+      _qcTimer?.cancel();
+      _qcTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pollQuickConnect(draft, ch));
+      unawaited(_pollQuickConnect(draft, ch));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _qcBusy = false;
+          _qcStatus = null;
+          _qcError = _friendly(e);
+        });
+      }
+    }
+  }
+
+  Future<void> _pollQuickConnect(MediaServer draft, QuickConnectChallenge ch) async {
+    if (_qcPolling || _qc?.secret != ch.secret) return;
+    _qcPolling = true;
+    try {
+      final authed = await widget.state.quickConnectPoll(draft, ch.secret);
+      if (!mounted || _qc?.secret != ch.secret) return;
+      if (!authed) {
+        setState(() => _qcStatus = '等待在已登录设备上输入配对码并允许…');
+        return;
+      }
+      _qcTimer?.cancel();
+      _qcTimer = null;
+      setState(() => _qcStatus = '已授权，正在保存并读取媒体库…');
+      final res = await widget.state.quickConnectFinish(draft, ch.secret);
+      if (!mounted) return;
+      _form['auth'] = 'token';
+      _form['token'] = res.token;
+      _form['userId'] = res.userId;
+      _form['username'] = '';
+      _form['password'] = '';
+      _syncController('token');
+      setState(() {
+        _qc = null;
+        _qcBusy = false;
+        _qcError = null;
+        _qcStatus = null;
+        _ok = 'Quick Connect 登录成功，正在读取媒体库…';
+      });
+      await _submit();
+    } catch (e) {
+      if (mounted && _qc?.secret == ch.secret) {
+        _qcTimer?.cancel();
+        _qcTimer = null;
+        setState(() {
+          _qc = null;
+          _qcBusy = false;
+          _qcStatus = null;
+          _qcError = _friendly(e);
+        });
+      }
+    } finally {
+      _qcPolling = false;
+    }
+  }
+
+  void _cancelQuickConnect() {
+    _qcTimer?.cancel();
+    _qcTimer = null;
+    setState(() {
+      _qc = null;
+      _qcBusy = false;
+      _qcStatus = null;
+      _qcError = null;
+    });
+  }
+
+  List<Widget> _buildQuickConnect(BuildContext context) {
+    final p = VidPalette.of(context);
+    final qc = _qc;
+    if (qc == null) {
+      return [
+        VinGhostButton(
+          label: _qcBusy ? '正在获取配对码…' : 'Quick Connect 免密登录',
+          icon: Icons.link_rounded,
+          onTap: _qcBusy || _busy ? null : _startQuickConnect,
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+          child: Text('免输入密码：在已登录的 Emby / Jellyfin 手机端或网页端 → 快速连接 输入上方 6 位配对码授权本设备（约 5 分钟内有效）。',
+              style: TextStyle(color: p.muted, fontSize: 11.5, height: 1.55)),
+        ),
+        if (_qcError != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(color: VidColors.danger.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+            child: Text(_qcError!, style: const TextStyle(color: VidColors.danger, fontSize: 12.5, height: 1.5)),
+          ),
+        ],
+      ];
+    }
+    return [
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+        decoration: BoxDecoration(
+          color: p.dark ? const Color(0x14FFFFFF) : const Color(0x0A000000),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          children: [
+            Text('Quick Connect 配对码', style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            SelectableText(
+              qc.code,
+              style: TextStyle(color: p.text, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 4, fontFamily: 'monospace'),
+            ),
+            const SizedBox(height: 6),
+            Text(_qcStatus ?? '在已登录的 Emby / Jellyfin 设备上输入此码',
+                textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 12, height: 1.45)),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: _cancelQuickConnect,
+              child: Text('取消 Quick Connect', style: TextStyle(color: p.muted, fontSize: 12.5)),
+            ),
+          ],
+        ),
+      ),
+    ];
   }
 
   Future<void> _deleteExisting() async {
@@ -382,6 +548,10 @@ class _AddServerPageState extends State<AddServerPage> {
                       obscure: true,
                       onChanged: (v) => _setField('password', v),
                     ),
+                  ],
+                  if ((_kind == ServerKind.emby || _kind == ServerKind.jellyfin) && auth != 'token') ...[
+                    const SizedBox(height: 12),
+                    ..._buildQuickConnect(context),
                   ],
                 ]),
                 const SizedBox(height: 14),

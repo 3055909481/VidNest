@@ -36,4 +36,5 @@ ENV VIDNEST_SERVER_HOST=0.0.0.0 \
     VIDNEST_STORAGE_DOWNLOAD_DIR=/app/data/downloads
 VOLUME ["/app/data"]
 EXPOSE 8080
+EXPOSE 41234/udp
 ENTRYPOINT ["/app/vidnestd"]

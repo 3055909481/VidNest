@@ -1565,6 +1565,13 @@ class _SettingsTab extends StatelessWidget {
                   },
                   child: _SettingRow(icon: Icons.wifi_tethering_rounded, title: '测试连接', subtitle: '仅认证与配置同步使用；媒体由手机直连'),
                 ),
+                InkWell(
+                  onTap: () => _approveDevicePairing(context),
+                  child: const _SettingRow(
+                      icon: Icons.qr_code_scanner_rounded,
+                      title: '配对电视登录',
+                      subtitle: '输入电视上的配对码，免密码授权电视同步'),
+                ),
               ]),
 
               _groupLabel(context, '播放与外观'),
@@ -1691,6 +1698,66 @@ class _SettingsTab extends StatelessWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => _ServerUrlSheet(state: state),
     );
+  }
+
+  Future<void> _approveDevicePairing(BuildContext context) async {
+    if (!state.loggedIn) {
+      showVinToast(context, '请先登录账号后再确认电视配对', error: true);
+      return;
+    }
+    final ctrl = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF171C26),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('配对电视登录', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('在电视的 VidNest「扫码配对」页面输入 8 位配对码（如 ABCD-EFGH），确认后电视会自动登录并同步你的配置。',
+                style: TextStyle(color: Color(0xFFA7B0BF), fontSize: 13, height: 1.55)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: 2),
+              decoration: InputDecoration(
+                hintText: 'ABCD-EFGH',
+                hintStyle: const TextStyle(color: Color(0xFF5F6C7C)),
+                filled: true,
+                fillColor: const Color(0x14FFFFFF),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消', style: TextStyle(color: Color(0xFF8E97A6)))),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('确认授权', style: TextStyle(color: VidColors.accentBright, fontWeight: FontWeight.w700))),
+        ],
+      ),
+    );
+    // 弹窗退场动画期间仍会用到 controller，延后释放避免 used after disposed
+    Future<void>.delayed(const Duration(milliseconds: 400), ctrl.dispose);
+    if (code == null || code.isEmpty || !context.mounted) return;
+    try {
+      final res = await state.approveDeviceCode(code);
+      if (context.mounted) {
+        showVinToast(context, res['approved'] == true ? '已授权「${res['device_name'] ?? '电视'}」登录' : '已处理配对请求');
+      }
+    } catch (e) {
+      final msg = '$e';
+      if (context.mounted) {
+        showVinToast(
+          context,
+          msg.contains('404') ? '配对码无效或已过期，请在电视上重新生成' : '配对失败：${msg.length > 60 ? msg.substring(0, 60) : msg}',
+          error: true,
+        );
+      }
+    }
   }
 
   Future<void> _pickRate(BuildContext context) async {
