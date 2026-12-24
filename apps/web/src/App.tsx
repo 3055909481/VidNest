@@ -28,8 +28,8 @@ import PopupMenu, { type MenuItem } from './PopupMenu'
 import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
 import {
-  IconAnimation, IconChevronDown, IconClock, IconDiscover, IconDocumentary, IconFilm, IconFolder, IconHome, IconMore,
-  IconPanelLeft, IconSearch, IconServer, IconSettings, IconSparkle, IconTvShows, IconUser,
+  IconChevronDown, IconDiscover, IconFolder, IconHome, IconMore,
+  IconPanelLeft, IconSearch, IconServer, IconSettings, IconUser,
 } from './uiIcons'
 import {
   APP_VERSION, RELEASES_URL, checkDesktopUpdate, fetchUpdateManifest, installDesktopUpdate, isNewerVersion, openExternal,
@@ -1514,18 +1514,6 @@ function HomePage(props: {
           <ScrollRow>{row.items.slice(0, 14).map(poster)}</ScrollRow>
         </section>
       ))}
-
-      <div className="vh-quick-row">
-        {([
-          ['recent', '最近添加', IconSparkle], ['movies', '电影', IconFilm],
-          ['shows', '电视剧', IconTvShows], ['unwatched', '未观看', IconClock],
-          ['animation', '动画', IconAnimation], ['documentary', '纪录片', IconDocumentary],
-        ] as [string, string, typeof IconSparkle][]).map(([id, label, Icon]) => (
-          <button className="vh-quick" key={id} onClick={() => onSection(id)}>
-            <span className="vh-quick-icon"><Icon size={15} /></span><span>{label}</span>
-          </button>
-        ))}
-      </div>
 
       <section className="vh-row">
         <div className="vh-row-head"><h2>我的媒体</h2><button className="link" onClick={() => onSection('recent')}>查看全部 ›</button></div>

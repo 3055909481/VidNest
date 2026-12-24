@@ -100,6 +100,11 @@ test('UI 红线：主界面 Logo 使用应用图标中心播放图标素材，�
   assert.ok(brandRule.includes('font-style: normal') && brandRule.includes('font-weight: 700'), 'VidRidge 字标应为正立粗体，不用旧斜体')
 })
 
+test('UI 红线：首页不再渲染冗余的 vh-quick-row 分类快捷胶囊条', () => {
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes('vh-quick-row'), false, '首页不应再渲染 vh-quick-row 快捷胶囊条（与下方分类行入口重复）')
+})
+
 test('UI 红线：继续观看时间复用支持小时的 fmtClock，禁止裸除 60000', () => {
   const app = readSrc('App.tsx')
   assert.ok(app.includes('{fmtClock(pos)} / {fmtClock(dur)}'), '继续观看时间应使用 fmtClock')

@@ -412,11 +412,11 @@ body { background: var(--vh-bg); }
 
 /* ---------- 现代化桌面视觉层（覆盖旧桌面规则，手机端不受影响） ---------- */
 .vh-side-toggle { display: none; }
-.vh-quick-row { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 4px; scrollbar-width: none; }
-.vh-quick-row::-webkit-scrollbar { display: none; }
-.vh-quick { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; background: var(--vh-card); border: 1px solid var(--vh-line); color: #c7c7cc; border-radius: 999px; padding: 7px 13px; font-size: 12px; }
-.vh-quick:hover { color: #fff; border-color: rgba(16,185,176,.45); }
-.vh-quick-icon { color: #10b9b0; font-size: 13px; }
+
+
+
+
+
 .vh-side-cache { display: none; }
 
 :root[data-platform="desktop"] {
@@ -478,8 +478,8 @@ body { background: var(--vh-bg); }
 :root[data-platform="desktop"] .poster-title { font-size: 13.5px; }
 :root[data-platform="desktop"] .grid { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 24px 18px; }
 :root[data-platform="desktop"] .vh-continue { flex-basis: 320px; border-radius: 12px; background: #161b23; }
-:root[data-platform="desktop"] .vh-quick-row { padding: 0 4px 6px; gap: 10px; margin-bottom: 24px; }
-:root[data-platform="desktop"] .vh-quick { background: #161b23; border-color: rgba(255,255,255,.07); }
+
+
 :root[data-platform="desktop"] .vh-side-toggle {
   display: grid; place-items: center; position: fixed; z-index: 45; top: 48%;
   left: 208px; width: 24px; height: 52px; border-radius: 8px;

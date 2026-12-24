@@ -786,7 +786,6 @@
 :root[data-platform="desktop"] .primary { background: var(--brand); border-color: transparent; color: var(--on-brand); }
 :root[data-platform="desktop"][data-theme="light"] .primary { background: var(--brand); border-color: transparent; color: var(--on-brand); }
 :root[data-platform="desktop"] .link,
-:root[data-platform="desktop"] .vh-quick-icon,
 :root[data-platform="desktop"] .vh-import-running { color: var(--d-teal-bright); }
 :root[data-platform="desktop"] .vh-spinner { border-color: rgba(16, 185, 176, .25); border-top-color: var(--d-teal-bright); }
 :root[data-platform="desktop"] .vh-switch.on { background: var(--d-teal); }
@@ -1033,23 +1032,6 @@
 :root[data-platform="desktop"] .home .vh-continue-info small { color: var(--d-muted); font-size: 11.5px; flex: none; }
 :root[data-platform="desktop"] .home .vh-continue-bar { height: 3px; background: rgba(255, 255, 255, .22); }
 :root[data-platform="desktop"] .home .vh-continue-bar i { background: var(--d-teal-bright); }
-
-/* 快捷筛选 chips */
-:root[data-platform="desktop"] .home .vh-quick-row {
-  padding: 0 clamp(32px, 4vw, 72px) 6px; gap: 8px; margin-bottom: 30px;
-}
-:root[data-platform="desktop"] .home .vh-quick {
-  background: rgba(255, 255, 255, .055); border: 1px solid rgba(255, 255, 255, .085);
-  color: #cbd3de; padding: 8px 15px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
-  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease;
-}
-:root[data-platform="desktop"] .home .vh-quick:hover {
-  background: rgba(255, 255, 255, .12); color: #fff; border-color: rgba(255, 255, 255, .18); transform: translateY(-1px);
-}
-:root[data-platform="desktop"][data-theme="light"] .home .vh-quick {
-  background: rgba(15, 23, 42, .045); border-color: rgba(15, 23, 42, .08); color: #475569;
-}
-:root[data-platform="desktop"][data-theme="light"] .home .vh-quick:hover { background: rgba(15, 23, 42, .09); color: #0f172a; }
 
 /* 海报卡：更大、更清晰，悬停 Netflix 式抬升 */
 :root[data-platform="desktop"] .home .poster-card {
@@ -1313,26 +1295,9 @@
 :root[data-platform="desktop"] .home .vh-hero-play {
   box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0, 0, 0, .1), 0 12px 30px rgba(0, 0, 0, .38);
 }
-:root[data-platform="desktop"] .home .vh-quick {
-  background: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, 0) 48%),
-    linear-gradient(180deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, .02) 100%),
-    rgba(15, 19, 27, .38);
-  border: 1px solid rgba(255, 255, 255, .09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 4px 14px rgba(0, 0, 0, .18);
-  backdrop-filter: blur(18px) saturate(170%); -webkit-backdrop-filter: blur(18px) saturate(170%);
-}
-:root[data-platform="desktop"] .home .vh-quick:hover {
-  background: radial-gradient(120% 160% at 18% -30%, rgba(255, 255, 255, .2) 0%, rgba(255, 255, 255, 0) 48%),
-    linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, .04) 100%),
-    rgba(20, 25, 34, .48);
-  border-color: rgba(255, 255, 255, .17);
-}
-:root[data-platform="desktop"][data-theme="light"] .home .vh-quick {
-  background: radial-gradient(120% 160% at 18% -30%, #fff 0%, rgba(255, 255, 255, 0) 50%),
-    linear-gradient(180deg, rgba(255, 255, 255, .92), rgba(255, 255, 255, .68));
-  border-color: rgba(15, 23, 42, .08); color: #334155;
-  box-shadow: inset 0 1px 0 #fff, 0 3px 10px rgba(15, 23, 42, .06);
-}
+
+
+
 
 /* ---------- 欢迎空状态（AinanPlayer 居中构图） ---------- */
 :root[data-platform="desktop"] .content.tab-home > .empty-hero {
@@ -1541,18 +1506,8 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, .2) 0%, rgba(255, 255, 255, .05) 38%, rgba(255, 255, 255, 0) 64%),
     linear-gradient(180deg, rgba(32, 38, 50, .7), rgba(16, 21, 29, .64));
 }
-:root[data-platform="desktop"] .home .vh-quick {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .08) 0%, rgba(255, 255, 255, .02) 45%, rgba(255, 255, 255, 0) 100%),
-    rgba(18, 22, 30, .44);
-  border: 1px solid rgba(255, 255, 255, .085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 6px rgba(0, 0, 0, .22);
-  backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
-}
-:root[data-platform="desktop"] .home .vh-quick:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .12) 0%, rgba(255, 255, 255, .04) 45%, rgba(255, 255, 255, 0) 100%),
-    rgba(24, 29, 38, .52);
-  border-color: rgba(255, 255, 255, .14);
-}
+
+
 
 /* 欢迎页 Logo 玻璃块与主按钮 */
 :root[data-platform="desktop"] .content.tab-home > .empty-hero .empty-logo {
@@ -1623,40 +1578,6 @@
     linear-gradient(180deg, rgba(5, 8, 12, .44) 0%, rgba(5, 8, 12, .08) 18%, transparent 34%);
 }
 
-/* 快捷分类 chips：克制的单层胶囊（去渐变/重投影/上浮，图标与文字同色系） */
-:root[data-platform="desktop"] .home .vh-quick-row {
-  padding: 0 clamp(32px, 4vw, 72px) 4px; gap: 8px; margin-bottom: 28px;
-  flex-wrap: wrap; overflow-x: visible;
-}
-:root[data-platform="desktop"] .home .vh-quick,
-:root[data-platform="desktop"][data-theme="light"] .home .vh-quick {
-  height: 34px; padding: 0 13px; gap: 6px; border-radius: 10px; margin: 0;
-  background: rgba(255, 255, 255, .045); border: 1px solid rgba(255, 255, 255, .075);
-  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
-  color: #b3bdc9; font-size: 12.5px; font-weight: 500; letter-spacing: 0;
-  transform: none;
-  transition: background .16s ease, color .16s ease, border-color .16s ease;
-}
-:root[data-platform="desktop"][data-theme="light"] .home .vh-quick {
-  background: rgba(15, 23, 42, .04); border-color: rgba(15, 23, 42, .075); color: #475569;
-}
-:root[data-platform="desktop"] .home .vh-quick-icon {
-  display: grid; place-items: center; width: 15px; height: 15px;
-  color: inherit; opacity: .6; font-size: 0;
-}
-:root[data-platform="desktop"] .home .vh-quick-icon svg { display: block; }
-:root[data-platform="desktop"] .home .vh-quick:hover,
-:root[data-platform="desktop"][data-theme="light"] .home .vh-quick:hover {
-  background: rgba(255, 255, 255, .09); border-color: rgba(255, 255, 255, .14);
-  color: #fff; transform: none;
-}
-:root[data-platform="desktop"][data-theme="light"] .home .vh-quick:hover {
-  background: rgba(15, 23, 42, .075); border-color: rgba(15, 23, 42, .12); color: #0f172a;
-}
-:root[data-platform="desktop"] .home .vh-quick:hover .vh-quick-icon { opacity: .9; }
-:root[data-platform="desktop"] .home .vh-quick:active {
-  background: rgba(255, 255, 255, .12);
-}
 
 /* ==========================================================================
    v1.22 首页：全屏背景 Hero + 左右切图 + 媒体库分类快捷入口 + 图标选择器桌面适配

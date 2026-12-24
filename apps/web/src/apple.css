@@ -11,7 +11,7 @@
   --apple-shadow: 0 16px 42px rgba(0, 0, 0, .28);
 }
 html, body, button, input, select, textarea { font-family: var(--apple-font); }
-button, .vh-quick, .poster-card, .vh-server-card { -webkit-tap-highlight-color: transparent; }
+button, .poster-card, .vh-server-card { -webkit-tap-highlight-color: transparent; }
 button { transition: background-color .18s var(--apple-ease), color .18s var(--apple-ease),
   border-color .18s var(--apple-ease), transform .18s var(--apple-ease), opacity .18s var(--apple-ease); }
 button:active { transform: scale(.97); }
@@ -30,7 +30,6 @@ button:active { transform: scale(.97); }
 :root[data-platform="mobile"] .vh-circle,
 :root[data-platform="mobile"] .vh-top-btn,
 :root[data-platform="mobile"] .vh-row-head .link { min-width: 44px; min-height: 44px; }
-:root[data-platform="mobile"] .vh-quick { padding: 11px 16px; }
 
 /* ---------- 桌面：毛玻璃与系统蓝 ---------- */
 :root[data-platform="desktop"] {
@@ -59,7 +58,6 @@ button:active { transform: scale(.97); }
 :root[data-platform="desktop"] .tabbar .tab.active { background: var(--vh-accent-soft); color: var(--vh-accent); }
 :root[data-platform="desktop"] .tabbar .tab.active .tab-icon { color: var(--vh-accent); }
 :root[data-platform="desktop"] .vh-side-icon { background: var(--vh-accent-soft); color: var(--vh-accent); }
-:root[data-platform="desktop"] .vh-quick-icon,
 :root[data-platform="desktop"] .vh-import-running,
 :root[data-platform="desktop"] .link { color: var(--vh-accent); }
 :root[data-platform="desktop"] .vh-side-toggle:hover { color: var(--vh-accent); border-color: rgba(10,132,255,.45); }
@@ -68,8 +66,7 @@ button:active { transform: scale(.97); }
 :root[data-platform="desktop"] .vh-bigbtn { background: #14c4ba; color: #04201f; }
 :root[data-platform="desktop"] .vh-hero { box-shadow: var(--apple-shadow); }
 :root[data-platform="desktop"] .vh-continue { border: 1px solid var(--apple-hairline); }
-:root[data-platform="desktop"] .vh-continue:hover,
-:root[data-platform="desktop"] .vh-quick:hover { transform: translateY(-2px); border-color: rgba(10,132,255,.42); }
+:root[data-platform="desktop"] .vh-continue:hover { transform: translateY(-2px); border-color: rgba(10,132,255,.42); }
 :root[data-platform="desktop"] .poster-box { transition: transform .24s var(--apple-ease), box-shadow .24s var(--apple-ease); }
 :root[data-platform="desktop"] .poster-card:hover .poster-box {
   transform: translateY(-4px); box-shadow: 0 14px 30px rgba(0,0,0,.45);
@@ -164,7 +161,6 @@ button:active { transform: scale(.97); }
 :root[data-platform="desktop"][data-theme="light"] .vh-discover-section h3 { color: #111827; }
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-meta,
 :root[data-platform="desktop"][data-theme="light"] .vh-hero-overview { color: #374151; }
-:root[data-platform="desktop"][data-theme="light"] .vh-quick,
 :root[data-platform="desktop"][data-theme="light"] .vh-continue { background: #fff; color: #111827; border-color: rgba(0,0,0,.08); }
 :root[data-platform="desktop"][data-theme="light"] .vh-segmented { background: rgba(118,118,128,.12); }
 :root[data-platform="desktop"][data-theme="light"] .poster-card,
