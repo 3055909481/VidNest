@@ -2103,29 +2103,44 @@
 :root[data-theme="light"] .vn-update-banner { background: rgba(255, 255, 255, .9); color: #14202e; border-color: rgba(15, 23, 42, .1); box-shadow: 0 14px 40px rgba(15, 23, 42, .16); }
 :root[data-theme="light"] .vn-update-dismiss { color: #64748b; }
 
-
 /* ==========================================================================
-   PR #17：顶栏 macOS Dock 式放大（按光标距离缩放，不改布局）+ 悬浮标签胶囊
-   - transform-origin 底部中心，图标向上放大；标签绝对定位不挤动相邻图标（解决横移失焦）
-   - 叠加在 PR #15 的延迟收起规则之上：标签不再展开 max-width，而是淡入/淡出
+   PR #17 修订：顶栏 macOS Dock 式放大 + 图标旁标签（横向显示，不推挤相邻图标）
+   - 仅缩放图标图形（svg / .tv-glyph）：按钮原始位置/尺寸不变，标签不缩放、不位移，
+     滑过相邻图标时不会因布局位移导致失焦
+   - 标签保持「图标旁横排显示」（不是图标下方），淡入淡出只改透明度，不再用 max-width 推挤布局
+   - 右侧靠边的 3 个图标标签自动向左展开，避免被窗口右缘裁切
    ========================================================================== */
 :root[data-platform="desktop"] .tv-icon {
-  position: relative; transform-origin: 50% 100%;
-  transition: transform .14s ease-out, background .18s ease;
+  position: relative; z-index: 1;
+  transition: background .18s ease;
 }
+:root[data-platform="desktop"] .tv-icon > svg,
+:root[data-platform="desktop"] .tv-icon > .tv-glyph {
+  transform: scale(var(--dock, 1));
+  transform-origin: 50% 100%;
+  transition: transform .15s cubic-bezier(.22, .82, .2, 1);
+  will-change: transform;
+}
+:root[data-platform="desktop"] .tv-icon.dock-near { z-index: 6; }
+:root[data-platform="desktop"] .tv-icon:hover { z-index: 8; }
+
 :root[data-platform="desktop"] .tv-icon span:last-child {
-  position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%);
-  z-index: 30; max-width: none !important; margin-left: 0; overflow: visible;
-  padding: 4px 10px; border-radius: 999px;
-  background: rgba(10, 14, 20, .82); box-shadow: 0 6px 20px rgba(0, 0, 0, .32);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  color: #fff; font-size: 12.5px; font-weight: 600; line-height: 1.4;
-  pointer-events: none; opacity: 0;
-  transition: opacity .16s ease .25s;
+  position: absolute; left: calc(100% + 1px); top: 50%; transform: translateY(-50%);
+  z-index: 30; display: inline-block !important; width: max-content; max-width: none !important;
+  margin-left: 0 !important; overflow: visible;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(10, 14, 20, .86); border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .35);
+  backdrop-filter: blur(12px) saturate(150%); -webkit-backdrop-filter: blur(12px) saturate(150%);
+  color: #fff; font-size: 13px; font-weight: 600; line-height: 1.35; white-space: nowrap;
+  pointer-events: none; opacity: 0; visibility: hidden;
+  transition: opacity .12s ease, visibility 0s linear .12s;
 }
-:root[data-platform="desktop"] .tv-icon.dock-near span:last-child,
-:root[data-platform="desktop"] .tv-icon:hover span:last-child {
-  opacity: 1; max-width: none !important; margin-left: 0;
-  transition: opacity .14s ease;
+:root[data-platform="desktop"] .tv-icon:hover span:last-child,
+:root[data-platform="desktop"] .tv-icon.dock-near span:last-child {
+  opacity: 1; visibility: visible; max-width: none !important; margin-left: 0 !important;
+  transition: opacity .1s ease, visibility 0s;
 }
-:root[data-platform="desktop"] .tv-icon.dock-near { z-index: 5; }
+:root[data-platform="desktop"] .tv-actions .tv-icon:nth-last-child(-n+3) span:last-child {
+  left: auto; right: calc(100% + 1px);
+}

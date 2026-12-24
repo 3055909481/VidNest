@@ -151,26 +151,43 @@ export default function App() {
 
   useEffect(() => { cfgRef.current = cfg }, [cfg])
 
-  // macOS Dock 式放大（PR #17）：按光标距离缩放顶栏图标，标签悬浮不占布局
-  // 依赖 cacheBooted：启动页阶段 DOM 尚无 .tv-actions，首屏缓存就绪后再绑定监听
+  // macOS Dock 式放大（PR #17 修订）：按光标距离只缩放图标图形（--dock），
+  // 按钮位置与标签不缩放、不挤动布局；标签仍横向显示在图标旁
   useEffect(() => {
     if (!cacheBooted) return
     const bar = document.querySelector<HTMLElement>('.tv-actions')
     if (!bar) return
     const icons = () => Array.from(bar.querySelectorAll<HTMLElement>('.tv-icon'))
     const onMove = (e: MouseEvent) => {
-      for (const el of icons()) {
-        const r = el.getBoundingClientRect()
+      const list = icons()
+      const dists: number[] = []
+      let nearest = -1
+      let best = Infinity
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i].getBoundingClientRect()
         const d = Math.abs(e.clientX - (r.left + r.width / 2))
-        const scale = 1 + 0.55 * Math.exp(-(d * d) / (2 * 70 * 70))
-        el.style.transform = `scale(${scale.toFixed(3)})`
-        el.classList.toggle('dock-near', d < 34)
+        dists.push(d)
+        if (d < best) { best = d; nearest = i }
+      }
+      for (let i = 0; i < list.length; i++) {
+        const d = dists[i]
+        const scale = 1 + 0.5 * Math.exp(-(d * d) / (2 * 64 * 64))
+        list[i].style.setProperty('--dock', scale.toFixed(3))
+        // 仅最近且贴近图标的那个显示标签：滑过图标间隙时标签平滑交接，不会出现无提示空档
+        list[i].classList.toggle('dock-near', i === nearest && best < 26)
       }
     }
-    const onLeave = () => { for (const el of icons()) { el.style.transform = ''; el.classList.remove('dock-near') } }
+    const onLeave = () => {
+      for (const el of icons()) { el.style.removeProperty('--dock'); el.classList.remove('dock-near') }
+    }
     bar.addEventListener('mousemove', onMove)
     bar.addEventListener('mouseleave', onLeave)
-    return () => { bar.removeEventListener('mousemove', onMove); bar.removeEventListener('mouseleave', onLeave) }
+    window.addEventListener('blur', onLeave)
+    return () => {
+      bar.removeEventListener('mousemove', onMove)
+      bar.removeEventListener('mouseleave', onLeave)
+      window.removeEventListener('blur', onLeave)
+    }
   }, [cacheBooted])
 
   // 首页顶栏在 hero 上方时透明渐隐，滚动后恢复毛玻璃底色
