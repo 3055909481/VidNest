@@ -304,3 +304,14 @@ test('UI 红线：继续观看等直接进播放器后返回也先回详情页�
   assert.ok(s > 0 && block.includes('setDetail(it)') && !block.includes('if (playFromDetailRef.current &&'), 'closePlayer 应无条件优先定位当前播放项详情页')
   assert.ok(app.includes('<DetailView item={detail} items={cfg.library_index}'), '详情页仍需使用全量片库')
 })
+
+test('UI 红线：服务器导入按 TotalRecordCount 拉完所有页不再截断在 2000 条，桌面 Tauri 关闭透明窗口防右缘竖条', () => {
+  const conn = readSrc('connectors.ts')
+  const d = readSrc('desktop.css')
+  const tauri = JSON.parse(readFileSync(new URL('../../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')) as { app: { windows: { transparent?: boolean }[] } }
+  assert.equal(conn.includes('page < 4'), false, '导入分页不应再硬编码最多 4 页（2000 条）截断')
+  assert.ok(conn.includes('data.TotalRecordCount') && conn.includes('Limit: String(PAGE_SIZE)'), '分页应按服务器 TotalRecordCount 完整拉取所有页')
+  assert.equal(tauri.app.windows[0].transparent, false, '桌面 Tauri 窗口应关闭透明合成避免 WebView2 右缘不刷新竖带')
+  assert.ok(/\.vh-hero \{\s*overflow: visible !important;/.test(d), 'Hero 不应再用 overflow-x: clip 裁切背景宽度')
+  assert.ok(/bottom: calc\(-1 \* var\(--hero-ext\)\) !important;\s*left: 0 !important;\s*right: 0 !important;\s*width: auto !important;/.test(d), '背景与遮罩应以 left:0 right:0 width:auto 对称铺满并保留向下延伸')
+})
