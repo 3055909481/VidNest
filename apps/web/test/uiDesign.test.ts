@@ -417,3 +417,12 @@ test('UI 红线：PR #29/#30/#31 审核修复——memo 不忽略 sectionItems�
   assert.ok(app.includes('const preImportItems = cfgRef.current.library_index') && app.includes('mergeServerItemsDelta(preImportItems, r.items'), '服务器增量合并应基于导入前快照对比')
   assert.ok(srv.includes('return firstEnabled ? firstEnabled.id : \'\''), '全部服务器停用时不得伪造「当前启用」高亮卡片')
 })
+
+test('UI 红线：三分类颜色对调（启用深墨绿/隐私深灰/其他蓝灰）且禁用态不透明度为 1 不出现第四种子暗色卡片', () => {
+  const d = readSrc('desktop.css')
+  const tail = d.slice(d.lastIndexOf('.vh-server-card.cat-active {\n  background: linear-gradient(150deg, #1d3526'))
+  assert.ok(tail.includes('.vh-server-card.cat-active {\n  background: linear-gradient(150deg, #1d3526 0%, #14261b 100%) !important;'), '启用应为深墨绿背景')
+  assert.ok(tail.includes('.vh-server-card.cat-privacy {\n  background: #25272b !important;'), '隐私应为深灰背景')
+  assert.ok(tail.includes('.vh-server-card.cat-other {\n  background: linear-gradient(150deg, #424f56 0%, #303b41 100%) !important;'), '其他应为蓝灰背景')
+  assert.ok(tail.includes('opacity: 1 !important;'), '三分类卡片须固定 opacity:1 覆盖 disabled 半透明')
+})
