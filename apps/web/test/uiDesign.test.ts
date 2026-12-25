@@ -331,3 +331,18 @@ test('UI 红线：桌面隐藏原生滚动条轨道消除右缘槽位竖带，�
   assert.ok(srv.includes('srv-refresh-status') && srv.includes('srv-refresh-btn'), '服务器卡片应展示刷新状态条与就地刷新按钮')
   assert.ok(app.includes('fs-status-text'), '文件源行应展示扫描状态提示')
 })
+
+test('UI 红线：来源胶囊刷新时保留原源名并在右侧显示百分比环形进度条而非替换源名', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes('function RingProgress(') && app.includes('<RingProgress value={activeSourceSt.progress} />'), '应有环形进度组件并挂到来源胶囊右侧')
+  assert.ok(/<span className="tv-source-name">\{activeName\}<\/span>\s*\{activeSourceSt\?\.status === \x27loading\x27/.test(app), '刷新中应保留原源名 activeName，右侧追加环形进度条')
+  assert.ok(d.includes('.tv-ring-progress .ring-fill') && d.includes('.tv-refresh-badge.is-done'), '应有环形进度弧与完成圆标样式')
+})
+
+test('UI 红线：来源下拉菜单对应来源项展示刷新详细副文案（PopupMenu 支持 subLabel）', () => {
+  const pm = readSrc('PopupMenu.tsx')
+  const app = readSrc('App.tsx')
+  assert.ok(pm.includes('subLabel?: string') && pm.includes('mi-sub'), 'PopupMenu 应支持副文案 subLabel')
+  assert.ok(app.includes('subOf(refreshMap[`server:${s.id}`])') && app.includes('...subOf(refreshMap.all)'), '来源菜单各服务器项与全部来源项应传入刷新详细副文案')
+})
