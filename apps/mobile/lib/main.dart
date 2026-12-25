@@ -1285,7 +1285,7 @@ class _SourceRow extends StatelessWidget {
 
 // ============================== 服务器 ==============================
 
-class _ServersTab extends StatelessWidget {
+class _ServersTab extends StatefulWidget {
   final VidNestAppState state;
   final Future<void> Function({MediaServer? existing, ServerKind? initialKind}) onAdd;
   final void Function(MediaServer) onEdit;
@@ -1293,57 +1293,456 @@ class _ServersTab extends StatelessWidget {
   const _ServersTab({required this.state, required this.onAdd, required this.onEdit, required this.onOpenDetail});
 
   @override
+  State<_ServersTab> createState() => _ServersTabState();
+}
+
+class _ServersTabState extends State<_ServersTab> {
+  bool editMode = false;
+  final Set<String> selected = {};
+
+  VidNestAppState get state => widget.state;
+
+  String _fmtNum(int n) {
+    final s = n.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
+
+  String _watchLabelFor(String serverId) {
+    final ids = state.cfg.libraryIndex.where((it) => it.sourceId == 'server:$serverId').map((it) => it.id).toSet();
+    var latest = 0;
+    for (final id in ids) {
+      final pb = state.cfg.playback[id];
+      if (pb == null || (pb.positionMs <= 0 && !pb.played)) continue;
+      if (pb.updatedAt > latest) latest = pb.updatedAt;
+    }
+    if (latest <= 0) {
+      final anyWatched = ids.any((id) => (state.cfg.playback[id]?.positionMs ?? 0) > 0);
+      return anyWatched ? '已观看' : '未观看';
+    }
+    final diffMin = DateTime.now().millisecondsSinceEpoch - latest;
+    if (diffMin < 60000) return '刚刚看过';
+    if (diffMin < 3600000) return '${diffMin ~/ 60000}分钟前';
+    if (diffMin < 86400000) return '${diffMin ~/ 3600000}小时前';
+    return '${diffMin ~/ 86400000}天前';
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
-    final servers = state.cfg.mediaServers;
+    final prefs = state.cfg.preferences;
+    final detail = prefs.srvViewDetail;
+    final allServers = state.cfg.mediaServers;
+    final servers = allServers.where((m) => !(prefs.srvHidePrivacy && m.privacy)).toList();
+    final sourceFilter = prefs.sourceFilter;
+    final activeId = () {
+      for (final m in servers) {
+        if (sourceFilter == 'server:${m.id}') return m.id;
+      }
+      for (final m in servers) {
+        if (m.enabled) return m.id;
+      }
+      return '';
+    }();
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: _ImportBanner(state: state)),
+        // 顶部栏：左 + 类型添加、居中「影视服务器」、右 ··· 菜单（对齐 VidHub 影视服务器顶栏）
+        SizedBox(
+          height: 50,
+          child: Row(
+            children: [
+              const SizedBox(width: 14),
+              if (editMode)
+                TextButton(
+                  onPressed: () => setState(() {
+                    selected.clear();
+                    editMode = false;
+                  }),
+                  child: const Text('取消', style: TextStyle(fontSize: 14)),
+                )
+              else
+                InkWell(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: _showAddKindMenu,
+                  child: Container(
+                    width: 36, height: 36,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: p.dark ? const Color(0x1AFFFFFF) : const Color(0x0F000000)),
+                    child: Icon(Icons.add_rounded, color: p.text, size: 22),
+                  ),
+                ),
+              Expanded(
+                child: Text(editMode ? '批量管理（已选 ${selected.length}）' : '影视服务器',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w700)),
+              ),
+              if (editMode)
+                TextButton(
+                  onPressed: () => setState(() {
+                    editMode = false;
+                    selected.clear();
+                  }),
+                  child: Text('完成', style: TextStyle(color: p.accent, fontSize: 14.5, fontWeight: FontWeight.w700)),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(right: 14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(22),
+                    onTap: () => _showPageMenu(servers, activeId),
+                    child: Container(
+                      width: 36, height: 36,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: p.dark ? const Color(0x1AFFFFFF) : const Color(0x0F000000)),
+                      child: Icon(Icons.more_horiz_rounded, color: p.text, size: 22),
+                    ),
+                  ),
+                ),
+              if (editMode) const SizedBox(width: 2),
+            ],
+          ),
+        ),
+        if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 8), child: _ImportBanner(state: state)),
         Expanded(
           child: servers.isEmpty
               ? SingleChildScrollView(
                   padding: const EdgeInsets.only(bottom: 120),
                   child: VinEmptyState(
                     icon: Icons.dns_rounded,
-                    title: '添加你的影视服务器',
-                    message: '支持 Emby、Jellyfin、Plex，以及飞牛 / 绿联 / 极空间等 NAS 影视中心。\n添加后自动读取媒体库，海报汇入首页。',
+                    title: allServers.isNotEmpty && prefs.srvHidePrivacy ? '隐私服务器已隐藏' : '添加你的影视服务器',
+                    message: allServers.isNotEmpty && prefs.srvHidePrivacy ? '关闭右上角「···」菜单中的「隐藏隐私服务器」即可重新显示。' : '支持 Emby、Jellyfin、Plex，以及飞牛 / 绿联 / 极空间等 NAS 影视中心。\n添加后自动读取媒体库，海报汇入首页。',
                     actions: [
-                      SizedBox(width: 260, child: VinPrimaryButton(label: '添加服务器', icon: Icons.add_rounded, onTap: () => onAdd())),
+                      SizedBox(width: 260, child: VinPrimaryButton(label: '添加服务器', icon: Icons.add_rounded, onTap: () => widget.onAdd())),
                     ],
                   ),
                 )
-              : ListView(
+              : GridView.builder(
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 120),
-                  children: [
-                    for (final ms in servers)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _ServerCard(
-                          server: ms,
-                          movies: countKindBySource(state.cfg, 'server:${ms.id}', 'movie'),
-                          shows: countKindBySource(state.cfg, 'server:${ms.id}', 'episode'),
-                          onTap: () => _serverActions(context, ms),
-                        ),
-                      ),
-                    VinPrimaryButton(label: '添加服务器', icon: Icons.add_rounded, onTap: () => onAdd()),
-                    const SizedBox(height: 10),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text('点卡片刷新并回到首页媒体库；「···」可编辑、停用、云端同步或删除。私有协议（极空间 / 飞牛等）请改用网盘或 NAS 挂载。',
-                          style: TextStyle(color: p.muted.withValues(alpha: 0.8), fontSize: 12, height: 1.6)),
-                    ),
-                  ],
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 116),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: detail ? 1.04 : 1.48,
+                  ),
+                  itemCount: servers.length,
+                  itemBuilder: (context, i) {
+                    final ms = servers[i];
+                    return _ServerCard(
+                      server: ms,
+                      movies: countKindBySource(state.cfg, 'server:${ms.id}', 'movie'),
+                      shows: countKindBySource(state.cfg, 'server:${ms.id}', 'episode'),
+                      active: ms.id == activeId,
+                      detail: detail,
+                      watchText: prefs.srvHideWatchTime ? '' : _watchLabelFor(ms.id),
+                      editMode: editMode,
+                      selected: selected.contains(ms.id),
+                      onTap: () {
+                        if (editMode) {
+                          setState(() {
+                            if (selected.contains(ms.id)) {
+                              selected.remove(ms.id);
+                            } else {
+                              selected.add(ms.id);
+                            }
+                          });
+                        } else {
+                          _serverActions(context, ms);
+                        }
+                      },
+                    );
+                  },
                 ),
         ),
+        if (editMode)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 108),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.muted.withValues(alpha: 0.2))),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Text('已选择 ${selected.length} 项', style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          selected.clear();
+                          for (final m in servers) {
+                            selected.add(m.id);
+                          }
+                        }),
+                        child: const Text('全选', style: TextStyle(fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(child: _batchBtn('设为隐私', selected.isNotEmpty ? () async { await state.setServersPrivacy(selected.toList(), true); if (mounted) showVinToast(context, '已标记为隐私服务器'); } : null)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _batchBtn('取消隐私', selected.isNotEmpty ? () async { await state.setServersPrivacy(selected.toList(), false); } : null)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _batchBtn('删除', selected.isNotEmpty ? () async {
+                        final ids = selected.toList();
+                        final ok = await _confirm(context, '删除选中的服务器？', '将删除 ${ids.length} 台服务器及其导入的影片条目。');
+                        if (ok) {
+                          await state.deleteServers(ids);
+                          if (mounted) {
+                            setState(() => selected.clear());
+                            showVinToast(context, '已删除 ${ids.length} 台服务器');
+                          }
+                        }
+                      } : null, danger: true)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
 
+  Widget _batchBtn(String label, Future<void> Function()? onTap, {bool danger = false}) {
+    return Material(
+      color: danger ? VidColors.danger.withValues(alpha: 0.16) : VidColors.accent.withValues(alpha: onTap == null ? 0.06 : 0.2),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap == null ? null : () { onTap(); },
+        child: Container(
+          height: 36,
+          alignment: Alignment.center,
+          child: Text(label, style: TextStyle(color: onTap == null ? VidColors.muted : (danger ? VidColors.danger : VidColors.accentBright), fontSize: 12.5, fontWeight: FontWeight.w600)),
+        ),
+      ),
+    );
+  }
+
+  // 右上角浮层下拉菜单容器（对齐 VidHub 圆角深灰浮层样式）
+  Future<T?> _showTopMenuSheet<T>({required Widget Function(BuildContext context, StateSetter setLocal) builder}) {
+    return showDialog<T>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.32),
+      builder: (ctx) => Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 68, left: 36, right: 14),
+          child: Material(
+            color: const Color(0xF2282A2E),
+            elevation: 18,
+            borderRadius: BorderRadius.circular(16),
+            child: StatefulBuilder(builder: (c, setLocal) => ClipRRect(borderRadius: BorderRadius.circular(16), child: builder(c, setLocal))),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _menuItem(BuildContext context, {required IconData icon, required String label, VoidCallback? onTap, Widget? trailing, bool switchMode = false, bool switchVal = false}) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 50,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w500))),
+            if (switchMode)
+              Container(
+                width: 38, height: 22,
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(11), color: switchVal ? const Color(0xFF00B574) : const Color(0x33FFFFFF)),
+                child: Align(
+                  alignment: switchVal ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(margin: const EdgeInsets.all(2), width: 18, height: 18, decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white)),
+                ),
+              )
+            else
+              Icon(icon, color: Colors.white.withValues(alpha: 0.85), size: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 左上角「+」添加类型菜单（对齐参考图 23-43-14）
+  Future<void> _showAddKindMenu() async {
+    const kinds = [
+      (ServerKind.emby, 'Emby'),
+      (ServerKind.jellyfin, 'Jellyfin'),
+      (ServerKind.plex, 'Plex'),
+      (ServerKind.fnos, '飞牛私有云'),
+      (ServerKind.zspace, '极空间影视'),
+      (ServerKind.ugnas, '绿联云影视'),
+      (ServerKind.kinoflow, 'KinoFlow'),
+    ];
+    final chosen = await _showTopMenuSheet<ServerKind>(
+      builder: (ctx, setLocal) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < kinds.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.08)),
+            InkWell(
+              onTap: () => Navigator.pop(ctx, kinds[i].$1),
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                alignment: Alignment.centerLeft,
+                child: Text(kinds[i].$2, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w500)),
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+        ],
+      ),
+    );
+    if (chosen != null && mounted) await widget.onAdd(initialKind: chosen);
+  }
+
+  // 右上角「···」七项菜单（编辑 / 排序 / 获取云端影视服务器 / 刷新详情数据 / 显示 - 详细或简洁 / 隐藏观看时间 / 隐藏隐私服务器）
+  Future<void> _showPageMenu(List<MediaServer> servers, String activeId) async {
+    await _showTopMenuSheet(
+      builder: (ctx, setLocal) {
+        final prefs = state.cfg.preferences;
+        final detail = prefs.srvViewDetail;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _menuItem(ctx, icon: Icons.edit_outlined, label: editMode ? '退出编辑' : '编辑', onTap: () {
+              Navigator.pop(ctx);
+              setState(() { editMode = !editMode; selected.clear(); });
+            }),
+            Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
+            _menuItem(ctx, icon: Icons.format_list_numbered_rounded, label: '排序', onTap: () {
+              Navigator.pop(ctx);
+              _showSortSheet();
+            }),
+            Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
+            _menuItem(ctx, icon: Icons.cloud_download_outlined, label: '获取云端影视服务器', onTap: () async {
+              Navigator.pop(ctx);
+              showVinToast(context, '正在从云端获取服务器配置…');
+              final ok = await state.pullCloud();
+              if (mounted) showVinToast(context, ok ? '已从云端获取影视服务器配置' : '获取失败：请检查是否已登录或云端暂无配置', error: !ok);
+            }),
+            Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
+            _menuItem(ctx, icon: Icons.refresh_rounded, label: '刷新详情数据', onTap: () async {
+              Navigator.pop(ctx);
+              showVinToast(context, '正在刷新全部影视服务器…');
+              final r = await state.refreshAllServers();
+              if (mounted) showVinToast(context, '刷新完成：成功 ${r.ok}/${r.total} 台服务器');
+            }),
+            Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
+            _menuItem(ctx, icon: Icons.view_agenda_outlined, label: '显示 - ${detail ? '详细' : '简洁'}', onTap: () async {
+              await state.updatePreferences((p) => p.srvViewDetail = !p.srvViewDetail);
+              setLocal(() {});
+              if (mounted) setState(() {});
+            }),
+            Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
+            _menuItem(ctx, icon: Icons.visibility_off_outlined, label: '隐藏观看时间', switchMode: true, switchVal: prefs.srvHideWatchTime, onTap: () async {
+              await state.updatePreferences((p) => p.srvHideWatchTime = !p.srvHideWatchTime);
+              setLocal(() {});
+              if (mounted) setState(() {});
+            }),
+            _menuItem(ctx, icon: Icons.privacy_tip_outlined, label: '隐藏隐私服务器', switchMode: true, switchVal: prefs.srvHidePrivacy, onTap: () async {
+              await state.updatePreferences((p) => p.srvHidePrivacy = !p.srvHidePrivacy);
+              setLocal(() {});
+              if (mounted) setState(() {});
+            }),
+            const SizedBox(height: 6),
+          ],
+        );
+      },
+    );
+  }
+
+  // 排序弹窗：逐台上移 / 下移，实时持久化顺序
+  Future<void> _showSortSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1F2125),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
+        final list = state.cfg.mediaServers;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Text('服务器排序', style: TextStyle(color: Colors.white.withValues(alpha: 0.95), fontSize: 16.5, fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('完成')),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.55),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: list.length,
+                    itemBuilder: (context, i) => Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(color: const Color(0xFF2C2E33), borderRadius: BorderRadius.circular(10)),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(serverDisplayName(list[i]) + (list[i].privacy ? ' · 隐私' : ''),
+                                maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500)),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: i == 0 ? null : () async { await state.reorderServers(i, i - 1); setLocal(() {}); },
+                            icon: const Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: i == list.length - 1 ? null : () async { await state.reorderServers(i, i + 1); setLocal(() {}); },
+                            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
   Future<void> _serverActions(BuildContext context, MediaServer ms) async {
-    final selected = await showActionSheet(context, title: serverDisplayName(ms), actions: [
-      _SheetAction(icon: Icons.refresh_rounded, title: '刷新媒体库', subtitle: serverBaseUrl(ms)),
+    await showActionSheet(context, title: serverDisplayName(ms), actions: [
+      _SheetAction(icon: Icons.refresh_rounded, title: '刷新媒体库', subtitle: serverBaseUrl(ms), onTap: () async {
+        try {
+          final out = await state.refreshServer(ms);
+          if (mounted) showVinToast(context, '已刷新「${serverDisplayName(ms)}」· 共 ${out.imported} 部影片');
+        } catch (e) {
+          if (mounted) showVinToast(context, '刷新失败：$e', error: true);
+        }
+      }),
+      _SheetAction(icon: Icons.play_circle_outline_rounded, title: '设为当前启用来源', onTap: () async {
+        await state.updatePreferences((p) => p.sourceFilter = 'server:${ms.id}');
+        if (mounted) showVinToast(context, '已将「${serverDisplayName(ms)}」设为当前启用服务器');
+      }),
+      _SheetAction(
+        icon: Icons.privacy_tip_outlined,
+        title: ms.privacy ? '取消隐私服务器标记' : '标记为隐私服务器',
+        subtitle: ms.privacy ? '取消后归入普通类别' : '归入隐私类别，可受「隐藏隐私服务器」开关控制',
+        onTap: () => state.setServersPrivacy([ms.id], !ms.privacy),
+      ),
       _SheetAction(
         icon: ms.enabled ? Icons.visibility_off_outlined : Icons.visibility_outlined,
         title: ms.enabled ? '从首页隐藏' : '在首页显示',
@@ -1355,7 +1754,7 @@ class _ServersTab extends StatelessWidget {
         subtitle: ms.syncEnabled ? '当前：开启（同账号设备共享）' : '当前：关闭（仅本机使用）',
         onTap: () => state.toggleServerSync(ms.id),
       ),
-      _SheetAction(icon: Icons.edit_outlined, title: '编辑配置'),
+      _SheetAction(icon: Icons.edit_outlined, title: '编辑配置', onTap: () => widget.onEdit(ms)),
       _SheetAction(
         icon: Icons.delete_outline_rounded,
         title: '删除服务器',
@@ -1367,17 +1766,6 @@ class _ServersTab extends StatelessWidget {
         },
       ),
     ]);
-    if (!context.mounted) return;
-    if (selected == 0) {
-      try {
-        final out = await state.refreshServer(ms);
-        if (context.mounted) showVinToast(context, '已刷新「${serverDisplayName(ms)}」· 共 ${out.imported} 部影片');
-      } catch (e) {
-        if (context.mounted) showVinToast(context, '刷新失败：$e', error: true);
-      }
-    } else if (selected == 3) {
-      onEdit(ms);
-    }
   }
 }
 
@@ -1385,89 +1773,112 @@ class _ServerCard extends StatelessWidget {
   final MediaServer server;
   final int movies;
   final int shows;
+  final bool active;
+  final bool detail;
+  final String watchText;
+  final bool editMode;
+  final bool selected;
   final VoidCallback onTap;
-  const _ServerCard({required this.server, required this.movies, required this.shows, required this.onTap});
+
+  const _ServerCard({
+    required this.server,
+    required this.movies,
+    required this.shows,
+    required this.active,
+    required this.detail,
+    required this.watchText,
+    required this.editMode,
+    required this.selected,
+    required this.onTap,
+  });
+
+  String _fmtNum(int n) {
+    final s = n.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
     final sp = serverSpecOf(server.kind);
-    final enabled = server.enabled;
+    // 三分类配色与桌面端一致：当前启用深墨绿、隐私深灰、其他蓝灰
+    final List<Color> gradColors = !p.dark
+        ? (active
+            ? [const Color(0xFFE2F3E8), const Color(0xFFD6ECE0)]
+            : (server.privacy ? [const Color(0xFFEDEFF2), const Color(0xFFE5E7EB)] : [const Color(0xFFE6EEF2), const Color(0xFFDAE5EB)]))
+        : (active
+            ? [const Color(0xFF203B2B), const Color(0xFF162A1E)]
+            : (server.privacy ? [const Color(0xFF2A2D32), const Color(0xFF222428)] : [const Color(0xFF3E4D55), const Color(0xFF2F3B42)]));
+
     return GestureDetector(
       onTap: onTap,
       onLongPress: onTap,
-      child: Opacity(
-        opacity: enabled ? 1 : 0.55,
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: p.dark
-                  ? [Color.lerp(const Color(0xFF16202A), Color(sp.brandColor), 0.18)!, const Color(0xFF11151D)]
-                  : [const Color(0xFFFFFFFF), const Color(0xFFF3F5F8)],
-            ),
-            border: Border.all(color: p.dark ? const Color(0x12FFFFFF) : const Color(0x0D000000), width: 0.9),
-            boxShadow: p.dark ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 10))] : null,
-          ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: gradColors),
+          border: Border.all(color: selected ? p.accent : (active ? const Color(0x3350C890) : (p.dark ? const Color(0x14FFFFFF) : const Color(0x14000000))), width: selected ? 1.6 : 1),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  VinBrandIcon(text: sp.brandText, color: sp.brandColor, size: 42, fontSize: 17, iconUrl: server.icon),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(serverDisplayName(server), maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.text, fontSize: 16.5, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 2),
-                        Text(serverBaseUrl(server), maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.muted, fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.more_horiz_rounded, color: p.muted, size: 22),
+                  VinBrandIcon(text: sp.brandText, color: sp.brandColor, size: 28, fontSize: 13, iconUrl: server.icon),
+                  const Spacer(),
+                  if (editMode)
+                    Container(
+                      width: 21, height: 21,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selected ? p.accent : Colors.transparent,
+                        border: Border.all(color: selected ? p.accent : p.muted, width: 1.6),
+                      ),
+                      child: selected ? const Icon(Icons.check_rounded, size: 14, color: Colors.white) : null,
+                    )
+                  else if (active)
+                    Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: p.dark ? const Color(0xFF19C37D) : const Color(0xFF00995D)))
+                  else if (!server.enabled)
+                    Icon(Icons.visibility_off_outlined, size: 14, color: p.muted.withValues(alpha: 0.7)),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
+              Text(serverDisplayName(server), maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.text, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.2)),
+              if (detail) ...[
+                const SizedBox(height: 4),
+                Text(serverBaseUrl(server), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.muted, fontSize: 11, height: 1.2)),
+                const SizedBox(height: 4),
+                Text('电影: ${_fmtNum(movies)} 剧集: ${_fmtNum(shows)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.muted, fontSize: 11, height: 1.2)),
+              ],
+              const Spacer(),
               Row(
                 children: [
-                  _countChip(context, Icons.movie_outlined, '电影 $movies'),
-                  const SizedBox(width: 8),
-                  _countChip(context, Icons.live_tv_outlined, '剧集 $shows'),
-                  const Spacer(),
-                  Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: enabled ? VidColors.accentBright : p.muted)),
-                  const SizedBox(width: 6),
-                  Text('${sp.label} · ${enabled ? '已启用' : '已隐藏'}', style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w500)),
+                  Flexible(
+                    child: Text(server.enabled ? sp.label : '${sp.label} · 首页隐藏', maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w500)),
+                  ),
+                  if ((server.privacy && !active) || watchText.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Text(server.privacy && !active ? '隐私' : watchText, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: server.privacy && !active ? const Color(0xFF7CE3AE) : p.muted,
+                            fontSize: 11, fontWeight: FontWeight.w500)),
+                  ],
                 ],
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _countChip(BuildContext context, IconData icon, String label) {
-    final p = VidPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: p.dark ? const Color(0x14FFFFFF) : const Color(0x0D000000),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: p.muted),
-          const SizedBox(width: 4),
-          Text(label, style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
-        ],
       ),
     );
   }

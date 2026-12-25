@@ -421,6 +421,57 @@ class VidNestAppState extends ChangeNotifier {
     unawaited(_syncQuietly(['media_servers']));
   }
 
+  /// 批量设置/取消隐私服务器标记
+  Future<void> setServersPrivacy(List<String> ids, bool privacy) async {
+    var changed = false;
+    for (final m in cfg.mediaServers) {
+      if (ids.contains(m.id) && m.privacy != privacy) {
+        m.privacy = privacy;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['media_servers']));
+  }
+
+  /// 批量删除服务器及其导入的影片条目
+  Future<void> deleteServers(List<String> ids) async {
+    final set = ids.toSet();
+    cfg.mediaServers.removeWhere((m) => set.contains(m.id));
+    cfg.libraryIndex.removeWhere((x) => x.sourceId.startsWith('server:') && set.contains(x.sourceId.substring(7)));
+    if (set.contains(cfg.preferences.sourceFilter.replaceFirst('server:', ''))) {
+      cfg.preferences.sourceFilter = '';
+    }
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['media_servers', 'library_index', 'preferences']));
+  }
+
+  /// 按目标下标移动服务器顺序（from 移至 to，范围越界忽略）
+  Future<void> reorderServers(int from, int to) async {
+    if (from < 0 || to < 0 || from >= cfg.mediaServers.length || to >= cfg.mediaServers.length || from == to) return;
+    final item = cfg.mediaServers.removeAt(from);
+    cfg.mediaServers.insert(to, item);
+    await _persist();
+    notifyListeners();
+    unawaited(_syncQuietly(['media_servers']));
+  }
+
+  /// 批量刷新所有启用的影视服务器，返回成功台数
+  Future<({int ok, int total})> refreshAllServers() async {
+    final list = cfg.mediaServers.where((m) => m.enabled).toList();
+    var ok = 0;
+    for (final ms in list) {
+      try {
+        await refreshServer(ms);
+        ok++;
+      } catch (_) { /* 单台失败不影响其他台 */ }
+    }
+    return (ok: ok, total: list.length);
+  }
+
   // ---------- 文件源 / 网盘 ----------
   Future<({FileSource source, int scanned, bool scannedOk})> addSource(FileSource draft) async {
     var source = draft;
@@ -521,6 +572,7 @@ class VidNestAppState extends ChangeNotifier {
       positionMs: positionMs < 0 ? 0 : positionMs,
       durationMs: durationMs < 0 ? 0 : durationMs,
       played: played ?? (cfg.preferences.autoMarkPlayed && durationMs > 0 && positionMs / durationMs > 0.95 ? true : cur.played),
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 1200), () {
