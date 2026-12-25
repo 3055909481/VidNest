@@ -183,7 +183,8 @@ export default function App() {
     if (active && topbarRef.current?.contains(active)) active.blur()
   }, [topHidden, tab, searchOpen, menu])
 
-  // 首页顶栏：rAF 节流 + 累计位移去抖阈值（下滚累计 >56px 且离开顶部 180px 才收起；上滚累计 >28px 或回顶 90px 内才唤回）
+  // 首页顶栏：rAF 节流 + 累计位移去抖阈值（下滚累计 >56px 且离开顶部 180px 才收起；仅回到顶部 90px 内或鼠标贴顶边才唤回，
+  // 与 Android TV 保持一致：中途上滚浏览海报时不弹出顶栏遮挡内容）
   // 避免微颤/惯性滚动时频繁翻转 state 导致整棵 App 与全库分类行重复重渲染
   useEffect(() => {
     let ticking = false
@@ -205,7 +206,7 @@ export default function App() {
       if (dy === 0) return
       accum = (accum !== 0 && Math.sign(accum) === Math.sign(dy)) ? accum + dy : dy
       if (!hiddenRef.current && y > 180 && accum > 56) { hiddenRef.current = true; accum = 0; setTopHidden(true) }
-      else if (hiddenRef.current && (y <= 90 || accum < -28)) { hiddenRef.current = false; accum = 0; setTopHidden(false) }
+      else if (hiddenRef.current && y <= 90) { hiddenRef.current = false; accum = 0; setTopHidden(false) }
     }
     let rafId = 0
     const onScroll = () => {
