@@ -468,6 +468,44 @@ export default function App() {
     notify(`文件源扫描完成，更新 ${updated} 部；媒体库共 ${cfgRef.current.library_index.length} 部影片`)
   }
 
+  // 刷新状态可视化：按来源 key（server:<id> / source:<id> / all）跟踪 加载中/已完成/失败，顶栏与卡片同步展示
+  const [refreshMap, setRefreshMap] = useState<Record<string, SourceRefreshItem>>({})
+  const refreshTimers = useRef<Record<string, number>>({})
+  const setRefreshSt = (key: string, val: SourceRefreshItem | null) => {
+    if (refreshTimers.current[key]) { window.clearTimeout(refreshTimers.current[key]); delete refreshTimers.current[key] }
+    setRefreshMap((prev) => {
+      const next = { ...prev }
+      if (val) next[key] = val; else delete next[key]
+      return next
+    })
+    if (val && val.status !== 'loading') {
+      const ttl = val.status === 'done' ? 5000 : 8000
+      refreshTimers.current[key] = window.setTimeout(() => {
+        setRefreshMap((prev) => { const next = { ...prev }; delete next[key]; return next })
+        delete refreshTimers.current[key]
+      }, ttl)
+    }
+  }
+
+  // 顶栏「刷新首页」按钮：串行刷新所有启用的服务器（避免并发撞 importing 锁导致后续服务器被跳过），实时更新进度与完成状态
+  const refreshingAllRef = useRef(false)
+  const refreshAllTracked = async () => {
+    const list = cfgRef.current.media_servers.filter((m) => m.enabled !== false)
+    if (!list.length) { notify("还没有启用的影视服务器"); return }
+    if (refreshingAllRef.current) { notify("正在刷新中，请稍候…"); return }
+    refreshingAllRef.current = true
+    setRefreshSt('all', { status: 'loading', progress: 0, text: "全部来源刷新中：0/" + list.length + " 个服务器", updatedAt: Date.now() })
+    let okCount = 0
+    for (let i = 0; i < list.length; i++) {
+      const r = await refreshServer(list[i], { force: true, silent: true, keepTab: true, quiet: true })
+      if (r.ok) okCount++
+      setRefreshSt('all', { status: 'loading', progress: Math.round(((i + 1) / list.length) * 100), text: "全部来源刷新中：" + (i + 1) + "/" + list.length + " 个服务器", updatedAt: Date.now() })
+    }
+    refreshingAllRef.current = false
+    setRefreshSt('all', { status: okCount ? "done" : "error", progress: 100, text: okCount ? ("全部刷新完成（" + okCount + "/" + list.length + " 个服务器）") : "刷新失败", updatedAt: Date.now() })
+    notify("刷新完成：" + okCount + "/" + list.length + " 个服务器")
+  }
+
   // 资源页「刷新在线影视数据」：强制重读全部启用服务器的媒体库（重新拉取分类/海报/章节，不受 6 小时缓存限制）
   const refreshAllServers = async () => {
     const list = cfgRef.current.media_servers.filter((m) => m.enabled !== false)
@@ -494,8 +532,12 @@ export default function App() {
     }
     importing.current = true
     const silent = !!opts.silent
+    const rKey = `server:${ms.id}`
     let received = 0
+    let totalFolders = 0
+    let doneFolders = 0
     if (!silent) {
+      setRefreshSt(rKey, { status: 'loading', text: '正在连接服务器，准备刷新…', updatedAt: Date.now() })
       setImportState({ phase: 'loading', step: '准备连接', text: '', startedAt: Date.now() })
       setServerError('')
       setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '开始读取', detail: `${serverDisplayName(ms)}（${ms.scheme}://${ms.host}:${ms.port}${ms.path || ''}）` }]))
@@ -525,13 +567,24 @@ export default function App() {
               if (info.serverName) applyServerName(x, info.serverName)
             }
           }, ['media_servers'])
+          if (!silent) {
+            totalFolders = Math.max(1, info.folders || 1)
+            setRefreshSt(rKey, { status: 'loading', progress: 0, text: "刷新中 0% · 0/" + totalFolders + " 个媒体库", updatedAt: Date.now() })
+          }
           if (info.fixed) setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '地址修正', detail: info.base }]))
         },
         onBatch: (b) => {
-          if (!b.items.length) return
-          received += b.items.length
-          mergeBatch(b.items)
-          if (!silent) setImportState((p) => ({ ...p, phase: 'loading', step: `已显示 ${received} 部 · ${b.folder}` }))
+          doneFolders += 1
+          if (b.items.length) {
+            received += b.items.length
+            mergeBatch(b.items)
+          }
+          if (!silent) {
+            const pct = Math.min(96, Math.round((doneFolders / Math.max(1, totalFolders || b.total || 1)) * 100))
+            const txt = `刷新中 ${pct}% · ${doneFolders}/${totalFolders || b.total} 个媒体库 · 已读 ${received} 部`
+            setRefreshSt(rKey, { status: 'loading', progress: pct, text: txt, updatedAt: Date.now() })
+            setImportState((p) => ({ ...p, phase: 'loading', step: `已显示 ${received} 部 · ${b.folder}` }))
+          }
         },
       })
       writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
@@ -552,6 +605,8 @@ export default function App() {
         ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片${proto}${r.fixed ? `；地址已自动修正为 ${r.base}` : ''}${r.errors.length ? `（${r.errors.length} 个媒体库读取失败）` : ''}`
         : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目${proto}；请检查账号权限，或到「影视服务器」页编辑配置`
       if (!silent) {
+        const doneTxt = r.items.length ? `已刷新完成 · 共 ${r.items.length} 部影片` : '未读取到影片'
+        setRefreshSt(rKey, { status: r.items.length ? 'done' : 'error', progress: 100, text: doneTxt, updatedAt: Date.now() })
         setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
         setServerError(r.items.length ? '' : text)
         notify(r.items.length ? `已导入 ${r.items.length} 部影片${r.protocolInfo ? `（${r.protocolInfo}）` : ''}` : '未读取到影片，首页已显示诊断信息')
@@ -564,6 +619,7 @@ export default function App() {
     } catch (e) {
       const text = String(e)
       if (!silent) {
+        setRefreshSt(rKey, { status: 'error', text: '刷新失败：' + text.slice(0, 50), updatedAt: Date.now() })
         setServerError(text)
         setImportState({ phase: 'error', step: '失败', text })
         notify(`读取失败：${text.slice(0, 120)}`)
@@ -640,6 +696,19 @@ export default function App() {
     : undefined
   const activeLibrary = selectedServer
   const activeName = sourceFilter === 'files' ? '文件源' : selectedServer ? serverDisplayName(selectedServer) : '全部来源'
+  // 顶栏来源胶囊状态：优先当前选中来源本身，其次全局刷新，或全部来源视图下任意进行中的单源刷新
+  const activeSourceSt = (() => {
+    if (sourceFilter.startsWith('server:') && refreshMap[sourceFilter]) return refreshMap[sourceFilter]
+    if (refreshMap.all) return refreshMap.all
+    if (!sourceFilter) {
+      // 全部来源视图下显示进行中的圆环进度或刚完成的绿勾/失败标记（源名不变）
+      const l = Object.values(refreshMap).find((v) => v.status === 'loading')
+      if (l) return l
+      const doneRecent = Object.values(refreshMap).filter((v) => v.status !== 'loading').sort((a, b) => b.updatedAt - a.updatedAt)[0]
+      if (doneRecent) return doneRecent
+    }
+    return null
+  })()
 
   const selectSource = (key: string) => {
     update((d) => { d.preferences.sourceFilter = key }, ['preferences'])
@@ -711,16 +780,23 @@ export default function App() {
   const menuItems = (): MenuItem[] => {
     const pulled = () => { void pullConfig().then(applyRemote); notify('已获取云端数据') }
     switch (menu) {
-      case 'account':
-        // 单选来源过滤（对齐 Flutter TV / VidHub：文件源 + 各影视服务器 + 全部来源）；高亮选中项不打勾
+      case 'account': {
+        // 单选来源过滤（文件源 + 各影视服务器 + 全部来源）；选中项绿底高亮不打勾；刷新详细文案显示在对应来源菜单项副行
+        const subOf = (st?: SourceRefreshItem) => st ? { subLabel: st.text, subTone: st.status } : {}
+        const fileLoading = Object.entries(refreshMap).filter(([k, v]) => k.startsWith('source:') && v.status === 'loading')
+        const fileLast = Object.entries(refreshMap).find(([k, v]) => k.startsWith('source:') && v.status !== 'loading')?.[1]
+        const filesSt: SourceRefreshItem | undefined = fileLoading.length
+          ? { status: 'loading', text: `正在扫描文件源（${fileLoading.length} 项进行中）…`, updatedAt: Date.now() }
+          : fileLast
         return [
-          { label: '文件源', highlight: sourceFilter === 'files', onClick: () => selectSource('files') },
+          { label: '文件源', highlight: sourceFilter === 'files', onClick: () => selectSource('files'), ...subOf(filesSt) },
           ...cfg.media_servers.map((s) => ({
             label: serverDisplayName(s), highlight: sourceFilter === `server:${s.id}`,
-            onClick: () => selectSource(`server:${s.id}`),
+            onClick: () => selectSource(`server:${s.id}`), ...subOf(refreshMap[`server:${s.id}`]),
           })),
-          { label: '全部来源', highlight: !sourceFilter, onClick: () => selectSource('') },
+          { label: '全部来源', highlight: !sourceFilter, onClick: () => selectSource(''), ...subOf(refreshMap.all) },
         ]
+      }
       case 'sync':
         // 移动端设置页的「账号与同步」图标专用菜单（不与来源切换混用）
         return [
@@ -896,13 +972,22 @@ export default function App() {
               <IconSettings size={18} /><span>设置</span>
             </button>
             <span className="tv-vdiv" aria-hidden="true" />
-            <button type="button" className="tv-source" title="切换媒体库 / 来源" aria-haspopup="menu" aria-expanded={menu === 'account'}
+            <button type="button" className={`tv-source${activeSourceSt ? ` is-refresh-${activeSourceSt.status}` : ''}`} title={activeSourceSt ? `${activeSourceSt.text}（点击切换来源）` : '切换媒体库 / 来源'} aria-haspopup="menu" aria-expanded={menu === 'account'}
               onClick={() => setMenu(menu === 'account' ? null : 'account')}>
-              <span className="tv-swap" aria-hidden="true">⇅</span><span className="tv-source-name">{activeName}</span><span className="tv-caret">▾</span>
+              <span className="tv-swap" aria-hidden="true">⇅</span>
+              <span className="tv-source-name">{activeName}</span>
+              {activeSourceSt?.status === 'loading' ? (
+                <RingProgress value={activeSourceSt.progress} />
+              ) : activeSourceSt?.status === 'done' ? (
+                <span className="tv-refresh-badge is-done" aria-label="刷新完成" aria-hidden="true">✓</span>
+              ) : activeSourceSt?.status === 'error' ? (
+                <span className="tv-refresh-badge is-error" aria-label="刷新失败" aria-hidden="true">!</span>
+              ) : null}
+              <span className="tv-caret">▾</span>
             </button>
             <div className="tv-actions" role="toolbar" aria-label="快捷操作">
               <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /><span className="tv-icon-label" aria-hidden="true">搜索</span></button>
-              <button type="button" className="tv-icon tv-icon-refresh" title="刷新首页" aria-label="刷新首页" onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}><span className="tv-glyph" aria-hidden="true">↻</span><span className="tv-icon-label" aria-hidden="true">刷新</span></button>
+              <button type="button" className={`tv-icon tv-icon-refresh${refreshMap.all?.status === 'loading' ? ' is-refreshing' : ''}`} title="刷新全部影视库与首页" aria-label="刷新首页" onClick={() => { void refreshAllTracked() }}><span className="tv-glyph" aria-hidden="true">{refreshMap.all?.status === 'done' ? '✓' : '↻'}</span><span className="tv-icon-label" aria-hidden="true">刷新</span></button>
               <button type="button" className="tv-icon" title="媒体管理" aria-label="媒体管理" onClick={() => switchTab('sources')}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg><span className="tv-icon-label" aria-hidden="true">媒体管理</span>
               </button>
@@ -1006,15 +1091,22 @@ export default function App() {
             }}
             onRefreshServers={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))} />
         ) : tab === 'sources' ? (
-          <SourcesPage sources={cfg.file_sources} items={items} onAdd={() => setWizard(true)}
+          <SourcesPage sources={cfg.file_sources} items={items} refreshMap={refreshMap} onAdd={() => setWizard(true)}
             onRescan={async (s) => {
+              const key = `source:${s.id}`
+              if (refreshMap[key]?.status === 'loading') { notify('该文件源正在扫描中，请稍候…'); return }
+              setRefreshSt(key, { status: 'loading', text: '正在扫描…', updatedAt: Date.now() })
               notify(`正在扫描「${s.name}」…`)
               try {
                 const videos = await listVideos(s, s.folders)
                 const fresh = await scrapeFiles(cfg, s, videos)
                 update((d) => { d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...fresh] }, ['library_index'])
+                setRefreshSt(key, { status: 'done', text: `✓ 扫描完成（${fresh.length} 部）`, updatedAt: Date.now() })
                 notify(`扫描完成，共 ${fresh.length} 部影片`)
-              } catch (e) { notify(`扫描失败：${String(e)}`) }
+              } catch (e) {
+                setRefreshSt(key, { status: 'error', text: '✕ 扫描失败', updatedAt: Date.now() })
+                notify(`扫描失败：${String(e)}`)
+              }
             }}
             onRename={(s) => {
               const n = window.prompt('重命名文件源', s.name)
@@ -1047,6 +1139,8 @@ export default function App() {
               void refreshServer(ms)
             }}
             onRefresh={(ms) => void refreshServer(ms)}
+            refreshMap={refreshMap}
+            onRefreshKeep={(ms) => void refreshServer(ms, { force: true, keepTab: true })}
             onToggleEnabled={(id) => update((d) => {
               const x = d.media_servers.find((m) => m.id === id)
               if (x) x.enabled = x.enabled === false
@@ -1889,12 +1983,39 @@ function DetailView(props: {
 
 // ---------- 文件源 ----------
 
+type SourceRefreshItem = { status: 'loading' | 'done' | 'error'; text: string; updatedAt: number; progress?: number }
+
+/** 来源名旁的小型环形进度条：连接初期为旋转弧环，拿到媒体库总数后显示真实百分比弧与中心数字 */
+function RingProgress({ value }: { value?: number }) {
+  const size = 20
+  const r = 7
+  const c = 2 * Math.PI * r
+  const indeterminate = value == null
+  const pct = Math.max(0, Math.min(100, value ?? 0))
+  const offset = c * (1 - pct / 100)
+  return (
+    <svg className={`tv-ring-progress${indeterminate ? ' is-indeterminate' : ''}`} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+      <circle className="ring-track" cx="10" cy="10" r={r} fill="none" strokeWidth="2.2" />
+      <circle className="ring-fill" cx="10" cy="10" r={r} fill="none" strokeWidth="2.2" strokeLinecap="round"
+        strokeDasharray={indeterminate ? `${c * 0.68} ${c * 0.32}` : `${c}`}
+        strokeDashoffset={indeterminate ? 0 : offset}
+        transform="rotate(-90 10 10)" />
+      {!indeterminate && (
+        <text x="10" y="10.6" textAnchor="middle" dominantBaseline="central" fontSize={pct >= 100 ? '9' : (pct >= 10 ? '7.5' : '8.5')} fontWeight="700" className="ring-num">
+          {pct >= 100 ? '✓' : Math.round(pct)}
+        </text>
+      )}
+    </svg>
+  )
+}
+
 function SourcesPage(props: {
   sources: FileSource[]; items: LibraryItem[]; onAdd: () => void
+  refreshMap?: Record<string, SourceRefreshItem>
   onRescan: (s: FileSource) => void; onRename: (s: FileSource) => void
   onToggle: (s: FileSource) => void; onToggleSync: (s: FileSource) => void; onDelete: (s: FileSource) => void
 }) {
-  const { sources, items, onAdd, onRescan, onRename, onToggle, onToggleSync, onDelete } = props
+  const { sources, items, refreshMap = {}, onAdd, onRescan, onRename, onToggle, onToggleSync, onDelete } = props
   const [rowMenu, setRowMenu] = useState<FileSource | null>(null)
   const rows = sources.flatMap((s) => {
     const folders = s.folders.length ? s.folders : ['/']
@@ -1929,12 +2050,18 @@ function SourcesPage(props: {
           <div className="vh-group">
             {rows.map(({ s, folder, name }, i) => {
               const count = items.filter((x) => x.sourceId === s.id).length
+              const st = refreshMap[`source:${s.id}`]
               return (
-                <button className="vh-row-item" key={`${s.id}-${folder}-${i}`}
+                <button className={`vh-row-item${st ? ` is-refresh-${st.status}` : ''}`} key={`${s.id}-${folder}-${i}`}
                   onContextMenu={(e) => { e.preventDefault(); setRowMenu(s) }}
-                  onClick={() => onRescan(s)}>
+                  onClick={() => { if (st?.status !== 'loading') onRescan(s) }}>
                   <BrandLogo brand={s.kind === 'cloud' ? String(s.config?.provider || 'other') : s.kind} className="vh-icon" />
                   <span style={{ flex: 1 }}>{name}<span className="sub">{s.name} · {count} 部影片</span></span>
+                  {st ? (
+                    <span className={`fs-status-text st-${st.status}`}>
+                      {st.status === 'loading' && <i className="inline-spinner" aria-hidden="true" />}{st.text}
+                    </span>
+                  ) : null}
                   <span className="chev" onClick={(e) => { e.stopPropagation(); setRowMenu(s) }}>···</span>
                 </button>
               )

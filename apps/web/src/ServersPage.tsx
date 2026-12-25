@@ -30,10 +30,12 @@ export default function ServersPage(props: {
   onGoSources?: () => void
   onSave: (draft: Omit<MediaServer, 'id' | 'addedAt'>, id?: string) => void
   onRefresh: (ms: MediaServer) => void
+  refreshMap?: Record<string, { status: 'loading' | 'done' | 'error'; text: string; updatedAt: number }>
+  onRefreshKeep?: (ms: MediaServer) => void
   onToggleEnabled: (id: string) => void; onToggleSync: (id: string) => void
   onToggleAggregate: (id: string) => void; onDelete: (id: string) => void; onMoveTop: (id: string) => void
 }) {
-  const { servers, items, addSignal, addKind, onGoSources, onSave, onRefresh, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete, onMoveTop } = props
+  const { servers, items, addSignal, addKind, onGoSources, onSave, onRefresh, refreshMap = {}, onRefreshKeep, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete, onMoveTop } = props
   const [view, setView] = useState<'list' | 'pick' | 'form'>('list')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [kind, setKind] = useState<ServerKind>('emby')
@@ -350,13 +352,25 @@ export default function ServersPage(props: {
               const own = items.filter((i) => i.sourceId === `server:${s.id}`)
               const movies = own.filter((i) => i.kind === 'movie').length
               const shows = own.filter((i) => i.kind === 'episode').length
+              const st = refreshMap[`server:${s.id}`]
               return (
-                <button className={`vh-server-card ${s.kind === 'emby' || s.kind === 'jellyfin' ? '' : 'plain'} ${s.enabled === false ? 'disabled' : ''}`}
-                  key={s.id} onClick={() => onRefresh(s)} onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
+                <button className={`vh-server-card ${s.kind === 'emby' || s.kind === 'jellyfin' ? '' : 'plain'} ${s.enabled === false ? 'disabled' : ''}${st ? ` is-refresh-${st.status}` : ''}`}
+                  key={s.id} onClick={() => { if (st?.status !== 'loading') onRefresh(s) }} onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
+                  <span className={`srv-refresh-btn${st?.status === 'loading' ? ' spinning' : ''}`} role="button" tabIndex={0}
+                    title="就地刷新该服务器（留在当前页查看进度）" aria-label={`刷新 ${serverDisplayName(s)}`}
+                    onClick={(e) => { e.stopPropagation(); if (st?.status !== 'loading') { if (onRefreshKeep) onRefreshKeep(s); else onRefresh(s) } }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); if (st?.status !== 'loading') (onRefreshKeep || onRefresh)(s) } }}>
+                    ↻
+                  </span>
                   <div className="vh-sicon srv-card-icon"><BrandTile kind={s.kind} icon={s.icon} /></div>
                   <h3>{serverDisplayName(s)}</h3>
                   <div className="url">{serverBase(s)}</div>
                   <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div>
+                  {st ? (
+                    <div className={`srv-refresh-status st-${st.status}`} role="status">
+                      {st.status === 'loading' && <i className="inline-spinner" aria-hidden="true" />}{st.text}
+                    </div>
+                  ) : null}
                   <div className="foot"><span>{serverSpecOf(s.kind).label}</span>
                     <span>{s.enabled === false ? '已隐藏' : '已启用'}{s.enabled !== false && <i className="dot-live" />}</span></div>
                 </button>
