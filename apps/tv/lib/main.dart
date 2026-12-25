@@ -180,11 +180,20 @@ class _TvShellState extends State<TvShell> {
   final FocusScopeNode _topBarScope = FocusScopeNode(debugLabel: 'TvTopBarScope');
   final FocusScopeNode _contentScope = FocusScopeNode(debugLabel: 'TvContentScope');
   bool _exitDialogOpen = false;
+  bool _topBarHidden = false; // 首页下滚后顶栏整组收起（对齐 VidHub TV / Windows），回顶才唤回
+  double _lastScrollY = 0;
+  double _scrollAccum = 0;
+  FocusNode? _returnFocusBeforeSettings;
+  Timer? _toastTimer;
+  OverlayEntry? _toastEntry;
 
   VidNestAppState get state => widget.state;
 
   @override
   void dispose() {
+    _toastTimer?.cancel();
+    if (_toastEntry?.mounted ?? false) _toastEntry!.remove();
+    _toastEntry = null;
     _topBarScope.dispose();
     _contentScope.dispose();
     super.dispose();
@@ -238,9 +247,49 @@ class _TvShellState extends State<TvShell> {
     (target ?? scope).requestFocus();
   }
 
-  void _focusTopBar() => _focusScope(_topBarScope);
+  void _focusTopBar() {
+    if (_topBarHidden || _tab == 4) return;
+    _focusScope(_topBarScope);
+  }
 
   void _focusContent() => _focusScope(_contentScope);
+
+  void _setTopBarHidden(bool next) {
+    if (_topBarHidden == next || !mounted) return;
+    if (next) {
+      final pf = FocusManager.instance.primaryFocus;
+      if (pf != null && (pf == _topBarScope || pf.ancestors.contains(_topBarScope))) {
+        _focusContent();
+      }
+    }
+    setState(() {
+      _topBarHidden = next;
+      _scrollAccum = 0;
+    });
+  }
+
+  /// 首页竖向滚动驱动顶栏显隐：下滚累计超过阈值收起，仅回到顶部附近（<=72dp）才唤回，
+  /// 中途上滚只移动内容焦点、不弹出顶栏抢焦点；横向海报行滚动不影响顶栏。
+  bool _onShellScrollNotification(ScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final y = n.metrics.pixels;
+    final dy = n is ScrollUpdateNotification ? (n.scrollDelta ?? (y - _lastScrollY)) : 0.0;
+    _lastScrollY = y;
+    if (_tab != 0) {
+      if (_topBarHidden) _setTopBarHidden(false);
+      return false;
+    }
+    if (y <= 72) {
+      if (_topBarHidden) _setTopBarHidden(false);
+      return false;
+    }
+    if (dy == 0) return false;
+    _scrollAccum = (_scrollAccum != 0 && _scrollAccum.sign == dy.sign) ? _scrollAccum + dy : dy;
+    if (!_topBarHidden && y > 180 && _scrollAccum > 56) {
+      _setTopBarHidden(true);
+    }
+    return false;
+  }
 
   KeyEventResult _onContentKey(KeyEvent e) {
     if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowUp && _tab != 4) {
@@ -249,12 +298,24 @@ class _TvShellState extends State<TvShell> {
       final ro = ctx?.findRenderObject();
       if (ro is RenderBox && ro.hasSize) {
         final top = ro.localToGlobal(Offset.zero).dy;
-        // 仅当焦点在 Hero 大图（高 >=240dp）或内容真正滚到最顶部且焦点处于首屏顶部区域时才回顶栏；
-        // 列表已向下滚动时按上键应交给方向遍历回到上一行，不能直接跳回顶栏
         final scroll = ctx?.findAncestorStateOfType<ScrollableState>();
-        final atTop = scroll == null || scroll.position.pixels <= 4;
-        if (ro.size.height >= 240 || (atTop && top <= 170)) {
+        final atTop = scroll == null || scroll.position.pixels <= 24;
+        // 只有内容真正回到顶部（<=24dp）且焦点在首屏顶部时，按上键才进入顶栏；
+        // 未回顶时绝不把焦点抢到按钮上，保证遥控器上键持续往上滚动海报列表
+        if (atTop && top <= 170) {
+          if (_topBarHidden && _tab == 0) {
+            setState(() {
+              _topBarHidden = false;
+              _scrollAccum = 0;
+            });
+          }
           _focusTopBar();
+          return KeyEventResult.handled;
+        }
+        // 焦点在大 Hero 上但列表尚未回顶：先把 Hero 平滑滚回顶部，顶栏随回顶自动唤回
+        // （Hero 高度 clamp 在 330~600dp，普通海报行卡片 <240dp，用 >=300 严格区分避免误判海报卡）
+        if (!atTop && ro.size.height >= 300) {
+          scroll.position.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
           return KeyEventResult.handled;
         }
       }
@@ -274,7 +335,7 @@ class _TvShellState extends State<TvShell> {
       return;
     }
     if (_tab != 0) {
-      setState(() { _tab = 0; _ambient = null; _ambientBase = null; });
+      setState(() { _tab = 0; _topBarHidden = false; _scrollAccum = 0; _ambient = null; _ambientBase = null; });
       return;
     }
     // 已在媒体库首页 → 弹确认退出弹窗，确认后才真正退出
@@ -288,19 +349,14 @@ class _TvShellState extends State<TvShell> {
     try {
       choice = await showDialog<int>(
         context: context,
-        builder: (_) => const _TvDialog(
-          title: '退出 VidRidge TV？',
-          subtitle: '确认要退出应用并返回电视桌面吗？',
-          options: [
-            _TvDialogOption(icon: Icons.exit_to_app_rounded, label: '退出应用', danger: true),
-            _TvDialogOption(icon: Icons.close_rounded, label: '继续使用'),
-          ],
-        ),
+        barrierColor: Colors.black.withValues(alpha: 0.58),
+        builder: (_) => const _ExitConfirmDialog(),
       );
     } finally {
       _exitDialogOpen = false;
     }
-    if (choice == 0 && mounted) {
+    // 1 = 确认退出；0 / null（取消、点遮罩、返回键）均留在应用内
+    if (choice == 1 && mounted) {
       SystemNavigator.pop();
     }
   }
@@ -318,6 +374,7 @@ class _TvShellState extends State<TvShell> {
   }
 
   void _openSettings() {
+    if (_tab != 4) _returnFocusBeforeSettings = FocusManager.instance.primaryFocus;
     setState(() {
       if (_tab != 4) _lastMainTab = _tab;
       _tab = 4;
@@ -327,6 +384,18 @@ class _TvShellState extends State<TvShell> {
   void _closeSettings() {
     if (_tab != 4) return;
     setState(() => _tab = _lastMainTab);
+    final back = _returnFocusBeforeSettings;
+    _returnFocusBeforeSettings = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (back != null && back.context != null && _isUsableFocus(back)) {
+        back.requestFocus();
+      } else if (!_topBarHidden) {
+        _focusTopBar();
+      } else {
+        _focusContent();
+      }
+    });
   }
 
   void _toggleSettings() {
@@ -393,6 +462,8 @@ class _TvShellState extends State<TvShell> {
     if (!mounted) return;
     final overlay = Overlay.maybeOf(context);
     if (overlay == null) return;
+    _toastTimer?.cancel();
+    if (_toastEntry?.mounted ?? false) _toastEntry!.remove();
     final entry = OverlayEntry(
       builder: (_) => Positioned(
         bottom: 46,
@@ -411,8 +482,12 @@ class _TvShellState extends State<TvShell> {
         ),
       ),
     );
+    _toastEntry = entry;
     overlay.insert(entry);
-    Timer(const Duration(seconds: 2), entry.remove);
+    _toastTimer = Timer(const Duration(seconds: 2), () {
+      if (entry.mounted) entry.remove();
+      if (identical(_toastEntry, entry)) _toastEntry = null;
+    });
   }
 
   @override
@@ -446,20 +521,26 @@ class _TvShellState extends State<TvShell> {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: FocusScope(
-                        node: _contentScope,
-                        onKeyEvent: (node, e) => _onContentKey(e),
-                        child: Padding(
-                          padding: EdgeInsets.only(top: bodyTab == 0 ? 0 : 108),
-                          child: IndexedStack(
-                            index: bodyTab,
-                            children: [
-                              ExcludeFocus(excluding: bodyTab != 0, child: _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter)),
-                              ExcludeFocus(excluding: bodyTab != 1, child: _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast)),
-                              ExcludeFocus(excluding: bodyTab != 2, child: _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast)),
-                              ExcludeFocus(excluding: bodyTab != 3, child: _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient)),
-                              const SizedBox.shrink(),
-                            ],
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _onShellScrollNotification,
+                        child: ExcludeFocus(
+                          excluding: _tab == 4,
+                          child: FocusScope(
+                            node: _contentScope,
+                            onKeyEvent: (node, e) => _onContentKey(e),
+                            child: Padding(
+                              padding: EdgeInsets.only(top: bodyTab == 0 ? 0 : 108),
+                              child: IndexedStack(
+                                index: bodyTab,
+                                children: [
+                                  ExcludeFocus(excluding: bodyTab != 0, child: _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter)),
+                                  ExcludeFocus(excluding: bodyTab != 1, child: _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast)),
+                                  ExcludeFocus(excluding: bodyTab != 2, child: _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast)),
+                                  ExcludeFocus(excluding: bodyTab != 3, child: _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient)),
+                                  const SizedBox.shrink(),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -468,21 +549,37 @@ class _TvShellState extends State<TvShell> {
                       top: 0,
                       left: 0,
                       right: 0,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: bodyTab == 0
-                                ? [kTvPageBg.withValues(alpha: 0.97), kTvPageBg.withValues(alpha: 0.92), kTvPageBg.withValues(alpha: 0.0)]
-                                : [Colors.black.withValues(alpha: 0.97), Colors.black.withValues(alpha: 0.92), Colors.transparent],
-                            stops: const [0, 0.78, 1],
+                      child: AnimatedSlide(
+                        offset: _topBarHidden ? const Offset(0, -1.12) : Offset.zero,
+                        duration: const Duration(milliseconds: 260),
+                        curve: const Cubic(0.32, 0.72, 0, 1),
+                        child: AnimatedOpacity(
+                          opacity: _topBarHidden ? 0 : 1,
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                          child: IgnorePointer(
+                            ignoring: _topBarHidden,
+                            child: ExcludeFocus(
+                              excluding: _topBarHidden || _tab == 4,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: bodyTab == 0
+                                        ? [kTvPageBg.withValues(alpha: 0.97), kTvPageBg.withValues(alpha: 0.92), kTvPageBg.withValues(alpha: 0.0)]
+                                        : [Colors.black.withValues(alpha: 0.97), Colors.black.withValues(alpha: 0.92), Colors.transparent],
+                                    stops: const [0, 0.78, 1],
+                                  ),
+                                ),
+                                child: FocusScope(
+                                  node: _topBarScope,
+                                  onKeyEvent: _onTopBarKey,
+                                  child: _buildTopBar(context),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        child: FocusScope(
-                          node: _topBarScope,
-                          onKeyEvent: _onTopBarKey,
-                          child: _buildTopBar(context),
                         ),
                       ),
                     ),
@@ -517,76 +614,120 @@ class _TvShellState extends State<TvShell> {
                 return ms.isEmpty ? '全部来源' : serverDisplayName(ms.first);
               }();
 
-    // 图标按钮强对比焦点态：聚焦时纯白底深色图标 + 白外框 + 1.08 放大，未聚焦透明底白图标，焦点在不在一眼可辨
-    Widget iconBtn(IconData icon, String label, VoidCallback onTap, {bool alwaysLabel = false, bool active = false}) {
+    const easeTb = Cubic(0.32, 0.72, 0, 1);
+
+    // Windows .tv-icon 同步：默认纯图标透明底（不是灰块），聚焦时平滑展开「图标 + 文字」软半透明胶囊
+    Widget iconBtn(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
         child: TvFocusable(
           onTap: onTap,
-          builder: (context, focused) {
-            final showText = alwaysLabel || focused;
-            return AnimatedScale(
-              scale: focused ? 1.08 : 1.0,
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOut,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                curve: Curves.easeOut,
-                padding: EdgeInsets.symmetric(horizontal: showText ? 12 : 8, vertical: 8),
-                decoration: BoxDecoration(
-                  color: focused ? Colors.white : (active ? kTvPill.withValues(alpha: 0.32) : const Color(0x14FFFFFF)),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.4),
-                  boxShadow: focused ? [BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 14)] : null,
-                ),
+          builder: (context, focused) => AnimatedScale(
+            scale: focused ? 1.04 : 1.0,
+            duration: const Duration(milliseconds: 200),
+            curve: easeTb,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: easeTb,
+              height: 36,
+              padding: EdgeInsets.symmetric(horizontal: focused ? 12 : 8),
+              transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+              transformAlignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: active
+                    ? (focused ? kTvPillFocus : kTvPill)
+                    : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: focused ? const Color(0x29FFFFFF) : Colors.transparent),
+                boxShadow: focused ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 12, offset: const Offset(0, 4))] : null,
+              ),
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 260),
+                curve: easeTb,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(icon, size: 19, color: focused ? const Color(0xFF0B1510) : Colors.white),
-                  if (showText) ...[
+                  Icon(icon, size: 19, color: active || focused ? Colors.white : const Color(0xE0FFFFFF)),
+                  if (focused) ...[
                     const SizedBox(width: 6),
                     Text(label,
-                        style: TextStyle(
-                            color: focused ? const Color(0xFF0B1510) : Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            height: 1.1)),
+                        maxLines: 1,
+                        overflow: TextOverflow.clip,
+                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, height: 1.1)),
                   ],
                 ]),
               ),
-            );
-          },
+            ),
+          ),
         ),
       );
     }
 
+    // Windows .tv-qbtn 同步：「设置」常显 图标+文字，透明底；聚焦软白胶囊，激活绿胶囊
+    Widget quickBtn(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
+      return TvFocusable(
+        onTap: onTap,
+        builder: (context, focused) => AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: easeTb,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+          transformAlignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? (focused ? kTvPillFocus : kTvPill)
+                : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: focused && !active ? const Color(0x29FFFFFF) : Colors.transparent),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 18, color: Colors.white),
+            const SizedBox(width: 7),
+            Text(label,
+                style: TextStyle(
+                    color: active || focused ? Colors.white : const Color(0xE0FFFFFF),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    height: 1.1)),
+          ]),
+        ),
+      );
+    }
+
+    // Windows .tv-tab 同步：32dp 高、圆角 8、透明底 + 柔和文字色；仅选中态绿胶囊，聚焦态轻抬升 + 半透明底
     Widget tabBtn(String label, int tab) {
       final active = _tab == tab;
       return Padding(
-        padding: const EdgeInsets.only(right: 10),
+        padding: const EdgeInsets.only(right: 6),
         child: TvFocusable(
           onTap: () => setState(() {
             _tab = tab;
+            _topBarHidden = false;
+            _scrollAccum = 0;
             _ambient = null;
             _ambientBase = null;
           }),
-          builder: (context, focused) => AnimatedScale(
-            scale: focused ? 1.06 : 1.0,
-            duration: const Duration(milliseconds: 130),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 130),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-              decoration: BoxDecoration(
-                color: focused && !active ? Colors.white : (active ? kTvPill : const Color(0x14FFFFFF)),
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.6),
-                boxShadow: focused ? [BoxShadow(color: kTvBrandBright.withValues(alpha: 0.45), blurRadius: 16)] : null,
-              ),
-              child: Text(label,
-                  style: TextStyle(
-                      color: focused && !active ? const Color(0xFF0B1510) : Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.15)),
+          builder: (context, focused) => AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: easeTb,
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+            transformAlignment: Alignment.center,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active
+                  ? (focused ? kTvPillFocus : kTvPill)
+                  : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: focused && !active ? const Color(0x26FFFFFF) : Colors.transparent),
+              boxShadow: active && focused ? [BoxShadow(color: kTvBrand.withValues(alpha: 0.28), blurRadius: 14)] : null,
             ),
+            child: Text(label,
+                style: TextStyle(
+                    color: active || focused ? Colors.white : const Color(0xC2FFFFFF),
+                    fontSize: 15,
+                    fontWeight: active || focused ? FontWeight.w700 : FontWeight.w600,
+                    height: 1.1)),
           ),
         ),
       );
@@ -596,7 +737,7 @@ class _TvShellState extends State<TvShell> {
     final actions = Directionality(
       textDirection: TextDirection.ltr,
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        iconBtn(Icons.settings_outlined, '设置', _toggleSettings, alwaysLabel: true, active: _tab == 4),
+        quickBtn(Icons.settings_outlined, '设置', _toggleSettings, active: _tab == 4),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 10),
           child: SizedBox(height: 18, child: VerticalDivider(color: Color(0x44FFFFFF), width: 1)),
@@ -604,21 +745,24 @@ class _TvShellState extends State<TvShell> {
         TvFocusable(
           onTap: _switchSource,
           builder: (context, focused) => AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            height: 35,
+            duration: const Duration(milliseconds: 220),
+            curve: easeTb,
+            height: 34,
             constraints: const BoxConstraints(maxWidth: 224),
             padding: const EdgeInsets.symmetric(horizontal: 12),
+            transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+            transformAlignment: Alignment.center,
             decoration: BoxDecoration(
-              color: focused ? const Color(0x30FFFFFF) : const Color(0x1FFFFFFF),
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 1.4),
+              color: focused ? const Color(0x26FFFFFF) : const Color(0x17FFFFFF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: focused ? const Color(0x33FFFFFF) : Colors.transparent),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.swap_vert_rounded, size: 18, color: Colors.white),
+              const Icon(Icons.swap_vert_rounded, size: 18, color: kTvBrandBright),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(sourceName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600, height: 1.1)),
+                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, height: 1.1)),
               ),
             ]),
           ),
@@ -667,6 +811,7 @@ class _TvShellState extends State<TvShell> {
       ]),
     );
 
+    // Windows .tv-subtab 同步：「首页」激活为纯白粗体无底色，「收藏」激活为绿底白字胶囊；聚焦软半透明胶囊
     final subTabs = _tab == 0
         ? Directionality(
             textDirection: mirror ? TextDirection.rtl : TextDirection.ltr,
@@ -676,20 +821,26 @@ class _TvShellState extends State<TvShell> {
                   onTap: () => setState(() => _homeFav = fav),
                   builder: (context, focused) {
                     final active = _homeFav == fav;
+                    final greenActive = fav && active;
                     return AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      duration: const Duration(milliseconds: 200),
+                      curve: easeTb,
+                      height: 28,
+                      margin: const EdgeInsets.only(right: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: fav && active ? kTvPill : (focused ? const Color(0x2EFFFFFF) : Colors.transparent),
-                        borderRadius: BorderRadius.circular(7),
+                        color: greenActive
+                            ? (focused ? kTvPillFocus : kTvPill)
+                            : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(label,
                           style: TextStyle(
-                              color: active || focused ? Colors.white : const Color(0x96FFFFFF),
-                              fontSize: 14.5,
+                              color: active || focused ? Colors.white : const Color(0xB8FFFFFF),
+                              fontSize: 14,
                               fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500,
-                              height: 1.15)),
+                              height: 1.1)),
                     );
                   },
                 ),
@@ -765,6 +916,8 @@ class _TvShellState extends State<TvShell> {
     if (choice == null || !mounted) return;
     setState(() {
       _tab = 0;
+      _topBarHidden = false;
+      _scrollAccum = 0;
       if (choice == 0) {
         _sourceFilter = 'files';
       } else if (choice <= servers.length) {
@@ -2008,8 +2161,48 @@ class _TvSettingsPanel extends StatefulWidget {
 class _TvSettingsPanelState extends State<_TvSettingsPanel> {
   String _page = 'root'; // root | account | about
   String? _expanded;
+  final FocusScopeNode _panelScope = FocusScopeNode(debugLabel: 'TvSettingsScope');
 
   VidNestAppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    _restorePanelFocus();
+  }
+
+  @override
+  void dispose() {
+    _panelScope.dispose();
+    super.dispose();
+  }
+
+  bool _usableNode(FocusNode? node) {
+    if (node == null || node is FocusScopeNode || !node.canRequestFocus || node.skipTraversal) return false;
+    final ctx = node.context;
+    if (ctx == null || !ctx.mounted) return false;
+    final ro = ctx.findRenderObject();
+    return ro is RenderBox && ro.attached && ro.hasSize && !ro.size.isEmpty;
+  }
+
+  FocusNode? _firstLeaf(FocusNode node) {
+    for (final c in node.children) {
+      final deep = _firstLeaf(c);
+      if (deep != null) return deep;
+      if (_usableNode(c)) return c;
+    }
+    return _usableNode(node) ? node : null;
+  }
+
+  /// 设置面板打开或内部页/展开项切换导致原焦点节点被卸载后，把焦点收回面板内首个可用设置行
+  void _restorePanelFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final pf = FocusManager.instance.primaryFocus;
+      if (pf != null && pf != _panelScope && pf.ancestors.contains(_panelScope) && _usableNode(pf)) return;
+      (_firstLeaf(_panelScope) ?? _panelScope).requestFocus();
+    });
+  }
 
   String get _title => switch (_page) {
         'account' => '账号与同步',
@@ -2020,11 +2213,13 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
   void _back() {
     if (_expanded != null) {
       setState(() => _expanded = null);
+      _restorePanelFocus();
     } else if (_page != 'root') {
       setState(() {
         _page = 'root';
         _expanded = null;
       });
+      _restorePanelFocus();
     } else {
       widget.onClose();
     }
@@ -2083,9 +2278,11 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: TvFocusable(
+                      ensureVisibleOnFocus: true,
                       onTap: () {
                         onPick(o[1]);
                         setState(() => _expanded = null);
+                        _restorePanelFocus();
                       },
                       builder: (context, focused) {
                         final selected = currentValue != null ? o[1] == currentValue : o[0] == currentLabel;
@@ -2117,6 +2314,7 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
     String? subtitle,
     String? value,
     bool arrow = false,
+    bool autofocus = false,
     VoidCallback? onTap,
   }) {
     final rowContent = Row(
@@ -2152,6 +2350,8 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
     }
     return TvFocusable(
       onTap: onTap,
+      autofocus: autofocus,
+      ensureVisibleOnFocus: true,
       builder: (context, focused) => _greyBox(child: rowContent, focused: focused, tight: subtitle != null),
     );
   }
@@ -2160,12 +2360,14 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 130),
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
         padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 11 : 10),
         decoration: BoxDecoration(
-          color: focused ? const Color(0xFF585858) : const Color(0xFF3A3A3A),
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: focused ? Colors.white.withValues(alpha: 0.85) : Colors.transparent, width: 1),
+          color: focused ? const Color(0xFF4B525A) : const Color(0xFF32353A),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: focused ? kTvBrandBright : Colors.transparent, width: focused ? 1.6 : 1),
+          boxShadow: focused ? [BoxShadow(color: kTvBrand.withValues(alpha: 0.18), blurRadius: 14)] : null,
         ),
         child: child,
       ),
@@ -2209,6 +2411,7 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
           title: state.loggedIn ? state.user!.username : '登录以跨设备同步',
           subtitle: state.loggedIn ? '已登录 · 点击管理云端同步与退出' : '登录后同步服务器 / 文件源 / 播放进度',
           arrow: true,
+          autofocus: true,
           onTap: _accountActions,
         ),
         _settingRow(
@@ -2260,6 +2463,7 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
           title: '检查更新',
           subtitle: '发现新版本会弹出确认，确认后下载并调起安装器',
           arrow: true,
+          autofocus: true,
           onTap: () async {
             final found = await state.updater.check(manual: true);
             // 发现新版本时不自动下载：由全局更新确认弹窗接管焦点，用户确认后才下载安装
@@ -2292,7 +2496,11 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
             subtitle: state.loggedIn ? '管理云端上传 / 拉取与退出登录' : '登录后同步服务器 / 文件源 / 播放进度',
             value: state.loggedIn ? state.user!.username : null,
             arrow: true,
-            onTap: () => setState(() => _page = 'account'),
+            autofocus: true,
+            onTap: () {
+              setState(() => _page = 'account');
+              _restorePanelFocus();
+            },
           ),
           _section('播放器'),
           _optionItem('seekSec', '快进 / 快退间隔', '${prefs.seekSeconds}秒', [
@@ -2374,7 +2582,9 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
         ],
       );
     }
-    return Focus(
+    // 根节点必须是 FocusScope（而非抢焦点的普通 Focus），让焦点直接落在首行设置项并支持方向键上下移动
+    return FocusScope(
+      node: _panelScope,
       autofocus: true,
       onKeyEvent: (node, e) {
         if (_isBackKey(e)) {
@@ -2383,11 +2593,119 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
         }
         return KeyEventResult.ignored;
       },
-      child: FocusScope(
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
         child: _TvSidePanelShell(
           title: _title,
           onBack: _page == 'root' ? null : _back,
           child: body,
+        ),
+      ),
+    );
+  }
+}
+
+/// VidHub TV 原版退出确认（参考 Android TV 截图）：屏幕居中紧凑圆角卡片，标题+说明居中，
+/// 底部左右并排双按钮（左灰「继续使用」默认聚焦，右绿「退出应用」），而非整高左侧空白面板。
+class _ExitConfirmDialog extends StatelessWidget {
+  const _ExitConfirmDialog();
+
+  Widget _action({
+    required String label,
+    required VoidCallback onTap,
+    required bool primary,
+    bool autofocus = false,
+  }) {
+    return TvFocusable(
+      autofocus: autofocus,
+      onTap: onTap,
+      builder: (context, focused) => AnimatedScale(
+        scale: focused ? 1.04 : 1.0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: primary
+                ? (focused ? kTvBrandBright : kTvBrand)
+                : (focused ? const Color(0xFF4D525C) : const Color(0xFF363942)),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: focused ? Colors.white.withValues(alpha: 0.9) : Colors.transparent,
+              width: focused ? 1.6 : 1,
+            ),
+            boxShadow: focused
+                ? [BoxShadow(color: (primary ? kTvBrand : Colors.black).withValues(alpha: 0.32), blurRadius: 16)]
+                : null,
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14.5,
+                  fontWeight: primary || focused ? FontWeight.w700 : FontWeight.w600)),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      alignment: Alignment.center,
+      insetPadding: EdgeInsets.zero,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      child: FocusScope(
+        autofocus: true,
+        onKeyEvent: (node, e) {
+          if (_isBackKey(e)) {
+            Navigator.of(context).pop(0);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.94, end: 1.0),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          builder: (context, s, ch) => Transform.scale(scale: s, child: ch),
+          child: Container(
+            width: 356,
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+            decoration: BoxDecoration(
+              color: const Color(0xFF20242B),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 42, offset: const Offset(0, 18))],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('退出 VidRidge TV？',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700, height: 1.25)),
+                const SizedBox(height: 10),
+                Text('确定要退出应用并返回电视桌面吗？',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.74), fontSize: 13.5, height: 1.4)),
+                const SizedBox(height: 22),
+                Row(children: [
+                  Expanded(
+                    child: _action(
+                        label: '继续使用', onTap: () => Navigator.of(context).pop(0), primary: false, autofocus: true),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _action(label: '退出应用', onTap: () => Navigator.of(context).pop(1), primary: true),
+                  ),
+                ]),
+              ],
+            ),
+          ),
         ),
       ),
     );

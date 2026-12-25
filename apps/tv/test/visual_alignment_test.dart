@@ -112,7 +112,9 @@ testWidgets('TV 同侧设置与弹窗：左侧贴边面板盖在当前页上、�
   // 媒体管理弹窗也应为左侧同侧面板（左缘贴 0，右缘远小于屏幕中线）
   await tester.tap(find.byIcon(Icons.edit_outlined).first);
   await tester.pumpAndSettle();
-  // 空媒体库会 toast 提示而非弹窗；给媒体库加一条数据再打开
+  // 空媒体库会 toast 提示而非弹窗；推进假时钟让 2 秒 toast 计时器结束后，再加数据打开弹窗
+  await tester.pump(const Duration(seconds: 3));
+  await tester.pumpAndSettle();
   await tester.tapAt(const Offset(880, 270));
   final st = tester.widget<VidNestTvApp>(find.byType(VidNestTvApp)).state;
   st.cfg.libraryIndex.add(LibraryItem(id: 'g1', sourceId: 'server:ms1', path: 'g.mkv', name: 'g.mkv', title: '测试片', kind: 'movie', genres: ['剧情'], addedAt: 1));

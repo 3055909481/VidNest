@@ -636,12 +636,12 @@ class _VinUpdateLayerState extends State<VinUpdateLayer> {
 
   Widget _buildPrompt(BuildContext context) {
     final tv = c.isTv;
-    const accent = Color(0xFF14C4BA);
     final latest = (c.latestVersion ?? '').replaceFirst(RegExp(r'^[vV]'), '');
     final current = c.currentVersion.replaceFirst(RegExp(r'^[vV]'), '');
     final bytes = c.asset?.size ?? c.total;
     final sizeText = bytes > 0 ? '${(bytes / 1048576).toStringAsFixed(1)} MB' : '';
     final title = latest.isNotEmpty ? '发现新版本 v$latest' : '发现新版本';
+    // 与 TV 退出确认弹窗同一视觉语言：#20242B 居中紧凑圆角卡片、居中文案、左灰取消 / 右绿确认胶囊
     return Positioned.fill(
       child: FocusScope(
         node: _promptScope,
@@ -649,76 +649,65 @@ class _VinUpdateLayerState extends State<VinUpdateLayer> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ModalBarrier(dismissible: false, color: Colors.black.withValues(alpha: 0.62)),
+            ModalBarrier(dismissible: false, color: Colors.black.withValues(alpha: 0.58)),
             SafeArea(
               child: Center(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: tv ? 560 : 380),
-                    child: Material(
-                      color: const Color(0xF2161D26),
-                      elevation: 24,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        padding: EdgeInsets.fromLTRB(tv ? 26 : 20, tv ? 22 : 18, tv ? 26 : 20, tv ? 20 : 16),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: tv ? 42 : 34,
-                                  height: tv ? 42 : 34,
-                                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
-                                  child: Icon(Icons.system_update_rounded, color: accent, size: tv ? 24 : 20),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 20 : 16.5, fontWeight: FontWeight.w800, height: 1.15)),
-                                      if (current.isNotEmpty) ...[
-                                        const SizedBox(height: 3),
-                                        Text('当前版本 v$current${sizeText.isEmpty ? '' : ' · 更新包 $sizeText'}',
-                                            style: TextStyle(color: const Color(0xFF9FB0C4), fontSize: tv ? 13 : 12, height: 1.3)),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              c.mandatory
-                                  ? '此版本为必要更新，建议立即更新。更新不会丢失本地配置、媒体库缓存与播放记录。'
-                                  : '建议在 Wi-Fi 环境下更新，更新过程不会丢失本地配置、媒体库缓存与播放记录。',
-                              style: TextStyle(color: const Color(0xFFB8C4D4), fontSize: tv ? 14 : 12.5, height: 1.55),
-                            ),
-                            SizedBox(height: tv ? 20 : 16),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _PromptButton(
-                                    focusNode: _cancelNode, label: '取消', primary: false, tv: tv, onTap: _cancel,
-                                  ),
-                                ),
-                                SizedBox(width: tv ? 14 : 10),
-                                Expanded(
-                                  child: _PromptButton(
-                                    focusNode: _confirmNode, label: '确认更新', primary: true, tv: tv, onTap: _confirm,
-                                  ),
-                                ),
-                              ],
-                            ),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0.94, end: 1.0),
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, s, ch) => Transform.scale(scale: s, child: ch),
+                    child: Container(
+                      width: tv ? 360 : 340,
+                      padding: EdgeInsets.fromLTRB(tv ? 24 : 22, tv ? 22 : 20, tv ? 24 : 22, tv ? 22 : 20),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF20242B),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 42, offset: const Offset(0, 18))],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(title,
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: Colors.white, fontSize: tv ? 18 : 17, fontWeight: FontWeight.w700, height: 1.25)),
+                          if (current.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text('当前版本 v$current${sizeText.isEmpty ? '' : ' · 更新包 $sizeText'}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white.withValues(alpha: 0.74), fontSize: tv ? 13 : 12, height: 1.4)),
                           ],
-                        ),
+                          const SizedBox(height: 8),
+                          Text(
+                            c.mandatory
+                                ? '此版本为必要更新，更新不会丢失本地配置、媒体库与播放记录。'
+                                : '建议在 Wi-Fi 环境下更新，不会丢失本地配置与播放记录。',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white.withValues(alpha: 0.58), fontSize: tv ? 12 : 11.5, height: 1.45),
+                          ),
+                          SizedBox(height: tv ? 22 : 20),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _PromptButton(
+                                  focusNode: _cancelNode, label: '取消', primary: false, tv: tv, onTap: _cancel,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: _PromptButton(
+                                  focusNode: _confirmNode, label: '确认更新', primary: true, tv: tv, onTap: _confirm,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -761,7 +750,7 @@ bool _isUpdatePromptActivateKey(LogicalKeyboardKey k) =>
     k == LogicalKeyboardKey.space ||
     k == LogicalKeyboardKey.gameButtonA;
 
-/// 更新确认弹窗按钮：遥控器 OK/Enter/Space 触发，焦点态白底深色字 + 白粗框与 TV 全局焦点语言一致
+/// 更新确认弹窗按钮：与退出确认弹窗同款胶囊样式（取消灰底 / 确认祖母绿，聚焦白细描边 + 1.04 缩放 + 柔光晕）
 class _PromptButton extends StatelessWidget {
   final FocusNode focusNode;
   final String label;
@@ -772,7 +761,8 @@ class _PromptButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF14C4BA);
+    const green = Color(0xFF00B574);
+    const greenFocus = Color(0xFF00C67B);
     return Focus(
       focusNode: focusNode,
       onKeyEvent: (node, e) {
@@ -786,27 +776,29 @@ class _PromptButton extends StatelessWidget {
         listenable: focusNode,
         builder: (context, _) {
           final focused = focusNode.hasFocus;
-          final bg = focused ? Colors.white : (primary ? accent : Colors.white.withValues(alpha: 0.08));
-          final fg = focused ? const Color(0xFF0B1510) : (primary ? const Color(0xFF04171A) : Colors.white);
-          final border = focused ? Colors.white : (primary ? Colors.transparent : Colors.white.withValues(alpha: 0.22));
+          final bg = primary
+              ? (focused ? greenFocus : green)
+              : (focused ? const Color(0xFF4D525C) : const Color(0xFF363942));
+          final border = focused ? Colors.white.withValues(alpha: 0.9) : Colors.transparent;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
             child: AnimatedScale(
-              scale: focused && tv ? 1.04 : 1.0,
-              duration: const Duration(milliseconds: 130),
-              curve: Curves.easeOut,
+              scale: focused ? 1.04 : 1.0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 130),
-                height: tv ? 50 : 44,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: bg,
-                  borderRadius: BorderRadius.circular(tv ? 13 : 12),
-                  border: Border.all(color: border, width: focused ? 2.6 : 1),
-                  boxShadow: focused && tv ? [BoxShadow(color: accent.withValues(alpha: 0.35), blurRadius: 16)] : null,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: border, width: focused ? 1.6 : 1),
+                  boxShadow: focused ? [BoxShadow(color: (primary ? green : Colors.black).withValues(alpha: 0.32), blurRadius: 16)] : null,
                 ),
-                child: Text(label, style: TextStyle(color: fg, fontSize: tv ? 16 : 14.5, fontWeight: FontWeight.w700)),
+                child: Text(label, style: TextStyle(color: Colors.white, fontSize: tv ? 14.5 : 14, fontWeight: primary || focused ? FontWeight.w700 : FontWeight.w600)),
               ),
             ),
           );

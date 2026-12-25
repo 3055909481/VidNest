@@ -155,6 +155,37 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('更新确认弹窗与退出弹窗同风格：紧凑深色居中卡片 + 祖母绿确认按钮', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final c = _available(tv: true);
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => VinUpdateLayer(controller: c, child: child!),
+      home: const Scaffold(body: Center(child: Text('首页'))),
+    ));
+    await tester.pumpAndSettle();
+
+    final cardFinder = find.ancestor(of: find.text('发现新版本 v1.27.23'), matching: find.byType(Container)).first;
+    final cardRect = tester.getRect(cardFinder);
+    expect(cardRect.width, closeTo(360, 2));
+    expect(cardRect.height, lessThan(230), reason: '更新确认卡片应为紧凑高度而非大块面板');
+    expect(cardRect.center.dx, closeTo(480, 6));
+    expect(cardRect.center.dy, closeTo(270, 6));
+
+    final confirmContainer = tester.widget<AnimatedContainer>(
+      find.ancestor(of: find.text('确认更新'), matching: find.byType(AnimatedContainer)).first,
+    );
+    final deco = confirmContainer.decoration as BoxDecoration;
+    expect(deco.color, anyOf(const Color(0xFF00B574), const Color(0xFF00C67B)),
+        reason: '主按钮使用与退出确认一致的祖母绿，而非旧青色或白底');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+  });
+
   testWidgets('手机更新确认弹窗：取消关闭不更新，确认更新才进入下载', (WidgetTester tester) async {
     final c = _available(tv: false);
     await tester.pumpWidget(MaterialApp(
