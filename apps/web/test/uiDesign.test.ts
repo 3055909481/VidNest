@@ -120,10 +120,11 @@ test('UI 红线：海报与横幅清晰度走高清档（TMDB original/w780，Em
   const scraper = readSrc('scraper.ts')
   const conn = readSrc('connectors.ts')
   const app = readSrc('App.tsx')
+  const posterImg = readSrc('PosterImg.tsx')
   assert.ok(scraper.includes('${IMG}/original${hit.backdrop_path}'), 'TMDB 新抓横幅应直接写 original 原图')
   assert.ok(scraper.includes('${IMG}/w780${hit.poster_path}'), 'TMDB 新抓海报应为 w780')
   assert.equal(conn.includes('maxHeight=440'), false, '服务器竖版海报不应再用 maxHeight=440 低清参数')
-  assert.ok(app.includes('upgradeBackdropUrl(') && app.includes('upgradePosterUrl('), '显示层 posterOf/backdropOf 应对存量缓存做高清升级')
+  assert.ok(app.includes('upgradeBackdropUrl(') && (app.includes('upgradePosterUrl(') || posterImg.includes('upgradePosterUrl(')), '显示层 PosterImg/backdropOf 应对存量缓存做高清升级')
 })
 
 test('UI 红线：详情页剧集区置顶且含选季下拉、横版缩略图卡、10集分段与查看全部网格（对齐 VidHub）', () => {
@@ -169,7 +170,7 @@ test('UI 红线：播放器支持真正的下一集/播放列表选集抽屉与�
   assert.ok(pv.includes('aria-label="下一集"') && pv.includes('switchEpisode'), '播放器应有「下一集」按钮与剧集切换函数')
   assert.ok(pv.includes("if (nextEp) switchEpisode(nextEp); else switchVariant(1)"), '快捷键下一项应优先切下一集而不是同片换版本')
   assert.ok(pv.includes("onSwitchRef.current(nx)"), '剧集播完应自动连播下一集')
-  assert.ok(pv.includes('engineRef.current?.seek(startMs)'), '断点续播应在内核加载后 seek 到 startMs')
+  assert.ok(pv.includes('pendingSeekMsRef.current = startMs') || pv.includes('engineRef.current?.seek(startMs)'), '断点续播应在内核加载/元数据就绪后 seek 到 startMs')
   assert.ok(pv.includes('vp-ep-item') && pv.includes('playlistItemLabel'), '播放列表项应展示 剧名 第X季 第Y集 - 集名')
   assert.ok(d.includes('.vh-player-panel.vp-drawer') && d.includes('right: 0; left: auto'), '桌面右侧按钮组打开的选集/设置抽屉应在右侧滑出（与按钮同侧）')
   assert.ok(d.includes('.vp-ep-item.current') && d.includes('background: #ffffff; color: #121417'), '当前播放项应为白底黑字并带勾选标识')
