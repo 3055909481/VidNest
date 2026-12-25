@@ -379,7 +379,9 @@ test('UI 红线：切换服务器来源走轻量库指纹变更检测而非无�
   const selBlock = app.slice(selIdx, selIdx + 400)
   assert.ok(selIdx > 0 && selBlock.includes('checkSourceChanges(ms)'), 'selectSource 应调用轻量变更检查 checkSourceChanges')
   assert.ok(conn.includes('export async function probeServerFingerprint') && conn.includes("Limit: '1'"), '应提供 Limit=1 的轻量库指纹探测接口')
-  assert.ok(app.includes('mergeServerItemsDelta(d.library_index, r.items') && app.includes('runSourceDelta(s)'), '服务器与文件源合并应走增量 diff 复用未变条目')
+  assert.ok(app.includes('mergeServerItemsDelta(preImportItems, r.items') && app.includes('runSourceDelta(s)'), '服务器与文件源合并应走增量 diff 复用未变条目')
+})
+
 test('UI 红线：影视服务器三类卡片背景与右下角标识、···菜单开关（观看时间/隐私）与批量编辑排序功能齐备', () => {
   const srv = readSrc('ServersPage.tsx')
   const d = readSrc('desktop.css')
@@ -393,6 +395,8 @@ test('UI 红线：影视服务器三类卡片背景与右下角标识、···�
   assert.ok(srv.includes('显示 - ${detailMode'), '菜单应支持显示详细/简洁切换')
   assert.ok(srv.includes('srv-batch-bar') && srv.includes('sortOpen'), '应支持批量编辑与服务器排序')
   assert.ok(app.includes('cfg.media_servers.filter((s) => !(cfg.preferences.srvHidePrivacy && s.privacy))'), '隐藏隐私服务器开启时来源菜单同步过滤隐私服务器')
+})
+
 test('UI 红线：首页滚动性能优化——滚动监听 rAF 节流去抖、HomePage memo 与计算缓存、背景仅挂当前与上一张、视口外行 content-visibility', () => {
   const app = readSrc('App.tsx')
   const d = readSrc('desktop.css')
@@ -402,3 +406,14 @@ test('UI 红线：首页滚动性能优化——滚动监听 rAF 节流去抖、
   assert.ok(d.includes(':root[data-platform="desktop"] .topbar {\n  backdrop-filter: none !important;') || /data-platform="desktop"\] \.topbar \{[\s\S]*?backdrop-filter: none !important;/.test(d), '顶栏应移除滚动时的实时毛玻璃模糊')
 })
 
+test('UI 红线：PR #29/#30/#31 审核修复——memo 不忽略 sectionItems、播放读最新配置、切离首页恢复顶栏、增量同步安全落盘', () => {
+  const app = readSrc('App.tsx')
+  const srv = readSrc('ServersPage.tsx')
+  assert.ok(app.includes("if (k === 'sectionItems' && !Object.is(prev[k], next[k])) return false"), 'homePropsEqual 必须比较 sectionItems 引用，避免分类行闭包停留旧库')
+  assert.ok(app.includes('const curCfg = cfgRef.current') && app.includes('curCfg.file_sources.find'), 'startPlay 应读 cfgRef 最新配置避免 memo 旧闭包')
+  assert.ok(app.includes('setTopHidden((prev) => (prev ? false : prev))'), '切离首页时顶栏必须无条件恢复显示')
+  assert.ok(app.includes("x.sourceId.startsWith('server:') && ids.includes(serverIdOf(x))"), '批量删除服务器不能误删文件源条目')
+  assert.ok(/if \(r\.ok\) \{\s*writeServerFp\(ms\.id, fp\)/.test(app), '库指纹应在增量拉取成功后才写入')
+  assert.ok(app.includes('const preImportItems = cfgRef.current.library_index') && app.includes('mergeServerItemsDelta(preImportItems, r.items'), '服务器增量合并应基于导入前快照对比')
+  assert.ok(srv.includes('return firstEnabled ? firstEnabled.id : \'\''), '全部服务器停用时不得伪造「当前启用」高亮卡片')
+})

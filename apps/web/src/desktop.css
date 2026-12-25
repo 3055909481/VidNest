@@ -3226,6 +3226,8 @@
 .srv-sort-name small { color: #8ce6b5; font-size: 12px; }
 .srv-sort-btns { display: flex; gap: 6px; flex: none; }
 .srv-sort-btns .d-btn { padding: 5px 10px; font-size: 12px; }
+
+/* ==========================================================================
    首页滚动性能优化（不改变外观与原图清晰度）：
    1) 桌面顶栏去掉 backdrop-filter 实时毛玻璃（原本 94% 不透明底色下模糊不可见，却每帧重采样背后滚动大图）；
    2) Hero 背景去掉每图层 filter 离屏渲染，非激活层不常驻 will-change GPU 层；
@@ -3246,6 +3248,7 @@
   contain-intrinsic-size: auto 420px;
 }
 :root[data-platform="desktop"] .home > section.vh-cat-section {
+  content-visibility: auto;
   contain-intrinsic-size: auto 270px;
 }
 

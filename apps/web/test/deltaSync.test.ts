@@ -70,3 +70,23 @@ test('itemContentKey 对海报/简介变化敏感，对字段顺序不同 genres
   assert.equal(itemContentKey(a), itemContentKey(b))
   assert.notEqual(itemContentKey(a), itemContentKey(it('x', 's', { poster: 'p/new.jpg' })))
 })
+
+test('审核：播放路径 path 变化必须视为内容变化（不复用旧 path 的对象），否则改名后播放旧地址', () => {
+  const old = [it('e1', 'server:a', { path: 'old/file.mkv', name: 'file.mkv', addedAt: 100 })]
+  const fresh = [it('e1', 'server:a', { path: 'new/file.mkv', name: 'file.mkv', addedAt: 999 })]
+  const { items, stats } = mergeServerItemsDelta(old, fresh, 'server:a', true)
+  assert.equal(stats.updated, 1)
+  assert.equal(items[0].path, 'new/file.mkv')
+  assert.equal(items[0].addedAt, 100)
+})
+
+test('审核：文件源扫描返回空列表时不误清空该源本地缓存，全部保留原对象引用', () => {
+  const existing = [it('f1', 'fs1', { path: '/a/f1.mkv' }), it('f2', 'fs1', { path: '/a/f2.mkv' })]
+  const part = partitionFilesDelta(existing, [])
+  const merged = assembleFileItems(part.orderedKeys, part.reuseByPath, [])
+  assert.equal(merged.length, 2)
+  assert.equal(merged[0], existing[0])
+  assert.equal(merged[1], existing[1])
+  assert.equal(part.toScrape.length, 0)
+  assert.equal(part.removed, 0)
+})

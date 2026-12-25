@@ -163,7 +163,8 @@ export default function ServersPage(props: {
     const matched = visibleServers.find((s) => s.enabled !== false && sourceFilter === `server:${s.id}`)
     if (matched) return matched.id
     const firstEnabled = visibleServers.find((s) => s.enabled !== false)
-    return firstEnabled ? firstEnabled.id : (visibleServers[0]?.id || '')
+    // 没有任何启用服务器时不存在「当前启用」卡片（避免把已隐藏/停用服务器高亮成 active）
+    return firstEnabled ? firstEnabled.id : ''
   })()
 
   const watchLabelFor = (serverId: string): string => {

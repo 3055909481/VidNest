@@ -8,7 +8,9 @@ export function itemContentKey(it: LibraryItem): string {
   return [
     it.title || '', it.seriesTitle || '', it.episodeTitle || '',
     it.season ?? '', it.episode ?? '', it.year ?? '', it.rating ?? '',
-    it.poster || '', it.backdrop || '', (it.overview || '').slice(0, 300),
+    it.poster || '', it.backdrop || '', it.thumb || '', (it.overview || '').slice(0, 300),
+    // path/name/kind/mediaSourceId 影响播放地址，必须纳入内容指纹，否则文件改名/换源后仍复用旧对象播错地址
+    it.path || '', it.name || '', it.kind || '', it.mediaSourceId || '',
     it.size || 0, it.libraryName || '', it.libraryOrder ?? '', gs, ts,
   ].join('|')
 }
@@ -72,6 +74,14 @@ export function partitionFilesDelta(
   const reuseByPath = new Map<string, LibraryItem>()
   const toScrape: Array<{ path: string; name: string; size: number }> = []
   const orderedKeys: string[] = []
+  // 空结果保护：NAS/WebDAV 暂时不可达或目录挂载异常返回空列表时，保留本地已有条目（全量复用引用），绝不整源清空
+  if (videos.length === 0) {
+    for (const [p, prev] of oldByPath) {
+      orderedKeys.push(p)
+      reuseByPath.set(p, prev)
+    }
+    return { orderedKeys, reuseByPath, toScrape, removed: 0 }
+  }
   const seenPaths = new Set<string>()
   for (const v of videos) {
     if (seenPaths.has(v.path)) continue

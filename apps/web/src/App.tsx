@@ -194,7 +194,9 @@ export default function App() {
       const y = window.scrollY || document.documentElement.scrollTop || 0
       setScrolled((prev) => (prev !== (y > 16) ? (y > 16) : prev))
       if (tab !== 'home') {
-        if (hiddenRef.current) { hiddenRef.current = false; setTopHidden(false) }
+        // hiddenRef 在 effect 重跑时初始化为 false，不能据此判断 state；直接函数式复位避免切离首页后顶栏卡在隐藏态
+        hiddenRef.current = false
+        setTopHidden((prev) => (prev ? false : prev))
         lastY = y; accum = 0; return
       }
       const dy = y - lastY
@@ -204,8 +206,9 @@ export default function App() {
       if (!hiddenRef.current && y > 180 && accum > 56) { hiddenRef.current = true; accum = 0; setTopHidden(true) }
       else if (hiddenRef.current && (y <= 90 || accum < -28)) { hiddenRef.current = false; accum = 0; setTopHidden(false) }
     }
+    let rafId = 0
     const onScroll = () => {
-      if (!ticking) { ticking = true; window.requestAnimationFrame(apply) }
+      if (!ticking) { ticking = true; rafId = window.requestAnimationFrame(apply) }
     }
     onScroll()
     const onMouseMove = (e: MouseEvent) => {
@@ -216,6 +219,7 @@ export default function App() {
     return () => {
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('mousemove', onMouseMove)
+      if (rafId) window.cancelAnimationFrame(rafId)
     }
   }, [tab])
 
@@ -439,19 +443,20 @@ export default function App() {
 
   const startPlay = async (it: LibraryItem) => {
     playFromDetailRef.current = playFromDetailRef.current || !!detail
-    // 断点续播：未看完且播放进度超过 10s 时带上起点（VidHub「继续播放 mm:ss」）
-    const pb = cfg.playback[it.id]
+    // 读 cfgRef 最新快照：HomePage memo 比较忽略事件回调引用，闭包里的 cfg 可能是旧值（如文件源密码刚更新）
+    const curCfg = cfgRef.current
+    const pb = curCfg.playback[it.id]
     const startMs = pb && !pb.played && pb.positionMs > 10_000 && !(pb.durationMs > 0 && pb.positionMs >= pb.durationMs * 0.95)
       ? Math.floor(pb.positionMs) : undefined
     try {
       if (isServerItem(it)) {
-        const ms = cfg.media_servers.find((m) => m.id === serverIdOf(it))
+        const ms = curCfg.media_servers.find((m) => m.id === serverIdOf(it))
         if (!ms) { notify('找不到该影片对应的影视服务器'); return }
         const token = ms.token || await serverLogin(ms)
         setPlayer({ url: serverPlayUrl(ms, token, it.path), title: it.title, itemId: it.id, startMs })
         return
       }
-      const src = cfg.file_sources.find((s) => s.id === it.sourceId)
+      const src = curCfg.file_sources.find((s) => s.id === it.sourceId)
       if (!src) { notify('找不到该影片对应的文件源'); return }
       if (isNativeSource(src)) {
         const full = nativeFullPath(src, it.path)
@@ -474,7 +479,7 @@ export default function App() {
     update((d) => {
       d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...merged]
     }, ['library_index'])
-    return { total: merged.length, reused: part.reuseByPath.size, added: part.toScrape.length, removed: part.removed }
+    return { total: merged.length, reused: part.reuseByPath.size, added: part.toScrape.length, removed: part.removed, empty: videos.length === 0 }
   }
 
   const rescanAll = async () => {
@@ -566,6 +571,8 @@ export default function App() {
       if (!opts.force) { if (!opts.silent) notify('正在读取中，请稍候…'); return { ok: false, count: 0 } }
     }
     importing.current = true
+    // 导入前快照：结束时增量 diff 必须与导入前的旧对象比较，才能复用未变旧引用并保留原 addedAt
+    const preImportItems = cfgRef.current.library_index
     const silent = !!opts.silent
     const rKey = `server:${ms.id}`
     let received = 0
@@ -631,11 +638,12 @@ export default function App() {
       let deltaInfo = ''
       if (r.items.length) {
         const complete = !r.errors.length
-        const mergedOut = mergeServerItemsDelta(cfgRef.current.library_index, r.items, `server:${ms.id}`, complete)
+        // 用普通对象快照 preImportItems 在 React updater 外只算一次（避免在 immer draft 上逐属性拼接指纹，2 万条开销翻倍）
+        const mergedOut = mergeServerItemsDelta(preImportItems, r.items, `server:${ms.id}`, complete)
         const st = mergedOut.stats
         deltaInfo = `（新增 ${st.added} · 更新 ${st.updated} · 复用 ${st.reused}${complete && st.removed ? ` · 移除 ${st.removed}` : ''}）`
         update((d) => {
-          d.library_index = mergeServerItemsDelta(d.library_index, r.items, `server:${ms.id}`, complete).items
+          d.library_index = mergedOut.items
         }, [])
       }
       markMetaSchema(ms.id)
@@ -789,12 +797,12 @@ export default function App() {
           setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '增量检查', detail: `${serverDisplayName(ms)}：库指纹未变化，跳过全量刷新` }]))
           return
         }
-        // 首次记录指纹或指纹变化：做一次增量拉取合并（未变条目复用引用不闪图）
-        writeServerFp(ms.id, fp)
+        // 首次或指纹变化：做一次增量拉取合并（未变条目复用引用不闪图）；指纹只在拉取成功后落盘，失败保留旧基线供下次重试
         const rKey = `server:${ms.id}`
         setRefreshSt(rKey, { status: 'loading', text: prevFp ? '检测到库更新，正在增量同步…' : '正在建立媒体库索引…', updatedAt: Date.now() })
         const r = await refreshServer(ms, { silent: true, keepTab: true, quiet: true })
         if (r.ok) {
+          writeServerFp(ms.id, fp)
           setRefreshSt(rKey, { status: 'done', progress: 100, text: prevFp ? `已同步最新变更 · 共 ${r.count} 部` : `索引已就绪 · 共 ${r.count} 部`, updatedAt: Date.now() })
         } else {
           setRefreshSt(rKey, { status: 'error', text: '增量同步失败（可在服务器页手动刷新）', updatedAt: Date.now() })
@@ -1189,7 +1197,7 @@ export default function App() {
               notify(`正在增量扫描「${s.name}」…`)
               try {
                 const r = await runSourceDelta(s)
-                const msg = r.added === 0 ? `已是最新 · 复用 ${r.reused} 部缓存` : `已扫描完成 · 新增/更新 ${r.added} 部（复用 ${r.reused} 部）`
+                const msg = r.empty ? `未扫描到文件，已保留本地缓存（${r.total} 部）` : r.added === 0 ? `已是最新 · 复用 ${r.reused} 部缓存` : `已扫描完成 · 新增/更新 ${r.added} 部（复用 ${r.reused} 部）`
                 setRefreshSt(key, { status: 'done', text: msg, updatedAt: Date.now() })
                 notify(`${s.name}：${msg}`)
               } catch (e) {
@@ -1249,7 +1257,7 @@ export default function App() {
             }, ['media_servers'])}
             onDeleteMany={(ids) => update((d) => {
               d.media_servers = d.media_servers.filter((x) => !ids.includes(x.id))
-              d.library_index = d.library_index.filter((x) => !ids.includes(serverIdOf(x)))
+              d.library_index = d.library_index.filter((x) => !(x.sourceId.startsWith('server:') && ids.includes(serverIdOf(x))))
             }, ['media_servers', 'library_index'])}
             onReorderServers={(fromIdx, toIdx) => update((d) => {
               if (fromIdx < 0 || toIdx < 0 || fromIdx >= d.media_servers.length || toIdx >= d.media_servers.length) return
@@ -1473,7 +1481,11 @@ function ScrollRow({ className = 'row-scroll', children }: { className?: string;
 // 自定义 memo 比较：忽略每次 render 新创建的回调函数引用，只对数据 props 比较引用，避免内联回调击穿 memo
 function homePropsEqual(prev: Record<string, unknown>, next: Record<string, unknown>): boolean {
   for (const k of Object.keys(next)) {
-    if (typeof next[k] === 'function') continue
+    if (typeof next[k] === 'function') {
+      // sectionItems 闭包捕获 homeItems：它是 useCallback 且引用稳定，必须纳入比较，否则忽略它会让分类行停留在旧库
+      if (k === 'sectionItems' && !Object.is(prev[k], next[k])) return false
+      continue
+    }
     if (!Object.is(prev[k], next[k])) return false
   }
   for (const k of Object.keys(prev)) if (typeof prev[k] !== 'function' && !(k in next)) return false
