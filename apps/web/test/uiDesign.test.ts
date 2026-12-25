@@ -285,3 +285,9 @@ test('UI 红线：详情页进入播放器后返回应先回到当前集详情�
   const swIdx = app.indexOf('onSwitch={(it) =>')
   assert.ok(swIdx > 0 && !app.slice(swIdx, swIdx + 120).includes('setDetail(null)'), '播放器 onSwitch 不应再清空详情页')
 })
+
+test('UI 红线：Hero 背景与遮罩显式声明宽度避免固定 width 下 left 出血导致右缘露条', () => {
+  const d = readSrc('desktop.css')
+  assert.ok(/\.vh-hero-bg\.vh-hero-item,\s*:root\[data-platform="desktop"\] \.home > \.vh-hero \.vh-hero-shade \{\s*width: calc\(100% \+ 96px\) !important;\s*left: -48px !important;/.test(d), '背景与遮罩应同时显式设置 width: calc(100% + 96px) 与 left: -48px，确保覆盖 [-48, vw+48]')
+  assert.ok(d.includes('font-size: 18.5px !important;') && d.includes('height: 34px !important;'), '右上角时钟应加大提亮，丝带 Logo 高度与双行字标块对齐')
+})
