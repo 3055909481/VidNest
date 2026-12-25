@@ -438,7 +438,7 @@ test('UI 红线：三分类颜色对调（启用深墨绿/隐私深灰/其他蓝
 test('UI 红线：PR #34 审核修复——保留 Chapters 章节字段、导入计数器支持多机并行、合并只替换当前服务器不互相回滚', () => {
   const app = readSrc('App.tsx')
   const conn = readSrc('connectors.ts')
-  assert.ok(conn.includes("Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters'"), '分页 Fields 必须保留 Chapters（embyChapters 读取章节用于播放）')
+  assert.ok(/Fields:\s*'[^']*\bChapters\b[^']*'/.test(conn), '分页 Fields 必须保留 Chapters（embyChapters 读取章节用于播放）')
   assert.ok(app.includes('const importing = useRef(0)') && app.includes('importing.current += 1') && app.includes('importing.current = Math.max(0, importing.current - 1)'), 'importing 应为计数器，并行多台刷新时不能提前归零')
   assert.ok(app.includes('x.sourceId !== `server:${ms.id}`') && app.includes('mergedOut.items.filter((x) => x.sourceId === `server:${ms.id}`)'), '服务器合并只替换自身来源条目，防止并行刷新互相回滚')
   assert.ok(app.includes('if (importing.current > 0) return // 已有导入在跑，切源直接浏览本地缓存，不并发抢锁也不误报失败'), '切源指纹检查在其他导入进行中应静默跳过')
