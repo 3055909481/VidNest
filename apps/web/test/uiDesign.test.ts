@@ -360,25 +360,22 @@ test('UI 红线：全部刷新与单卡刷新不并发覆盖 importing 锁，媒
   const app = readSrc('App.tsx')
   assert.ok(app.includes('if (importing.current) { notify("正在读取中，请稍候…"); return }'), '全部刷新入口应检查 importing 锁，避免 force 覆盖锁并发导入')
   assert.ok(/refreshingAllRef\.current = true[\s\S]{0,120}try\s*\{[\s\S]*finally\s*\{\s*refreshingAllRef\.current = false/.test(app), '全部刷新应以 try/finally 复位防重入标记')
-  assert.ok(app.includes('if (importing.current) { notify(\'正在刷新中，请稍候…\'); return }'), '服务器卡片就地刷新应在有导入进行时拒绝并发')
+  assert.ok(app.includes('if (refreshingServersRef.current.has(ms.id))'), '服务器卡片就地刷新应在同服务器导入进行时拒绝并发')
   assert.ok(app.includes('const denom = Math.max(totalFolders, b.total || 0, 1)'), '媒体库进度分母应取 onBatch 真实总数')
   assert.ok(app.includes('const fileSourcesSt') && app.includes("sourceFilter === 'files' ? fileSourcesSt"), '文件源选中时来源胶囊应显示扫描状态')
 })
 
-test('UI 红线：Hero 背景与遮罩通过视口恒等变量 --vh-hero-left / --vh-hero-vw 精确铺满视口左右', () => {
+test('UI 红线：Hero 背景与遮罩通过纯 CSS 精确铺满视口左右（不依赖 JS 测量 innerWidth）', () => {
   const app = readSrc('App.tsx')
   const d = readSrc('desktop.css')
-  assert.ok(app.includes("node.style.setProperty('--vh-hero-left', `${(-r.left).toFixed(2)}px`)"), '应写入负 heroRect.left 抵消任何父级水平偏移')
-  assert.ok(app.includes("node.style.setProperty('--vh-hero-vw', `${Math.ceil(w).toFixed(2)}px`)"), '应写入 innerWidth 像素值作为背景精确宽度')
-  assert.ok(d.includes('left: var(--vh-hero-left, 0px) !important;') && d.includes('width: var(--vh-hero-vw, 100vw) !important;'), '背景与遮罩应使用恒等变量 left/width')
+  assert.equal(app.includes('--vh-hero-left'), false, '不再通过 JS 测量 innerWidth 写入 --vh-hero-left（避免 Windows 滚动条宽度引发水平溢出）')
+  assert.equal(app.includes('--vh-hero-vw'), false, '不再通过 JS 测量 innerWidth 写入 --vh-hero-vw')
+  assert.ok(/\.home > \.vh-hero \.vh-hero-shade \{\s*top: 0 !important;\s*bottom: calc\(-1 \* var\(--hero-ext\)\) !important;\s*left: 0 !important;\s*right: 0 !important;\s*width: auto !important;/.test(d), '背景与遮罩应通过纯 CSS left:0 / right:0 / width:auto 贴齐左右边缘')
 })
 
-test('UI 红线：Hero 视口恒等变量在 Hero 首次由无到有时仍生效，且观察父容器尺寸变化', () => {
-  const app = readSrc('App.tsx')
-  const s = app.indexOf("node.style.setProperty('--vh-hero-left'")
-  const block = app.slice(Math.max(0, s - 600), s + 1400)
-  assert.ok(block.includes('}, [!!hero])'), '视口恒等 effect 必须依赖 hero 是否存在，避免首次导入后才渲染 Hero 时变量缺失')
-  assert.ok(block.includes('el.parentElement) ro?.observe(el.parentElement)'), 'ResizeObserver 应同时观察父容器 .home 尺寸变化')
+test('UI 红线：Hero 背景与遮罩在纯 CSS 全出血模式下无 margin 偏移且支持首次加载即生效', () => {
+  const d = readSrc('desktop.css')
+  assert.ok(d.includes('margin-left: 0 !important;') && d.includes('margin-right: 0 !important;'), 'Hero 背景与遮罩左右 margin 归零，避免残留偏移')
 })
 
 test('UI 红线：切换服务器来源走轻量库指纹变更检测而非无条件全量刷新，文件源走增量 diff 复用刮削', () => {

@@ -296,7 +296,8 @@ export function qualityTagOf(item: LibraryItem): { short: string; full: string }
   const badges = mediaBadgesOf(item)
   const res = badges.find((b) => b.kind === 'res')?.label || ''
   const hdr = badges.find((b) => b.kind === 'hdr')?.label || ''
-  const codec = badges.find((b) => b.kind === 'codec')?.label || ''
+  const rawCodec = badges.find((b) => b.kind === 'codec')?.label || ''
+  const codec = rawCodec === 'HEVC' ? 'H.265' : rawCodec
   const extM = (item.name || item.path || '').match(/\.([a-z0-9]{2,4})$/i)
   const container = mi?.container || (extM ? extM[1].toUpperCase() : '')
   const short = [res, hdr, codec].filter(Boolean).join(' ')
