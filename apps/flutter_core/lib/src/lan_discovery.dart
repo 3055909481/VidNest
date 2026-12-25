@@ -77,58 +77,74 @@ Future<List<InternetAddress>> _defaultProbeTargets() async {
   return out.map(InternetAddress.new).toList();
 }
 
-/// 在局域网广播探测并收集 VidNest 服务端（超时返回已发现列表，不会抛异常）
+/// 在局域网广播探测并收集 VidNest 服务端（严格有界返回已发现列表，任何异常/网卡枚举挂起都不抛错不卡死）
 Future<List<LanServer>> discoverLanServers({
   int udpPort = lanDiscoveryPort,
   Duration timeout = const Duration(milliseconds: 1800),
   List<InternetAddress>? targets,
 }) async {
-  RawDatagramSocket sock;
-  try {
-    sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0, reuseAddress: true);
-  } catch (_) {
-    return const [];
-  }
-  sock.broadcastEnabled = true;
-  final probe = utf8.encode(lanProbePayload);
   final found = <String, LanServer>{};
-  final done = Completer<void>();
-  final sub = sock.listen((event) {
-    if (event != RawSocketEvent.read) return;
-    Datagram? dg;
-    while ((dg = sock.receive()) != null) {
-      final server = parseLanDiscoveryReply(dg!.data, dg.address.address);
-      if (server != null) found[server.url] = server;
-    }
-  });
-
-  final effectiveTargets = targets ?? await _defaultProbeTargets();
-  void sendProbe() {
-    for (final t in effectiveTargets) {
-      try {
-        sock.send(probe, t, udpPort);
-      } catch (_) {
-        // 个别网卡不允许广播：忽略继续
-      }
-    }
-  }
-
-  sendProbe();
-  final retry1 = Timer(const Duration(milliseconds: 550), sendProbe);
-  final retry2 = Timer(const Duration(milliseconds: 1100), sendProbe);
-  final finish = Timer(timeout, () {
-    if (!done.isCompleted) done.complete();
-  });
-  await done.future;
-  retry1.cancel();
-  retry2.cancel();
-  finish.cancel();
+  RawDatagramSocket? sock;
+  StreamSubscription<RawSocketEvent>? sub;
+  final timers = <Timer>[];
   try {
-    await sub.cancel();
-  } catch (_) {}
-  sock.close();
-  final list = found.values.toList()..sort((a, b) => a.name.compareTo(b.name));
-  return list;
+    // 整体硬超时兜底：加上 2 秒网卡枚举余量上限，超过即完成返回已收集到的服务端
+    return await Future<List<LanServer>>.sync(() async {
+      sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0, reuseAddress: true)
+          .timeout(const Duration(seconds: 2), onTimeout: () => throw TimeoutException('bind timeout'));
+      final s = sock!;
+      s.broadcastEnabled = true;
+      final probe = utf8.encode(lanProbePayload);
+      sub = s.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        Datagram? dg;
+        try {
+          while ((dg = s.receive()) != null) {
+            final server = parseLanDiscoveryReply(dg!.data, dg.address.address);
+            if (server != null) found[server.url] = server;
+          }
+        } catch (_) {}
+      });
+
+      // 网卡枚举加独立超时，防止部分 Android TV 虚拟网卡列表卡住而永远走不到超时计时器
+      final effectiveTargets = targets ??
+          await _defaultProbeTargets().timeout(
+            const Duration(milliseconds: 700),
+            onTimeout: () => [InternetAddress('255.255.255.255')],
+          );
+      void sendProbe() {
+        if (sock == null) return;
+        for (final t in effectiveTargets) {
+          try {
+            s.send(probe, t, udpPort);
+          } catch (_) {}
+        }
+      }
+
+      sendProbe();
+      timers.add(Timer(const Duration(milliseconds: 550), sendProbe));
+      timers.add(Timer(const Duration(milliseconds: 1100), sendProbe));
+      await Future<void>.delayed(timeout);
+      final list = found.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+      return list;
+    }).timeout(timeout + const Duration(seconds: 2), onTimeout: () {
+      final list = found.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+      return list;
+    });
+  } catch (_) {
+    final list = found.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  } finally {
+    for (final t in timers) {
+      t.cancel();
+    }
+    try {
+      await sub?.cancel();
+    } catch (_) {}
+    try {
+      sock?.close();
+    } catch (_) {}
+  }
 }
 
 /// 判断服务端地址是否是回环/本机地址（TV 上用 127.0.0.1 会指向电视自身，手机扫码无法打开）

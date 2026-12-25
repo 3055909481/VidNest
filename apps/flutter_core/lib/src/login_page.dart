@@ -425,13 +425,19 @@ class _LoginPageState extends State<LoginPage> {
       _lanNote = '正在搜索局域网内的 VidNest 服务端…';
       _lanServers = const [];
     });
-    final list = await _runDiscovery();
+    var list = const <LanServer>[];
+    try {
+      // 外层再加硬超时与异常兜底：无论底层广播/网卡枚举是否异常，_discovering 都一定会在 7 秒内复位，绝不卡死界面
+      list = await _runDiscovery().timeout(const Duration(seconds: 7), onTimeout: () => const <LanServer>[]);
+    } catch (_) {
+      list = const <LanServer>[];
+    }
     if (!mounted) return;
     setState(() {
       _discovering = false;
       _lanServers = list;
       if (list.isEmpty) {
-        _lanNote = '未发现局域网服务端：请确认电视与服务端在同一 Wi-Fi；也可以切到「指定IP端口」手动填写地址';
+        _lanNote = '未发现局域网服务端（或搜索超时）：请确认电视与服务端在同一 Wi-Fi；也可以切到「指定IP端口」手动填写地址';
       } else {
         _lanNote = '发现 ${list.length} 台服务端，点选即可自动填入并生成配对二维码';
       }
@@ -474,8 +480,17 @@ class _LoginPageState extends State<LoginPage> {
       _pairError = null;
       _lanNote = '正在自动搜索同一 Wi-Fi 下的服务端…';
     });
-    final list = await _runDiscovery();
-    if (!mounted || _tvTab != 'pair') return;
+    var list = const <LanServer>[];
+    try {
+      list = await _runDiscovery().timeout(const Duration(seconds: 7), onTimeout: () => const <LanServer>[]);
+    } catch (_) {
+      list = const <LanServer>[];
+    }
+    if (!mounted) return;
+    if (_tvTab != 'pair') {
+      if (_autoSearching) setState(() => _autoSearching = false);
+      return;
+    }
     setState(() => _autoSearching = false);
     if (list.isNotEmpty) {
       _server.text = list.first.url;
@@ -483,7 +498,7 @@ class _LoginPageState extends State<LoginPage> {
       await _startPairing();
     } else {
       setState(() {
-        _lanNote = '未自动找到局域网服务端。可切换上方「局域网发现」重试，或切到「指定IP端口」手动输入地址';
+        _lanNote = '未自动找到局域网服务端（或搜索超时）。可切换上方「局域网发现」重试，或切到「指定IP端口」手动输入地址';
       });
     }
   }
@@ -938,7 +953,8 @@ class _LoginPageState extends State<LoginPage> {
         tvKeyboardOnOk: true,
         keyboardShower: widget.keyboardShower,
         helper: '选中此框按遥控器 OK 键弹出软键盘输入（也可粘贴域名），按上下方向键离开输入框',
-        keyboardType: TextInputType.url,
+        // 用通用 text 而非 url：部分电视输入法（当贝/精简 AOSP）不支持 URI 键盘变体导致按 OK 也不弹出软键盘
+        keyboardType: TextInputType.text,
         onChanged: (_) => setState(() {
           _error = null;
           _ok = null;

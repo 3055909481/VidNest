@@ -450,3 +450,11 @@ test('UI 红线：当前启用右下角恢复「已启用 + 小绿点」，首�
   assert.ok(srv.includes("s.enabled === false ? <span className=\"srv-home-hidden-tag\">首页隐藏</span> : null"), 'enabled=false 卡片应显示首页隐藏小标签')
   assert.ok(d.includes('.srv-home-hidden-tag') && d.includes('.srv-active-label'), '应有对应小标签样式')
 })
+
+test('内存安全红线：update 禁止 JSON 深克隆全库、海报必须经 PosterImg 容错回退，禁止裸 img 破图图标', () => {
+  const app = readSrc('App.tsx')
+  assert.equal(app.includes('JSON.parse(JSON.stringify(cfgRef.current))'), false, 'update 不得对 2 万+ 媒体库做 JSON 全量深克隆（OOM/卡顿根因）')
+  assert.ok(app.includes('import { PosterImg, CardCoverImg, cardBackdropOf }'), '海报应使用带 onError 回退链的 PosterImg')
+  assert.equal(app.includes('<img src={posterOf(it)}'), false, '不得直接使用无 onError 容错的 posterOf 裸 img（失败显示破图图标+alt 文字）')
+  assert.ok(app.includes('style={{ backgroundImage: `url(${cardBackdropOf(it)})` }}'), '继续观看小卡横图必须使用 960px 中等宽图而非原图')
+})

@@ -271,8 +271,18 @@ function chunkJson(items: LibraryItem[]): string[] {
 interface LibraryWrite { ok: boolean; stored: number; bytes: number; trimmed: boolean; reason: string }
 
 /** 分片写入媒体库索引；配额不足时逐级减半重试，绝不抛错 */
+function snapshotCompactIndex(items: LibraryItem[]): LibraryItem[] {
+  return items.slice(0, MAX_INDEX_ITEMS).map((x) => ({
+    ...x,
+    overview: (x.overview || '').slice(0, 200) || undefined,
+    cast: undefined,
+    subtitles: undefined,
+    chapters: undefined,
+  }))
+}
+
 function writeLibrary(items: LibraryItem[]): LibraryWrite {
-  const light = compactIndex(items)
+  const light = snapshotCompactIndex(items)
   let keep = light.length
   let reason = ''
   for (let attempt = 0; attempt < 7; attempt++) {
@@ -323,7 +333,9 @@ export function saveConfig(cfg: ClientConfig): SaveResult {
       }
     }
   } catch { /* 释放失败则交给后面的分级写入兜底 */ }
-  const lib = writeLibrary(cfg.library_index)
+  const lib = fullCache
+    ? scheduleLocalSnapshot(cfg.library_index)
+    : writeLibrary(cfg.library_index)
   const base: ClientConfig = { ...cfg, library_index: [] }
   const variants: ClientConfig[] = [base, { ...base, playback: {} }]
   let reason = lib.reason
@@ -465,6 +477,29 @@ export async function clearLibraryCache(): Promise<void> {
 let pendingLibrary: LibraryItem[] | null = null
 let pendingTimer: ReturnType<typeof setTimeout> | null = null
 let lastLibraryFp = ''
+let pendingLocalItems: LibraryItem[] | null = null
+let pendingLocalTimer: ReturnType<typeof setTimeout> | null = null
+let lastLocalWrittenFp = ''
+
+function scheduleLocalSnapshot(items: LibraryItem[]): LibraryWrite {
+  const fp = libraryFingerprint(items)
+  if (fp === lastLocalWrittenFp && !pendingLocalItems && !pendingLocalTimer) {
+    return { ok: true, stored: items.length, bytes: 0, trimmed: false, reason: '' }
+  }
+  pendingLocalItems = items
+  if (pendingLocalTimer) clearTimeout(pendingLocalTimer)
+  pendingLocalTimer = setTimeout(() => { flushLocalSnapshot() }, 600)
+  return { ok: true, stored: items.length, bytes: 0, trimmed: false, reason: '' }
+}
+
+export function flushLocalSnapshot(): void {
+  if (pendingLocalTimer) { clearTimeout(pendingLocalTimer); pendingLocalTimer = null }
+  const items = pendingLocalItems
+  pendingLocalItems = null
+  if (!items) return
+  lastLocalWrittenFp = libraryFingerprint(items)
+  writeLibrary(items)
+}
 
 /** 内容指纹：只有媒体库本身变化才写 IDB，避免播放进度等无关配置更新导致反复整库写入 */
 function libraryFingerprint(items: LibraryItem[]): string {
@@ -480,7 +515,9 @@ function libraryFingerprint(items: LibraryItem[]): string {
     mix(it.title || '')
     mix(it.libraryName || '')
     mix(String(it.libraryOrder ?? ''))
-    mix((it.poster ? 'p' : '') + (it.backdrop ? 'b' : ''))
+    const p = it.poster || ''
+    const b = it.backdrop || ''
+    mix(`${p.length}:${p.slice(-12)}|${b.length}:${b.slice(-12)}`)
     mix((it.genres || []).join(','))
     mix((it.tags || []).join(','))
     mix(String(it.addedAt || ''))
@@ -508,8 +545,8 @@ export async function flushLibraryCache(): Promise<void> {
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   try {
-    window.addEventListener('pagehide', () => { void flushLibraryCache() })
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void flushLibraryCache() })
+    window.addEventListener('pagehide', () => { flushLocalSnapshot(); void flushLibraryCache() })
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flushLocalSnapshot(); void flushLibraryCache() } })
   } catch { /* 忽略 */ }
 }
 

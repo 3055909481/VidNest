@@ -231,7 +231,7 @@ class MediaServerUrls {
     final posterTag = isEpisode && seriesId.isNotEmpty && seriesTag.isNotEmpty
         ? '&tag=${Uri.encodeQueryComponent(seriesTag)}'
         : '';
-    final poster = '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
+    final primaryPoster = '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
         '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=440$posterTag';
     // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop；都没有则回退高清竖版海报（避免 440 小图放大发糊）
     final backdropId = hasBackdrop
@@ -242,6 +242,12 @@ class MediaServerUrls {
             '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=2560&quality=90'
         : '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
             '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280&quality=90$posterTag';
+    // 服务端明确返回了 ImageTags 且无 Primary 图时，直接用宽图兜底，避免请求必 404 的 Images/Primary
+    final imageTags = x['ImageTags'];
+    final explicitNoPrimary = imageTags is Map &&
+        str(imageTags['Primary'] ?? imageTags['primary']).isEmpty &&
+        !(isEpisode && seriesTag.isNotEmpty);
+    final poster = explicitNoPrimary ? backdrop : primaryPoster;
     final overview = str(x['Overview'] ?? x['overview']).trim();
     final rawGenres = x['Genres'] ?? x['genres'];
     final ownGenres = rawGenres is List

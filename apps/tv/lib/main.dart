@@ -1535,7 +1535,13 @@ class TvPosterCard extends StatelessWidget {
                   children: [
                     if (poster.isNotEmpty)
                       Image.network(poster,
-                          fit: BoxFit.cover, cacheWidth: 256, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+                          fit: BoxFit.cover,
+                          cacheWidth: 256,
+                          errorBuilder: (_, __, ___) => Container(
+                            decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF26303C), Color(0xFF171C25)])),
+                            alignment: Alignment.center,
+                            child: const Icon(Icons.movie_outlined, color: Color(0x59FFFFFF), size: 30),
+                          ))
                     else
                       Container(
                         decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1E2A3B), Color(0xFF10141C)])),

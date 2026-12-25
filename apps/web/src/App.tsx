@@ -23,6 +23,7 @@ import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
 import { buildCategoryRows, buildCategoryTiles, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
 import { upgradeBackdropUrl, upgradePosterUrl } from './imageUrl'
+import { PosterImg, CardCoverImg, cardBackdropOf } from './PosterImg'
 import {
   chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
   episodesInSeason, playlistItemLabel, qualityTagOf, seasonListOf, seriesTitleOf,
@@ -60,6 +61,7 @@ function fmtSize(n: number): string {
   if (n > 1 << 30) return (n / (1 << 30)).toFixed(1) + ' GB'
   return (n / (1 << 20)).toFixed(0) + ' MB'
 }
+
 
 function posterOf(it: LibraryItem): string {
   // 竖版海报优先（卡片 / 列表缩略图），统一升级为高清海报 URL（兼容存量低清缓存）
@@ -162,8 +164,16 @@ export default function App() {
   }, [])
 
   const update = useCallback((mutate: (draft: ClientConfig) => void, keys: string[]) => {
-    // 内存态是唯一事实来源：localStorage 配额满/写失败时界面依然完整可用
-    const next: ClientConfig = JSON.parse(JSON.stringify(cfgRef.current)) as ClientConfig
+    const cur = cfgRef.current
+    const next: ClientConfig = {
+      ...cur,
+      library_index: [...cur.library_index],
+      media_servers: cur.media_servers.map((m) => ({ ...m })),
+      file_sources: cur.file_sources.map((s) => ({ ...s, config: s.config ? { ...s.config } : s.config })),
+      preferences: { ...cur.preferences, sections: (cur.preferences.sections || []).map((x) => ({ ...x })) },
+      playback: { ...cur.playback },
+      versions: { ...cur.versions },
+    }
     mutate(next)
     cfgRef.current = next
     setCfg(next)
@@ -1669,7 +1679,7 @@ const HomePage = memo(function HomePage(props: {
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
-        {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" decoding="async" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+        <PosterImg it={it} src={posterOf(it)} />
         {it.rating ? <span className="poster-rating"><i className="pr-star">★ </i>{Number(it.rating).toFixed(1)}</span> : null}
       </div>
       <div className="poster-title">{it.title}</div>
@@ -1766,7 +1776,7 @@ const HomePage = memo(function HomePage(props: {
             const sub = it.kind === 'episode' ? `S${episodeSeasonOf(it)} E${episodeNoOf(it)} · ${left}` : left
             return (
               <button className="vh-continue" key={it.id} onClick={() => onPlay(it)}>
-                <div className="vh-continue-box" style={{ backgroundImage: `url(${backdropOf(it)})` }}>
+                <div className="vh-continue-box" style={{ backgroundImage: `url(${cardBackdropOf(it)})` }}>
                   <span className="vh-play-badge">▶</span>
                   {pos > 0 && dur > 0 && <span className="vh-time">{fmtClock(pos)} / {fmtClock(dur)}</span>}
                   <div className="vh-continue-bar"><i style={{ width: `${Math.min(95, dur ? pos / dur * 100 : 0)}%` }} /></div>
@@ -1787,14 +1797,13 @@ const HomePage = memo(function HomePage(props: {
           </div>
           <ScrollRow className="vh-cat-tiles">
             {categoryTiles.map((row) => {
-              const cover = row.items.find((i) => backdropOf(i)) || row.items[0]
-              const coverUrl = cover ? (backdropOf(cover) || posterOf(cover)) : ''
+              const cover = row.items.find((i) => cardBackdropOf(i)) || row.items[0]
               return (
                 <button type="button" className="vh-cat-tile" key={`tile-${row.source}-${row.name}`}
                   title={`${row.name} · ${row.items.length} 部`}
                   onClick={() => onSection(`cat:${row.source}:${row.name}`)}>
                   <span className="vh-cat-cover">
-                    {coverUrl ? <img src={coverUrl} alt="" loading="lazy" decoding="async" /> : null}
+                    {cover ? <CardCoverImg it={cover} /> : null}
                     <span className="vh-cat-label"><strong>{row.name}</strong><small>{row.items.length} 部</small></span>
                   </span>
                 </button>
@@ -1837,7 +1846,7 @@ function SectionGrid(props: {
         {items.map((it) => (
           <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
             <div className="poster-box">
-              {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+              <PosterImg it={it} src={posterOf(it)} />
               {playback[it.id]?.played ? <span className="badge-played">已看</span> : null}
             </div>
             <div className="poster-title">{it.title}</div><div className="poster-sub">{it.year || ''}</div>
@@ -1875,7 +1884,7 @@ function SearchPage(props: {
           <div className="block"><h3>推荐观看</h3><div className="row-scroll">
             {items.slice(0, 8).map((it) => (
               <button className="poster-card small" key={it.id} onClick={() => onOpen(it)}>
-                <div className="poster-box">{posterOf(it) ? <img src={posterOf(it)} alt="" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}</div>
+                <div className="poster-box"><PosterImg it={it} src={posterOf(it)} /></div>
                 <div className="poster-title">{it.title}</div>
               </button>
             ))}
@@ -1891,7 +1900,7 @@ function SearchPage(props: {
         <><div className="count">找到 {results.length} 个结果</div>
           <div className="grid">{results.map((it) => (
             <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
-              <div className="poster-box">{posterOf(it) ? <img src={posterOf(it)} alt="" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}</div>
+              <div className="poster-box"><PosterImg it={it} src={posterOf(it)} /></div>
               <div className="poster-title">{it.title}</div><div className="poster-sub">{it.year || ''}</div>
             </button>
           ))}</div>
@@ -2127,7 +2136,7 @@ function DetailView(props: {
               {related.map((it) => (
                 <button type="button" className="poster-card" key={it.id} onClick={() => onOpen(it)}>
                   <div className="poster-box">
-                    {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+                    <PosterImg it={it} src={posterOf(it)} />
                   </div>
                   <div className="poster-title">{it.title}</div>
                 </button>
