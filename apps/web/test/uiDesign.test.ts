@@ -256,3 +256,11 @@ test('UI 红线：来源胶囊菜单只列来源切换，不混入刷新首页/�
   assert.ok(app.includes("if (sourceFilter === 'files') return !isServerItem(it)"), '文件源过滤应只显示非影视服务器来源的条目')
   assert.ok(app.includes("onClick={() => setMenu('sync')} aria-label=\"账号与同步\""), '移动端设置页账号与同步按钮应走独立的 sync 菜单')
 })
+
+test('UI 红线：桌面 Hero 左右对称出血防竖条并向下延伸至媒体库标题上方', () => {
+  const d = readSrc('desktop.css')
+  assert.ok(d.includes('--hero-ext: clamp(290px, 33vh, 350px);'), '应定义 Hero 向下延伸量变量 --hero-ext')
+  assert.ok(d.includes('bottom: calc(-1 * var(--hero-ext)) !important;\n  left: -56px !important;\n  right: -56px !important;'), '背景层与遮罩层应共享同一左右出血与向下延伸值，防止两层错位')
+  assert.ok(d.includes('overflow-x: clip !important;\n  overflow-y: visible !important;'), 'Hero 应水平 clip 垂直 visible，避免 overflow:hidden 裁掉向下延伸区')
+  assert.ok(d.includes('var(--amb-bg, var(--d-bg)) 100%) !important;'), '延伸区底部遮罩应 100% 收束到环境底色，消除硬接缝')
+})
