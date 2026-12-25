@@ -223,10 +223,13 @@ class DetailScreen extends StatelessWidget {
                                 if ((live.overview ?? '').trim().isNotEmpty) ...[
                                   Text('简介', style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w700)),
                                   const SizedBox(height: 8),
-                                  Text(
-                                    live.overview!,
-                                    style: TextStyle(color: p.muted, fontSize: tvMode ? 14.5 : 13.5, height: 1.75),
-                                  ),
+                                  if (state.cfg.preferences.hideSpoiler)
+                                    _SpoilerOverview(text: live.overview!, tvMode: tvMode, color: p.muted)
+                                  else
+                                    Text(
+                                      live.overview!,
+                                      style: TextStyle(color: p.muted, fontSize: tvMode ? 14.5 : 13.5, height: 1.75),
+                                    ),
                                   const SizedBox(height: 20),
                                 ],
                                 Container(
@@ -366,6 +369,61 @@ class _FocusableState extends State<_Focusable> {
               boxShadow: _focused ? [BoxShadow(color: VidColors.accent.withValues(alpha: 0.5), blurRadius: 16)] : null,
             ),
             child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 隐藏剧透简介块：设置中开启「隐藏剧透」时默认折叠剧透内容，按 OK / 点击后展开
+class _SpoilerOverview extends StatefulWidget {
+  final String text;
+  final bool tvMode;
+  final Color color;
+  const _SpoilerOverview({required this.text, required this.tvMode, required this.color});
+
+  @override
+  State<_SpoilerOverview> createState() => _SpoilerOverviewState();
+}
+
+class _SpoilerOverviewState extends State<_SpoilerOverview> {
+  bool _shown = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_shown) {
+      return Text(widget.text, style: TextStyle(color: widget.color, fontSize: widget.tvMode ? 14.5 : 13.5, height: 1.75));
+    }
+    return Focus(
+      onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: (node, e) {
+        if (e is KeyDownEvent &&
+            (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+          setState(() => _shown = true);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: () => setState(() => _shown = true),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: _focused ? const Color(0x33FFFFFF) : const Color(0x1AFFFFFF),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: _focused ? Colors.white : Colors.transparent),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.visibility_off_outlined, size: 17, color: widget.color),
+              const SizedBox(width: 8),
+              Text(widget.tvMode ? '剧情简介含剧透，按 OK 查看' : '剧情简介含剧透，点击展开',
+                  style: TextStyle(color: widget.color, fontSize: widget.tvMode ? 14 : 13)),
+            ],
           ),
         ),
       ),

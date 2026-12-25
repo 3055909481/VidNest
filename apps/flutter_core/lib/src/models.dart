@@ -383,6 +383,17 @@ class Preferences {
   bool hideSpoiler;
   bool mirrorLayout; // TV 左右镜像布局：导航右上、Hero 标题右下
   List<String> hiddenGenres; // TV 媒体管理里隐藏的分类行
+  // 对齐 VidHub 设置的通用/播放/界面偏好（默认值与原行为完全一致）
+  bool showRatingBadge; // 显示评分角标
+  bool showHeroCarousel; // 显示首页轮播图
+  bool showCategoryRows; // 显示首页分类海报行
+  bool searchShowRecommend; // 搜索页未输入时显示推荐观看
+  String sortOrder; // added | year | rating | title
+  String resumeMode; // resume | start（继续播放 / 从头开始）
+  bool rememberRate; // 始终记住播放速度
+  bool autoMarkPlayed; // 播放超过 95% 后自动标记为已观看
+  bool showRemainingTime; // 进度条右侧显示剩余时间（false = 视频总时长）
+  int controlsHideSec; // 自动隐藏播放控制面板秒数（TV）
 
   Preferences({
     this.theme = 'dark',
@@ -393,6 +404,16 @@ class Preferences {
     this.hideSpoiler = false,
     this.mirrorLayout = false,
     this.hiddenGenres = const [],
+    this.showRatingBadge = true,
+    this.showHeroCarousel = true,
+    this.showCategoryRows = true,
+    this.searchShowRecommend = true,
+    this.sortOrder = 'added',
+    this.resumeMode = 'resume',
+    this.rememberRate = true,
+    this.autoMarkPlayed = true,
+    this.showRemainingTime = false,
+    this.controlsHideSec = 5,
   });
 
   factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
@@ -404,6 +425,16 @@ class Preferences {
         hideSpoiler: asBool(j['hideSpoiler']),
         mirrorLayout: asBool(j['mirrorLayout'], false),
         hiddenGenres: j['hiddenGenres'] is List ? (j['hiddenGenres'] as List).map((e) => '$e').toList() : const [],
+        showRatingBadge: asBool(j['showRatingBadge'], true),
+        showHeroCarousel: asBool(j['showHeroCarousel'], true),
+        showCategoryRows: asBool(j['showCategoryRows'], true),
+        searchShowRecommend: asBool(j['searchShowRecommend'], true),
+        sortOrder: ['added', 'year', 'rating', 'title'].contains(str(j['sortOrder'])) ? str(j['sortOrder']) : 'added',
+        resumeMode: ['resume', 'start'].contains(str(j['resumeMode'])) ? str(j['resumeMode']) : 'resume',
+        rememberRate: asBool(j['rememberRate'], true),
+        autoMarkPlayed: asBool(j['autoMarkPlayed'], true),
+        showRemainingTime: asBool(j['showRemainingTime'], false),
+        controlsHideSec: asInt(j['controlsHideSec'], 5),
       );
 
   Map<String, dynamic> toJson() => {
@@ -415,6 +446,16 @@ class Preferences {
         'hideSpoiler': hideSpoiler,
         'mirrorLayout': mirrorLayout,
         'hiddenGenres': hiddenGenres,
+        'showRatingBadge': showRatingBadge,
+        'showHeroCarousel': showHeroCarousel,
+        'showCategoryRows': showCategoryRows,
+        'searchShowRecommend': searchShowRecommend,
+        'sortOrder': sortOrder,
+        'resumeMode': resumeMode,
+        'rememberRate': rememberRate,
+        'autoMarkPlayed': autoMarkPlayed,
+        'showRemainingTime': showRemainingTime,
+        'controlsHideSec': controlsHideSec,
       };
 }
 
