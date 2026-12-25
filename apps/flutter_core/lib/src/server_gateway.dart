@@ -698,17 +698,21 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     final base = MediaServerUrls.base(ms);
     final headers = MediaServerUrls.headers(ms, token: ctx.token, deviceId: deviceId);
     final rawItems = <Map<String, dynamic>>[];
-    const pageSize = 500;
-    for (var page = 0; page < 3; page++) {
-      final path = MediaServerUrls.itemsPath(parentId: folder.id, start: page * pageSize, limit: pageSize);
+    // 完整分页：按服务器 TotalRecordCount 拉完所有页（单页 1000），不再限制 3 页导致大库/长剧集漏集
+    const pageSize = 1000;
+    var start = 0;
+    for (var page = 0; page < 1000; page++) {
+      final path = MediaServerUrls.itemsPath(parentId: folder.id, start: start, limit: pageSize);
       final r = await _send('$base$path', headers: headers);
       final j = await _json(r, '读取影片列表');
       final items = j['Items'];
-      if (items is! List) break;
+      if (items is! List || items.isEmpty) break;
       for (final e in items.whereType<Map>()) {
         rawItems.add(Map<String, dynamic>.from(e));
       }
-      if (items.length < pageSize) break;
+      start += items.length;
+      final total = j['TotalRecordCount'] == null ? 0 : asInt(j['TotalRecordCount'], 0);
+      if (total > 0 ? start >= total : items.length < pageSize) break;
     }
     // Emby 的 Episode 往往不带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填
     final seriesGenres = <String, List<String>>{};
@@ -716,13 +720,14 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
         str(x['Type'] ?? x['type']) == 'Episode' && _rawGenreList(x).isEmpty);
     if (needSeries) {
       try {
-        for (var page = 0; page < 4; page++) {
+        var seriesStart = 0;
+        for (var page = 0; page < 1000; page++) {
           final q = <String, String>{
             'Recursive': 'true',
             'IncludeItemTypes': 'Series',
             'Fields': 'Genres',
             'Limit': '$pageSize',
-            'StartIndex': '${page * pageSize}',
+            'StartIndex': '$seriesStart',
             if (folder.id.isNotEmpty) 'ParentId': folder.id,
           };
           final r = await _send(
@@ -731,13 +736,15 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
           if (r.statusCode < 200 || r.statusCode >= 300) break;
           final j = await _json(r, '读取剧集分类');
           final list = j['Items'];
-          if (list is! List) break;
+          if (list is! List || list.isEmpty) break;
           for (final e in list.whereType<Map>()) {
             final sid = str(e['Id'] ?? e['id']);
             final gs = _rawGenreList(Map<String, dynamic>.from(e));
             if (sid.isNotEmpty && gs.isNotEmpty) seriesGenres[sid] = gs;
           }
-          if (list.length < pageSize) break;
+          seriesStart += list.length;
+          final total = j['TotalRecordCount'] == null ? 0 : asInt(j['TotalRecordCount'], 0);
+          if (total > 0 ? seriesStart >= total : list.length < pageSize) break;
         }
       } catch (_) {
         // 分类补全失败不影响剧集导入

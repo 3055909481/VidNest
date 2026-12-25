@@ -305,13 +305,17 @@ test('UI 红线：继续观看等直接进播放器后返回也先回详情页�
   assert.ok(app.includes('<DetailView item={detail} items={cfg.library_index}'), '详情页仍需使用全量片库')
 })
 
-test('UI 红线：服务器导入按 TotalRecordCount 拉完所有页不再截断在 2000 条，桌面 Tauri 关闭透明窗口防右缘竖条', () => {
+test('UI 红线：服务器导入完整分页不截断 2000 条、Hero 贴满且桌面保持透明窗口承载 mpv', () => {
   const conn = readSrc('connectors.ts')
   const d = readSrc('desktop.css')
   const tauri = JSON.parse(readFileSync(new URL('../../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')) as { app: { windows: { transparent?: boolean }[] } }
   assert.equal(conn.includes('page < 4'), false, '导入分页不应再硬编码最多 4 页（2000 条）截断')
   assert.ok(conn.includes('data.TotalRecordCount') && conn.includes('Limit: String(PAGE_SIZE)'), '分页应按服务器 TotalRecordCount 完整拉取所有页')
-  assert.equal(tauri.app.windows[0].transparent, false, '桌面 Tauri 窗口应关闭透明合成避免 WebView2 右缘不刷新竖带')
+  assert.equal(tauri.app.windows[0].transparent, true, 'Windows mpv 画面窗口位于主窗口正下方（透明 WebView 之下），主窗口必须保持 transparent:true，关闭会遮挡播放画面')
   assert.ok(/\.vh-hero \{\s*overflow: visible !important;/.test(d), 'Hero 不应再用 overflow-x: clip 裁切背景宽度')
   assert.ok(/bottom: calc\(-1 \* var\(--hero-ext\)\) !important;\s*left: 0 !important;\s*right: 0 !important;\s*width: auto !important;/.test(d), '背景与遮罩应以 left:0 right:0 width:auto 对称铺满并保留向下延伸')
+  // Flutter 端（TV/手机）共享同根因：导入分页不得硬编码 3/4 页上限
+  const dart = readFileSync(new URL('../../flutter_core/lib/src/server_gateway.dart', import.meta.url), 'utf8')
+  assert.equal(/page < 3\b|page < 4\b/.test(dart), false, 'Flutter 导入分页不应硬编码 3/4 页上限')
+  assert.ok(dart.includes("j['TotalRecordCount']"), 'Flutter 导入应按 TotalRecordCount 完整拉取所有页')
 })
