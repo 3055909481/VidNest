@@ -2989,3 +2989,6 @@
 :root[data-platform="desktop"] .topbar .tv-logo-icon {
   height: 34px !important;
 }
+.vd-season-wrap { display: flex; align-items: center; gap: 10px; }
+.vd-ep-count { font-size: 13px; color: rgba(255, 255, 255, .62); white-space: nowrap; }
+:root[data-platform="desktop"][data-theme="light"] .vd-ep-count { color: rgba(15, 23, 42, .62); }

@@ -296,3 +296,11 @@ test('UI 红线：来源下拉菜单选中项与其他按钮一致使用品牌�
   const d = readSrc('desktop.css')
   assert.ok(/\.vh-menu-item\.selected,\s*\.vh-menu-item\.selected:hover \{[^}]*background: var\(--brand-pill, #008252\) !important;[^}]*color: #fff !important;/.test(d), '来源菜单选中项应为品牌绿底白字')
 })
+
+test('UI 红线：继续观看等直接进播放器后返回也先回详情页（不再要求 playFromDetailRef 条件）', () => {
+  const app = readSrc('App.tsx')
+  const s = app.indexOf('const closePlayer = () => {')
+  const block = app.slice(s, s + 360)
+  assert.ok(s > 0 && block.includes('setDetail(it)') && !block.includes('if (playFromDetailRef.current &&'), 'closePlayer 应无条件优先定位当前播放项详情页')
+  assert.ok(app.includes('<DetailView item={detail} items={cfg.library_index}'), '详情页仍需使用全量片库')
+})
