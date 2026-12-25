@@ -72,7 +72,7 @@ void main() {
     expect(find.text('设置'), findsWidgets);
   });
 
-  testWidgets('TV 遥控器上下键在顶栏与内容区双向移动，且顶栏合并两行不重叠', (WidgetTester tester) async {
+  testWidgets('TV 遥控器上下键在顶栏与内容区双向移动，顶栏主 tab 与子 tab 分行对齐 Windows 不重叠', (WidgetTester tester) async {
     await _pumpTv(tester);
 
     FocusScopeNode? findScopeNode(String label) {
@@ -98,14 +98,30 @@ void main() {
       }
       for (final c in n.children) focusSettings(c);
     }
-    // 直接请求顶栏 Scope 使其恢复内部子焦点，然后按方向键下进入内容
-    topScope.requestFocus();
+    // 顶栏内逐行下移动：行1动作 → 行2主导航 → 行3首页/收藏 → 内容区
+    FocusNode innerOfText(String text) {
+      final f = find.descendant(of: find.text(text).first, matching: find.byType(GestureDetector));
+      return Focus.of(tester.element(f.evaluate().isNotEmpty ? f.first : find.text(text).first));
+    }
+
+    innerOfText('设置').requestFocus();
     await tester.pumpAndSettle();
-    expect(_inTopBar(FocusManager.instance.primaryFocus), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_inTopBar(FocusManager.instance.primaryFocus), isTrue, reason: '行1按下键应先进入主导航行而非直接跳过');
+    final mainTabFocused = ['媒体库', '发现', '文件源', '影视服务器'].any((t) => innerOfText(t) == FocusManager.instance.primaryFocus);
+    expect(mainTabFocused, isTrue, reason: '行1按下键应聚焦到媒体库/发现/文件源/影视服务器之一');
+
+    // 聚焦到「媒体库」再按一次下，应能到达「首页/收藏」子页签行
+    innerOfText('媒体库').requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(innerOfText('首页').hasFocus || innerOfText('收藏').hasFocus, isTrue, reason: '媒体库下按方向键下应到首页/收藏子页签');
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
-    expect(_inContent(FocusManager.instance.primaryFocus), isTrue, reason: '顶栏按方向键下应进入下方内容区');
+    expect(_inContent(FocusManager.instance.primaryFocus), isTrue, reason: '子页签行再按方向键下应进入下方内容区');
 
     // 将焦点精准请求到 Hero 的 TvFocusable（CustomScrollView 中第一个 TvFocusable 即 Hero）
     final heroTvElement = tester.element(find.descendant(of: find.byType(CustomScrollView).first, matching: find.byType(TvFocusable)).first);
@@ -117,12 +133,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(_inTopBar(FocusManager.instance.primaryFocus), isTrue, reason: 'Hero 上按方向键上应回到顶栏按钮');
 
-    // 顶栏布局：主 tab 与子 tab 同行且互不重叠
+    // 顶栏布局：与 Windows 一致——第 2 行主 tab（媒体库/发现/文件源/影视服务器），第 3 行独立「首页/收藏」，互不重叠
     final rTab = tester.getRect(find.text('媒体库').first);
     final subFinder = find.text('首页').evaluate().isNotEmpty ? find.text('首页') : find.text('收藏');
     final rSub = tester.getRect(subFinder.first);
-    expect((rTab.center.dy - rSub.center.dy).abs(), lessThan(6), reason: '主 tab 与子 tab 同一行');
+    expect(rSub.top, greaterThanOrEqualTo(rTab.bottom - 1), reason: '首页/收藏位于主 tab 下一行');
     expect(rTab.overlaps(rSub), isFalse, reason: '主 tab 与子 tab 不重叠');
+    // 顶部主导航包含「发现」，与 Windows 四个主 tab 一致
+    expect(find.text('发现'), findsOneWidget);
   });
 
   testWidgets('审核回归：重建后作用域方向键处理器不丢失，切到服务器页按上键回顶栏、下键进入可见服务器页焦点', (WidgetTester tester) async {
@@ -158,8 +176,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(_inTopBar(FocusManager.instance.primaryFocus), isTrue);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
+    // 非首页顶栏为两行（动作行 + 主 tab 行），最多按 3 次下到达内容区
+    for (var i = 0; i < 3 && !_inContent(FocusManager.instance.primaryFocus); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
     final focused = FocusManager.instance.primaryFocus;
     expect(_inContent(focused), isTrue, reason: '顶栏按下键应进入服务器页内容区');
 

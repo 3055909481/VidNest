@@ -1914,10 +1914,18 @@
   background: rgba(10, 10, 11, .94) !important;
   backdrop-filter: blur(20px) saturate(150%) !important; -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
   border-bottom: 1px solid var(--d-line); box-shadow: none;
-  transition: transform .24s cubic-bezier(.32, .72, 0, 1), background .2s ease;
+  transition: transform .28s cubic-bezier(.32, .72, 0, 1), opacity .24s ease, background .2s ease;
 }
 /* 首页向下滚动时整组顶栏收起消失（对齐 VidHub TV 原版），鼠标贴屏幕顶边或回滚唤回 */
 :root[data-platform="desktop"] .topbar.is-top-hidden { transform: translateY(-112%) !important; pointer-events: none; }
+:root[data-platform="desktop"] .topbar.is-top-hidden { opacity: 0; }
+/* 首页顶栏在所有滚动/显隐状态下统一使用纯黑渐隐到透明的背景（不随 data-scrolled 切到 94% 实色黑板，
+   下滚收起或回顶唤出时不会突然掠过一块突兀黑色背景）；子页签行透明融入同一渐变 */
+:root[data-platform="desktop"] .topbar[data-tab="home"] {
+  background: linear-gradient(180deg, rgba(0, 0, 0, .62) 0%, rgba(0, 0, 0, .46) 24%, rgba(0, 0, 0, .30) 48%, rgba(0, 0, 0, .17) 70%, rgba(0, 0, 0, .06) 88%, rgba(0, 0, 0, 0) 100%) !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  border-bottom-color: transparent !important; box-shadow: none !important;
+}
 :root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] {
   background: linear-gradient(180deg, rgba(0, 0, 0, .58) 0%, rgba(0, 0, 0, .44) 24%, rgba(0, 0, 0, .3) 48%, rgba(0, 0, 0, .17) 70%, rgba(0, 0, 0, .06) 88%, rgba(0, 0, 0, 0) 100%) !important;
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;

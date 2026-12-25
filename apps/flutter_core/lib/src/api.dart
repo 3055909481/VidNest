@@ -42,6 +42,10 @@ class VidNestApi {
   String baseUrl;
   AuthTokens? tokens;
   final http.Client _client;
+  /// 最近一次 refresh() 是否属于「服务端明确拒绝刷新令牌」（400/401/403）而非网络/超时故障
+  bool _lastRefreshHardFailed = false;
+  /// 任意请求触发静默刷新并换得新令牌时回调（由 AppState 接管立即写回本地，防止 refresh token 轮换后丢失）
+  void Function(AuthTokens tokens)? onTokensRefreshed;
 
   VidNestApi({this.baseUrl = 'http://127.0.0.1:8080', http.Client? client}) : _client = client ?? http.Client();
 
@@ -67,25 +71,28 @@ class VidNestApi {
     final uri = _uri(path);
     final headers = _headers(auth: auth);
     final payload = body == null ? null : jsonEncode(body);
-    http.Response res;
+    Future<http.Response> pending;
     switch (method) {
       case 'GET':
-        res = await _client.get(uri, headers: headers);
+        pending = _client.get(uri, headers: headers);
         break;
       case 'PUT':
-        res = await _client.put(uri, headers: headers, body: payload ?? '{}');
+        pending = _client.put(uri, headers: headers, body: payload ?? '{}');
         break;
       case 'DELETE':
-        res = await _client.delete(uri, headers: headers);
+        pending = _client.delete(uri, headers: headers);
         break;
       default:
-        res = await _client.post(uri, headers: headers, body: payload ?? '{}');
+        pending = _client.post(uri, headers: headers, body: payload ?? '{}');
     }
+    // 所有 API 请求设置超时：防止电视刚开机 Wi-Fi 未就绪或服务端挂起时启动/登出无限等待
+    final res = await pending.timeout(const Duration(seconds: 10));
     if (res.statusCode == 401 && retry && auth && tokens != null && !path.startsWith('/auth/')) {
       if (await refresh()) {
         return _request(method, path, body: body, auth: auth, retry: false);
       }
-      tokens = null;
+      // 只有刷新令牌被服务端明确拒绝才清空内存令牌；网络超时/5xx 等临时故障保留令牌供重试
+      if (_lastRefreshHardFailed) tokens = null;
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       final text = _snippet(res.body);
@@ -220,14 +227,28 @@ class VidNestApi {
 
   Future<bool> refresh() async {
     final rt = tokens?.refresh ?? '';
-    if (rt.isEmpty) return false;
+    if (rt.isEmpty) {
+      _lastRefreshHardFailed = false;
+      return false;
+    }
+    _lastRefreshHardFailed = false;
     try {
-      final data = await _request('POST', '/api/auth/refresh', auth: false, body: {'refresh_token': rt});
+      final data = await _request('POST', '/api/auth/refresh', auth: false, body: {'refresh_token': rt})
+          .timeout(const Duration(seconds: 10));
       final t = AuthTokens(access: str(data['access_token']), refresh: str(data['refresh_token']));
-      if (t.access.isEmpty) return false;
+      if (t.access.isEmpty) {
+        _lastRefreshHardFailed = true;
+        return false;
+      }
       tokens = t;
+      onTokensRefreshed?.call(t);
       return true;
+    } on ApiException catch (e) {
+      _lastRefreshHardFailed = e.status == 400 || e.status == 401 || e.status == 403;
+      return false;
     } catch (_) {
+      // TimeoutException / SocketException / ClientException 等临时网络问题：绝不视为令牌失效
+      _lastRefreshHardFailed = false;
       return false;
     }
   }
