@@ -393,4 +393,12 @@ test('UI 红线：影视服务器三类卡片背景与右下角标识、···�
   assert.ok(srv.includes('显示 - ${detailMode'), '菜单应支持显示详细/简洁切换')
   assert.ok(srv.includes('srv-batch-bar') && srv.includes('sortOpen'), '应支持批量编辑与服务器排序')
   assert.ok(app.includes('cfg.media_servers.filter((s) => !(cfg.preferences.srvHidePrivacy && s.privacy))'), '隐藏隐私服务器开启时来源菜单同步过滤隐私服务器')
+test('UI 红线：首页滚动性能优化——滚动监听 rAF 节流去抖、HomePage memo 与计算缓存、背景仅挂当前与上一张、视口外行 content-visibility', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes('window.requestAnimationFrame(apply)') && app.includes('accum > 56'), '滚动顶栏监听应 rAF 节流并带累计位移去抖阈值，防微颤反复重渲染')
+  assert.ok(app.includes('const HomePage = memo(function HomePage(') && app.includes('}, homePropsEqual)'), 'HomePage 应以自定义数据比较 memo 包裹避免无关重渲染')
+  assert.ok(app.includes('const [heroPair, setHeroPair]') && d.includes('content-visibility: auto;'), 'Hero 应只挂载当前与上一张背景且各行启用视口外懒渲染')
+  assert.ok(d.includes(':root[data-platform="desktop"] .topbar {\n  backdrop-filter: none !important;') || /data-platform="desktop"\] \.topbar \{[\s\S]*?backdrop-filter: none !important;/.test(d), '顶栏应移除滚动时的实时毛玻璃模糊')
 })
+

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   api, apiOrigin, currentServerDisplay, deviceId, getTokens, hasToken, saveServerUrl, saveTokens, testServer,
 } from './api'
@@ -138,7 +138,6 @@ export default function App() {
   const [scrolled, setScrolled] = useState(false)
   const [topHidden, setTopHidden] = useState(false)
   const topbarRef = useRef<HTMLElement | null>(null)
-  const lastScrollYRef = useRef(0)
   // 桌面设置页：Esc 或再次点击「设置」返回最近访问的主标签；TV 式顶栏时钟
   const lastMainTabRef = useRef<Tab>(tab === 'settings' ? 'home' : tab)
   const [clockText, setClockText] = useState(() => {
@@ -183,21 +182,34 @@ export default function App() {
     if (active && topbarRef.current?.contains(active)) active.blur()
   }, [topHidden, tab, searchOpen, menu])
 
-  // 首页顶栏：Hero 上方透明渐隐；对齐 VidHub TV，向下滚动后整组收起，回滚/回到顶部/鼠标贴顶边时唤回
+  // 首页顶栏：rAF 节流 + 累计位移去抖阈值（下滚累计 >56px 且离开顶部 180px 才收起；上滚累计 >28px 或回顶 90px 内才唤回）
+  // 避免微颤/惯性滚动时频繁翻转 state 导致整棵 App 与全库分类行重复重渲染
   useEffect(() => {
-    const onScroll = () => {
+    let ticking = false
+    const hiddenRef = { current: false }
+    let accum = 0
+    let lastY = window.scrollY || 0
+    const apply = () => {
+      ticking = false
       const y = window.scrollY || document.documentElement.scrollTop || 0
-      setScrolled(y > 16)
-      if (tab !== 'home') { setTopHidden(false); lastScrollYRef.current = y; return }
-      const dy = y - lastScrollYRef.current
-      if (y <= 96) { setTopHidden(false) }
-      else if (dy > 4) { setTopHidden(true) }
-      else if (dy < -4) { setTopHidden(false) }
-      lastScrollYRef.current = y
+      setScrolled((prev) => (prev !== (y > 16) ? (y > 16) : prev))
+      if (tab !== 'home') {
+        if (hiddenRef.current) { hiddenRef.current = false; setTopHidden(false) }
+        lastY = y; accum = 0; return
+      }
+      const dy = y - lastY
+      lastY = y
+      if (dy === 0) return
+      accum = (accum !== 0 && Math.sign(accum) === Math.sign(dy)) ? accum + dy : dy
+      if (!hiddenRef.current && y > 180 && accum > 56) { hiddenRef.current = true; accum = 0; setTopHidden(true) }
+      else if (hiddenRef.current && (y <= 90 || accum < -28)) { hiddenRef.current = false; accum = 0; setTopHidden(false) }
+    }
+    const onScroll = () => {
+      if (!ticking) { ticking = true; window.requestAnimationFrame(apply) }
     }
     onScroll()
     const onMouseMove = (e: MouseEvent) => {
-      if (tab === 'home' && e.clientY <= 8) setTopHidden(false)
+      if (tab === 'home' && e.clientY <= 8 && hiddenRef.current) { hiddenRef.current = false; accum = 0; setTopHidden(false) }
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('mousemove', onMouseMove, { passive: true })
@@ -383,10 +395,10 @@ export default function App() {
     setPlayer(null)
   }, [])
 
-  const sections = [...cfg.preferences.sections].sort((a, b) => a.order - b.order)
+  const sections = useMemo(() => [...cfg.preferences.sections].sort((a, b) => a.order - b.order), [cfg.preferences.sections])
   const playback = cfg.playback
 
-  const sectionItems = (id: string): LibraryItem[] => {
+  const sectionItems = useCallback((id: string): LibraryItem[] => {
     if (id.startsWith('cat:')) {
       const rest = id.slice(4)
       const cut = rest.indexOf(':')
@@ -409,7 +421,7 @@ export default function App() {
         return homeItems.filter((i) => matchesGenreSection(i.genres, id))
       default: return homeItems
     }
-  }
+  }, [homeItems, playback])
 
   const openDetail = (it: LibraryItem) => { setDetail(it); setSection(null); setSearchOpen(false) }
 
@@ -1458,7 +1470,17 @@ function ScrollRow({ className = 'row-scroll', children }: { className?: string;
   )
 }
 
-function HomePage(props: {
+// 自定义 memo 比较：忽略每次 render 新创建的回调函数引用，只对数据 props 比较引用，避免内联回调击穿 memo
+function homePropsEqual(prev: Record<string, unknown>, next: Record<string, unknown>): boolean {
+  for (const k of Object.keys(next)) {
+    if (typeof next[k] === 'function') continue
+    if (!Object.is(prev[k], next[k])) return false
+  }
+  for (const k of Object.keys(prev)) if (typeof prev[k] !== 'function' && !(k in next)) return false
+  return true
+}
+
+const HomePage = memo(function HomePage(props: {
   heroes: LibraryItem[]; hero?: LibraryItem; heroIndex: number; setHeroIndex: (n: number) => void
   sections: { id: string; label: string; visible: boolean; order: number }[]
   sectionItems: (id: string) => LibraryItem[]
@@ -1469,14 +1491,29 @@ function HomePage(props: {
 }) {
   const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex,
     playback, backgroundStyle, servers = [], onRefreshServers, serverError, importState, diag = [], onCopyDiag, onClearCache } = props
-  const all = sectionItems('recent')
-  const continuing = [...all].filter((i) => playback[i.id]?.positionMs).sort((a, b) =>
-    (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
-  const resume = continuing.length ? continuing : all.slice(0, 4)
-  const visible = sections.filter((s) => s.visible)
-  const categoryRows = buildCategoryRows(all)
-  const genreNames = new Set(categoryRows.map((r) => r.name))
-  const hasLibraryRows = categoryRows.some((r) => r.source === 'library')
+  // 全库重计算全部 memo 化：轮播切图、悬停暂停、顶栏状态变化不再对两万条库反复 sort / dedupe / 分桶
+  const all = useMemo(() => sectionItems('recent'), [sectionItems])
+  const { resume, categoryRows, hasLibraryRows, visibleExtraRows } = useMemo(() => {
+    const cont = [...all].filter((i) => playback[i.id]?.positionMs).sort((a, b) =>
+      (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
+    const vis = sections.filter((s) => s.visible)
+    const cats = buildCategoryRows(all)
+    const gNames = new Set(cats.map((r) => r.name))
+    const extra: Array<{ sec: { id: string; label: string }; list: LibraryItem[] }> = []
+    for (const sec of vis) {
+      if (sec.id === 'recent' || sec.id === 'movies' || sec.id === 'shows' || gNames.has(sec.label)) continue
+      const list = homeRowItems(sectionItems(sec.id), 14)
+      if (list.length) extra.push({ sec, list })
+    }
+    return { continuing: cont, resume: cont.length ? cont : all.slice(0, 4), categoryRows: cats, genreNames: gNames, hasLibraryRows: cats.some((r) => r.source === 'library'), visibleExtraRows: extra }
+  }, [all, playback, sections, sectionItems])
+  // 交叉溶解只挂载「当前张 + 上一张」，淡入结束后卸载上一张（常驻仅 1 张大图，切换瞬间最多 2 张）
+  const [heroPair, setHeroPair] = useState<[number, number | null]>([heroIndex, null])
+  useEffect(() => {
+    setHeroPair((prev) => (prev[0] === heroIndex ? prev : [heroIndex, prev[0]]))
+    const t = window.setTimeout(() => setHeroPair((prev) => [prev[0], null]), 950)
+    return () => window.clearTimeout(t)
+  }, [heroIndex])
 
   // Netflix 式自动轮播：悬停暂停，7 秒切换；单张或手动切换后重新计时
   const [heroPaused, setHeroPaused] = useState(false)
@@ -1609,7 +1646,7 @@ function HomePage(props: {
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
-        {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+        {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" decoding="async" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
         {it.rating ? <span className="poster-rating"><i className="pr-star">★ </i>{Number(it.rating).toFixed(1)}</span> : null}
       </div>
       <div className="poster-title">{it.title}</div>
@@ -1661,11 +1698,15 @@ function HomePage(props: {
           const th = heroes[ti]
           return th ? <div className="vh-hero-bg vh-hero-bg-next" data-dir={dragDir} style={{ backgroundImage: `url(${backdropOf(th)})` }} /> : null
         })()}
-        {heroes.map((h, i) => (
-          <div key={`${h.id}-${i}`} aria-hidden="true"
-            className={i === (((heroIndex % heroes.length) + heroes.length) % heroes.length) ? 'vh-hero-bg vh-hero-item is-active' : 'vh-hero-bg vh-hero-item'}
-            style={{ backgroundImage: `url(${backdropOf(h)})` }} />
-        ))}
+        {[heroPair[1], heroPair[0]].filter((v): v is number => v !== null).map((i) => {
+          const h = heroes[((i % heroes.length) + heroes.length) % heroes.length]
+          if (!h) return null
+          return (
+            <div key={`${h.id}-${i}`} aria-hidden="true"
+              className={i === (((heroIndex % heroes.length) + heroes.length) % heroes.length) ? 'vh-hero-bg vh-hero-item is-active' : 'vh-hero-bg vh-hero-item'}
+              style={{ backgroundImage: `url(${backdropOf(h)})` }} />
+          )
+        })}
         <div className="vh-hero-shade" aria-hidden="true" />
         {heroes.length > 1 && <>
           <button type="button" className="vh-hero-arrow prev" aria-label="上一张"
@@ -1730,7 +1771,7 @@ function HomePage(props: {
                   title={`${row.name} · ${row.items.length} 部`}
                   onClick={() => onSection(`cat:${row.source}:${row.name}`)}>
                   <span className="vh-cat-cover">
-                    {coverUrl ? <img src={coverUrl} alt="" loading="lazy" /> : null}
+                    {coverUrl ? <img src={coverUrl} alt="" loading="lazy" decoding="async" /> : null}
                     <span className="vh-cat-label"><strong>{row.name}</strong><small>{row.items.length} 部</small></span>
                   </span>
                 </button>
@@ -1747,22 +1788,17 @@ function HomePage(props: {
         </section>
       ))}
 
-      {visible.map((sec) => {
-        // 分类行由真实 genres 动态生成；内置的电影/电视剧/动画等仅在无对应动态分类时补充，避免重复
-        if (sec.id === 'recent' || sec.id === 'movies' || sec.id === 'shows' || genreNames.has(sec.label)) return null
-        const list = homeRowItems(sectionItems(sec.id), 14)
-        if (!list.length) return null
-        return (
-          <section className="vh-row" key={sec.id}>
-            <div className="vh-row-head"><h2>{sec.label}</h2><button className="link" onClick={() => onSection(sec.id)}>查看全部 ›</button></div>
-            <ScrollRow>{list.map(poster)}</ScrollRow>
-          </section>
-        )
-      })}
+      {visibleExtraRows.map(({ sec, list }) => (
+        <section className="vh-row" key={sec.id}>
+          <div className="vh-row-head"><h2>{sec.label}</h2><button className="link" onClick={() => onSection(sec.id)}>查看全部 ›</button></div>
+          <ScrollRow>{list.map(poster)}</ScrollRow>
+        </section>
+      ))}
       <div className="hint" style={{ padding: '10px 16px' }}>{backgroundStyle === 'portrait' ? '竖图优先' : '横图优先'} · 海报与元数据由刮削/影视服务器提供</div>
     </div>
   )
-}
+}, homePropsEqual)
+
 
 // ---------- 分区全量 ----------
 
