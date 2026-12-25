@@ -82,7 +82,9 @@ test('剧集收集：跨来源不同 showId 与 episode 缺失的大批量剧集
   for (let i = 0; i < 100; i++) assert.equal(nums[i], i + 1)
 })
 
-test('剧集编号：episode 字段缺失时使用位置序号兜底', () => {
+test('剧集编号：有集号显示编号，无集号直接显示名字不强行编号', () => {
   const a = ep('noep', 1, 0, { episode: undefined, name: '仙逆 入门.mp4', episodeTitle: '入门' })
-  assert.equal(episodeCaption(a, 4), '5. 入门')
+  assert.equal(episodeCaption(a, 4), '入门')
+  const b = ep('withep', 1, 3, { episodeTitle: '拜师' })
+  assert.equal(episodeCaption(b, 0), '3. 拜师')
 })

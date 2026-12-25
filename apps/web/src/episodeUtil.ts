@@ -55,10 +55,11 @@ export function episodeDisplayNo(ep: LibraryItem): number | undefined {
   return undefined
 }
 
-/** 详情页剧集卡片标题：1. 脑子有病（集号缺失时用位置序号兜底，绝不显示 undefined 或 NaN） */
-export function episodeCaption(ep: LibraryItem, fallbackIndex = 0): string {
-  const num = episodeDisplayNo(ep) ?? (fallbackIndex + 1)
-  return `${num}. ${episodeTitleOf(ep)}`
+/** 详情页剧集卡片标题：有可靠集号显示「1. 脑子有病」，没有集号直接显示名字、不强行编号 */
+export function episodeCaption(ep: LibraryItem, _fallbackIndex = 0): string {
+  const num = episodeDisplayNo(ep)
+  const title = episodeTitleOf(ep)
+  return num != null ? `${num}. ${title}` : title
 }
 
 /** 播放器播放列表项：第一序列 第1季 第1集 - 脑子有病 */
