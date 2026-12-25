@@ -10,6 +10,7 @@ import 'media_utils.dart';
 import 'models.dart';
 import 'player_screen.dart';
 import 'theme.dart';
+import 'tv_detail_screen.dart';
 import 'widgets.dart';
 
 class DetailScreen extends StatelessWidget {
@@ -33,6 +34,7 @@ class DetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (tvMode) return TvDetailScreen(state: state, item: item, useHero: useHero);
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) {

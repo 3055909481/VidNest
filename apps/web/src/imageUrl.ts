@@ -41,6 +41,24 @@ export function rawServerBackdropUrl(url: string): string {
   }
 }
 
+/** 小尺寸宽图卡片（分类磁贴 / 继续观看卡）专用：限制最大 960px，避免原图 4K 解码成数十 MB 位图撑爆渲染进程内存 */
+export function upgradeCardBackdropUrl(url: string | undefined | null): string {
+  const u = (url || '').trim()
+  if (!u) return ''
+  const tm = u.match(TMDB_SIZE_RE)
+  if (tm) return `${tm[1]}w780${tm[2]}${tm[3] || ''}`
+  if (/^https?:\/\//i.test(u) && (u.includes('/Images/Backdrop') || u.includes('/Images/Primary'))) {
+    try {
+      const x = new URL(u)
+      x.searchParams.delete('maxHeight')
+      x.searchParams.set('maxWidth', '960')
+      x.searchParams.set('quality', '85')
+      return x.toString()
+    } catch { return u }
+  }
+  return u
+}
+
 export function upgradeBackdropUrl(url: string | undefined | null): string {
   const u = (url || '').trim()
   if (!u) return ''

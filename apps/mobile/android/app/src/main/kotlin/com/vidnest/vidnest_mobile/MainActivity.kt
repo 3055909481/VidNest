@@ -56,16 +56,24 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "showSoftKeyboard" -> {
-                        // TV 遥控器常被系统识别为物理键盘，默认 SHOW_IMPLICIT 不弹屏幕键盘；
-                        // 使用 SHOW_FORCED 强制请求弹出系统输入法（支持遥控器虚拟键输入 IP/账号）
+                        // TV 遥控器常被系统识别为物理键盘，默认 SHOW_IMPLICIT 不弹屏幕键盘；使用 SHOW_FORCED 强弹。
+                        // 直接对 FlutterView 调用，showSoftInput 返回 false 时回退 toggleSoftInput，并在仍未弹出时延迟补弹（绝不把已弹出的键盘关掉）。
                         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                        val target = window.currentFocus ?: window.decorView
-                        window.decorView.post {
+                        val target = findFlutterView(window.decorView) ?: window.currentFocus ?: window.decorView
+                        val showOnce = {
                             try {
-                                imm.showSoftInput(target, InputMethodManager.SHOW_FORCED)
+                                if (!target.hasFocus()) target.requestFocus()
+                                val shown = imm.showSoftInput(target, InputMethodManager.SHOW_FORCED)
+                                if (!shown && !isImeShown(imm)) {
+                                    imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                                }
                             } catch (_: Exception) {
+                                try { imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0) } catch (_: Exception) {}
                             }
                         }
+                        target.post { showOnce() }
+                        target.postDelayed({ if (!isImeShown(imm)) showOnce() }, 250)
+                        target.postDelayed({ if (!isImeShown(imm)) showOnce() }, 650)
                         result.success(true)
                     }
                     else -> result.notImplemented()
@@ -74,6 +82,20 @@ class MainActivity : FlutterActivity() {
                 result.error("update_failed", e.message ?: "更新操作失败", null)
             }
         }
+    }
+
+    private fun isImeShown(imm: InputMethodManager): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) imm.isInputMethodShown else imm.isActive
+
+    private fun findFlutterView(view: android.view.View): android.view.View? {
+        if (view.javaClass.name == "io.flutter.embedding.android.FlutterView") return view
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val f = findFlutterView(view.getChildAt(i))
+                if (f != null) return f
+            }
+        }
+        return null
     }
 
     private fun verifyApk(path: String, expectedPackage: String, expectedCode: Int, expectedSigner: String): String? {

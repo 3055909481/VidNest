@@ -41,3 +41,15 @@ test('Emby/Jellyfin Backdrop 横幅去掉 maxWidth/quality 重编码参数直接
   assert.equal(b.searchParams.get('api_key'), 'tok')
   assert.equal(b.searchParams.get('tag'), 't1')
 })
+
+test('upgradeCardBackdropUrl：小卡片横图限制到 960px/w780，不直出原图避免解码内存爆炸', async () => {
+  const { upgradeCardBackdropUrl } = await import('../src/imageUrl.ts')
+  const tmdb = upgradeCardBackdropUrl('https://image.tmdb.org/t/p/original/abc.jpg')
+  assert.equal(tmdb, 'https://image.tmdb.org/t/p/w780/abc.jpg')
+  const emby = upgradeCardBackdropUrl('https://emby.local:8096/Items/x/Images/Backdrop?api_key=tok&maxHeight=2160&quality=100')
+  const u = new URL(emby)
+  assert.equal(u.searchParams.get('maxWidth'), '960')
+  assert.equal(u.searchParams.get('quality'), '85')
+  assert.equal(u.searchParams.get('maxHeight'), null)
+  assert.equal(u.searchParams.get('api_key'), 'tok')
+})

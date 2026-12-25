@@ -557,14 +557,14 @@ class VinTypeRow extends StatelessWidget {
 /// 并可自动滚动到可视区域（TV 10 尺界面通用）
 const MethodChannel _vinUpdaterChannel = MethodChannel('vidnest/updater');
 
-/// 强制弹出系统软键盘：Android TV 常把遥控器识别成物理键盘导致 TextField 聚焦也不弹键盘，
-/// 这里同时请求 Flutter TextInput.show 与原生 InputMethodManager.SHOW_FORCED。
+/// 强制弹出系统软键盘：Android TV 常把遥控器识别成物理键盘导致 TextField 聚焦也不弹键盘。
+/// 先用原生 SHOW_FORCED 对 FlutterView 强弹（带延迟补弹兜底），再触发 Flutter TextInput.show 绑定输入连接。
 Future<void> forceShowSoftKeyboard() async {
   try {
-    await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    await _vinUpdaterChannel.invokeMethod<void>('showSoftKeyboard');
   } catch (_) {}
   try {
-    await _vinUpdaterChannel.invokeMethod<void>('showSoftKeyboard');
+    await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
   } catch (_) {}
 }
 
@@ -890,6 +890,7 @@ class _VinFieldState extends State<VinField> {
             if (widget.tvKeyboardOnOk &&
                 (event.logicalKey == LogicalKeyboardKey.select ||
                     event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                    event.logicalKey == LogicalKeyboardKey.numpadEnter ||
                     event.logicalKey == LogicalKeyboardKey.enter)) {
               if (!_node.hasFocus) _node.requestFocus();
               _selectAllText();

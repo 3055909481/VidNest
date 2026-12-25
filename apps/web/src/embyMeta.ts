@@ -14,6 +14,8 @@ export interface EmbyItem {
   GenreItems?: { Name?: string }[]
   /** 服务器标签（Emby Tags，默认随条目返回） */
   Tags?: string[]
+  /** 竖版主海报标记（无 Primary 项说明服务器没有该条目的海报，直接拼 Images/Primary 会 404） */
+  ImageTags?: Record<string, string>
   /** 宽屏背景图（Backdrop）标记与剧集父级背景归属 */
   BackdropImageTags?: string[]
   ParentBackdropItemId?: string
