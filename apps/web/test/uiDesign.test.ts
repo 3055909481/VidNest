@@ -260,7 +260,28 @@ test('UI 红线：来源胶囊菜单只列来源切换，不混入刷新首页/�
 test('UI 红线：桌面 Hero 左右对称出血防竖条并向下延伸至媒体库标题上方', () => {
   const d = readSrc('desktop.css')
   assert.ok(d.includes('--hero-ext: clamp(290px, 33vh, 350px);'), '应定义 Hero 向下延伸量变量 --hero-ext')
-  assert.ok(d.includes('bottom: calc(-1 * var(--hero-ext)) !important;\n  left: -56px !important;\n  right: -56px !important;'), '背景层与遮罩层应共享同一左右出血与向下延伸值，防止两层错位')
-  assert.ok(d.includes('overflow-x: clip !important;\n  overflow-y: visible !important;'), 'Hero 应水平 clip 垂直 visible，避免 overflow:hidden 裁掉向下延伸区')
+  assert.ok(/bottom: calc\(-1 \* var\(--hero-ext\)\) !important;\s*left: -56px !important;\s*right: -56px !important;/.test(d), '背景层与遮罩层应共享同一左右出血与向下延伸值，防止两层错位')
+  assert.ok(/overflow-x: clip !important;\s*overflow-y: visible !important;/.test(d), 'Hero 应水平 clip 垂直 visible，避免 overflow:hidden 裁掉向下延伸区')
   assert.ok(d.includes('var(--amb-bg, var(--d-bg)) 100%) !important;'), '延伸区底部遮罩应 100% 收束到环境底色，消除硬接缝')
+})
+
+test('UI 红线：详情页选集使用全量片库且海报背景层收在 Hero 内无下层露出', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes('<DetailView item={detail} items={cfg.library_index}'), '详情页选集数据源应为全量片库 cfg.library_index，不能被来源过滤切掉部分集')
+  assert.ok(app.includes('items={cfg.library_index} notify={notify}'), '播放器播放列表 items 也应传全量片库避免选集断档')
+  const heroIdx = app.indexOf('className="vh-detail-hero vd-hero"')
+  const bgIdx = app.indexOf('className="vh-detail-bg vd-bg"')
+  const bodyIdx = app.indexOf('vd-body')
+  assert.ok(heroIdx > 0 && bgIdx > heroIdx && bgIdx < bodyIdx, '详情页背景图应挂载在 Hero 内部而非 fixed 全屏铺底')
+  assert.ok(d.includes('--vd-surface') && d.includes('inset: 0 !important; width: 100%; height: 100%;'), '背景与遮罩应在 Hero 内同矩形收束')
+})
+
+test('UI 红线：详情页进入播放器后返回应先回到当前集详情页（切集不关闭底层详情）', () => {
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('onClose={closePlayer}'), '播放器返回按钮与 Esc 应走统一的 closePlayer 回调')
+  assert.ok(app.includes('playFromDetailRef.current = true; setDetail(it)'), '详情页发起播放时应同步底层详情并标记返回详情来源')
+  assert.ok(app.includes('if (playFromDetailRef.current || detail) setDetail(it)'), '播放器内切换剧集应同步底层详情而不是 setDetail(null)')
+  const swIdx = app.indexOf('onSwitch={(it) =>')
+  assert.ok(swIdx > 0 && !app.slice(swIdx, swIdx + 120).includes('setDetail(null)'), '播放器 onSwitch 不应再清空详情页')
 })

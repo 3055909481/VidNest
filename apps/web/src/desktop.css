@@ -2881,3 +2881,77 @@
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
   border-bottom-color: transparent !important; border-bottom-width: 0 !important;
 }
+
+/* ==========================================================================
+   详情页背景无割裂修正：背景图与单层渐变遮罩收在 .vd-hero 框内（inset:0 严格同高同宽），
+   渐变终点 100% 收束到 --vd-surface，与紧随其后的 .vd-body 背景同色；
+   移除 fixed 背景图与双层渐变叠加，滚动到底部或正文区域下方均不再露出海报底图。
+   ========================================================================== */
+:root[data-platform="desktop"] .vd-root,
+:root[data-platform="desktop"][data-theme="dark"] .vd-root {
+  --vd-surface: #070b10;
+  background: var(--vd-surface);
+}
+:root[data-platform="desktop"][data-theme="light"] .vd-root {
+  --vd-surface: var(--d-bg, #f3f5f9);
+  background: var(--vd-surface);
+}
+:root[data-platform="desktop"] .vd-root .vd-scroll {
+  position: relative; z-index: 1; background: transparent !important; min-height: 100%;
+}
+:root[data-platform="desktop"] .vd-root .vh-detail-hero.vd-hero {
+  position: relative; z-index: 1; isolation: isolate; overflow: hidden;
+  background: transparent !important; padding-top: 92px; padding-bottom: 44px; min-height: 480px;
+}
+:root[data-platform="desktop"] .vd-root .vd-hero .vd-bg,
+:root[data-platform="desktop"] .vd-root .vd-hero .vh-detail-bg.vd-bg {
+  position: absolute !important; inset: 0 !important; width: 100%; height: 100%;
+  z-index: -2; opacity: 1; border-radius: 0;
+  background-position: center 16% !important; background-size: cover !important;
+  -webkit-mask-image: none !important; mask-image: none !important; filter: none !important;
+}
+:root[data-platform="desktop"] .vd-root .vd-hero .vd-scrim {
+  position: absolute !important; inset: 0 !important; z-index: -1; pointer-events: none;
+  -webkit-mask-image: none !important; mask-image: none !important;
+  background: linear-gradient(to bottom in oklab,
+    rgba(7, 11, 16, .16) 0%,
+    rgba(7, 11, 16, 0) 22%,
+    rgba(7, 11, 16, .08) 44%,
+    rgba(7, 11, 16, .30) 62%,
+    rgba(7, 11, 16, .66) 79%,
+    rgba(7, 11, 16, .91) 91%,
+    var(--vd-surface) 100%) !important;
+}
+:root[data-platform="desktop"] .vd-root .vd-hero .vd-scrim::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(7, 11, 16, .32), transparent 48%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 76%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 88%);
+}
+:root[data-platform="desktop"][data-theme="light"] .vd-root .vd-hero .vd-scrim {
+  background: linear-gradient(to bottom in oklab,
+    rgba(243, 245, 249, .38) 0%,
+    rgba(243, 245, 249, .14) 26%,
+    color-mix(in oklab, var(--vd-surface) 26%, transparent) 50%,
+    color-mix(in oklab, var(--vd-surface) 62%, transparent) 72%,
+    color-mix(in oklab, var(--vd-surface) 90%, transparent) 89%,
+    var(--vd-surface) 100%) !important;
+}
+:root[data-platform="desktop"][data-theme="light"] .vd-root .vd-hero .vd-scrim::before {
+  background: linear-gradient(90deg, rgba(243, 245, 249, .5), transparent 58%);
+}
+:root[data-platform="desktop"] .vd-root .vd-top,
+:root[data-platform="desktop"] .vd-root .vd-hero-grid { position: relative; z-index: 2; }
+:root[data-platform="desktop"] .vd-root .vd-top { position: absolute; z-index: 3; }
+:root[data-platform="desktop"] .vd-root .vh-detail-body.vd-body {
+  position: relative; z-index: 2; background: var(--vd-surface) !important;
+  min-height: 45vh;
+}
+/* 浅色详情文字在浅色底色上自动适配 */
+:root[data-platform="desktop"][data-theme="light"] .vd-root,
+:root[data-platform="desktop"][data-theme="light"] .vd-root .vd-body > h3,
+:root[data-platform="desktop"][data-theme="light"] .vd-root .vd-season-btn {
+  color: #0f172a;
+}
+:root[data-platform="desktop"][data-theme="light"] .vd-root .vd-ep-cap { color: rgba(15, 23, 42, .82); }
+:root[data-platform="desktop"][data-theme="light"] .vd-root .vd-ep-card.active .vd-ep-cap { color: #0f172a; }

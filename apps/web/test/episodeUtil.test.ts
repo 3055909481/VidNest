@@ -58,3 +58,19 @@ test('画质标签从文件名提取 4K H.264 · MP4 风格文案', () => {
   assert.deepEqual(qualityTagOf(ep('q', 1, 1, { name: '第一序列.S01E01.2160p.4K.H264.MP4' })), { short: '4K H.264', full: '4K H.264 · MP4' })
   assert.deepEqual(qualityTagOf(ep('q2', 1, 2, { name: 'ep2.1080p.x265.mkv' })), { short: '1080p H.265', full: '1080p H.265 · MKV' })
 })
+
+test('剧集收集：全量库下补齐 showId 缺失的同剧集，并对同季同集多版本去重保留当前集', () => {
+  const items = [
+    ep('s2e1', 2, 1),
+    ep('s2e3', 2, 3),
+    ep('s2e2-noshowid', 2, 2, { showId: undefined, sourceId: 'nas-webdav', name: 'S02E02.第2集.mkv' }),
+    ep('s2e2-dup-current', 2, 2, { id: 'cur-e2' }),
+    ep('other-show-e4', 2, 4, { showId: 'other:999' }), // 另一平台不同 showId 不混入
+  ]
+  const cur = items.find((i) => i.id === 'cur-e2')!
+  const all = collectSeriesEpisodes(items, cur)
+  const s2 = episodesInSeason(all, 2)
+  assert.deepEqual(s2.map((e) => e.episode), [1, 2, 3], '应补齐缺失 showId 的同剧集并按季内集号升序')
+  assert.equal(s2.filter((e) => e.episode === 2).length, 1, '同季同集多版本不应重复出现两张卡')
+  assert.equal(s2.find((e) => e.episode === 2)?.id, 'cur-e2', '同集多版本时优先保留当前正在浏览的这一集')
+})

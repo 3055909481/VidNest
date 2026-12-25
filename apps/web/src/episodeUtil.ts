@@ -53,14 +53,39 @@ export function playerTitleLabel(ep: LibraryItem): string {
   return `${seriesTitleOf(ep)} 第${ep.season ?? 1}季 第${ep.episode ?? 1}集`
 }
 
+function normSeriesKey(t: string): string {
+  return t.replace(/[\s_\-·.()[\]【】()（）]/g, '').toLowerCase()
+}
+
+/** 同剧候选：同 showId，或 showId 缺失但剧名规范化一致的剧集（覆盖文件源导入未带 showId 的集）；不同 showId 的平台剧不混并 */
+function isSameSeries(i: LibraryItem, current: LibraryItem): boolean {
+  const isEp = i.kind === 'episode' || !!i.episode || !!i.showId
+  if (!isEp) return false
+  if (current.showId && i.showId) return i.showId === current.showId
+  const ck = normSeriesKey(seriesTitleOf(current))
+  return ck !== '' && normSeriesKey(seriesTitleOf(i)) === ck
+}
+
 export function collectSeriesEpisodes(items: LibraryItem[], current: LibraryItem): LibraryItem[] {
   if (current.kind !== 'episode' && !current.showId) return []
-  const list = current.showId
-    ? items.filter((i) => i.showId === current.showId)
-    : items.filter((i) => i.kind === 'episode' && seriesTitleOf(i) === seriesTitleOf(current) && i.sourceId === current.sourceId)
-  return list
-    .filter((i) => i.kind === 'episode' || !!i.episode)
-    .slice()
+  const score = (i: LibraryItem): number => {
+    let s = 0
+    if (i.id === current.id) s += 1000 // 当前集优先，确保「当前」高亮落在正在浏览的这一集上
+    if (i.sourceId === current.sourceId) s += 40
+    if (i.episodeTitle) s += 8
+    if (i.thumb) s += 4
+    s += Number(i.rating || 0)
+    return s
+  }
+  const byKey = new Map<string, LibraryItem>()
+  for (const i of items) {
+    if (!isSameSeries(i, current)) continue
+    const key = `${i.season ?? 1}:${i.episode ?? 0}`
+    const prev = byKey.get(key)
+    if (!prev || score(i) > score(prev)) byKey.set(key, i)
+  }
+  if (!byKey.size && current.id) byKey.set(`${current.season ?? 1}:${current.episode ?? 0}`, current)
+  return [...byKey.values()]
     .sort((a, b) => (a.season ?? 1) - (b.season ?? 1) || (a.episode ?? 0) - (b.episode ?? 0) || a.title.localeCompare(b.title))
 }
 
