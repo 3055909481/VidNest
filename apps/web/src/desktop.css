@@ -3252,3 +3252,31 @@
   contain-intrinsic-size: auto 270px;
 }
 
+
+/* ==========================================================================
+   影视服务器三分类颜色对调（按用户要求）：
+   - cat-active（当前启用，唯一）：采用原隐私的「深墨绿」背景，右下角保留小绿点；
+   - cat-privacy（隐私服务器）：采用原其他的「深灰/近黑」背景，右下角显示「隐私」；
+   - cat-other（其他）：采用原启用的「蓝灰」背景，右下角不显示标识。
+   同时固定三分类卡片 opacity:1，消除 .disabled 半透明度导致的「第四种暗色卡片」视觉差异。
+   ========================================================================== */
+.vh-server-card.cat-active {
+  background: linear-gradient(150deg, #1d3526 0%, #14261b 100%) !important;
+  border-color: rgba(39, 200, 130, .24) !important;
+  opacity: 1 !important;
+}
+.vh-server-card.cat-privacy {
+  background: #25272b !important;
+  border-color: rgba(255, 255, 255, .06) !important;
+  opacity: 1 !important;
+}
+.vh-server-card.cat-other {
+  background: linear-gradient(150deg, #424f56 0%, #303b41 100%) !important;
+  border-color: rgba(130, 196, 182, .32) !important;
+  opacity: 1 !important;
+}
+:root[data-platform="desktop"] .srv-page .vh-server-card.disabled.cat-active,
+:root[data-platform="desktop"] .srv-page .vh-server-card.disabled.cat-privacy,
+:root[data-platform="desktop"] .srv-page .vh-server-card.disabled.cat-other {
+  opacity: 1 !important;
+}
