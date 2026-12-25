@@ -152,8 +152,8 @@ flutter analyze && flutter test && flutter build web
 | `web client` | 编译 Web SPA（`npm test` + `npm run build`），供 Docker 镜像与 Windows 客户端内置 |
 | `docker image + deploy bundle` | 构建并推送 `ghcr.io/3055909481/vidnest:<tag>` 与 `:latest`；打包 `vidnest-deploy-<tag>.tar.gz` |
 | `windows client (nsis)` | `VidNest-Windows-Setup-<tag>.exe`（Tauri 2 安装包） |
-| `android + tv apks` | 3 个分 ABI 手机 APK + `vidnest-tv-release.apk` |
-| `publish GitHub release` | `SHA256SUMS` + 创建 Release + 逐产物中文用途标签与分组说明正文 |
+| `android + tv apks` | 3 个分 ABI 手机 APK + TV APK（文件名均带版本号，如 `vidnest-mobile-v1.27.23-arm64-v8a-release.apk`、`vidnest-tv-v1.27.23-release.apk`） |
+| `publish GitHub release` | `SHA256SUMS-<tag>` + 创建 Release + 逐产物中文用途标签与分组说明正文 |
 
 ### 产物对照表：哪个是 server
 
@@ -164,9 +164,9 @@ flutter analyze && flutter test && flutter build web
 | `ghcr.io/3055909481/vidnest:<tag>` | **服务端（Docker 镜像）** | 认证 + 跨设备配置/进度同步；内置 sqlite、随机密钥持久化、内置 Web 页 |
 | `vidnest-deploy-<tag>.tar.gz` | **服务端部署包** | `docker-compose.yml` / `.env.example` / `nginx.conf`（可选反代）/ README |
 | `VidNest-Windows-Setup-<tag>.exe` | Windows 客户端 | Tauri 2 NSIS 安装包，内含 Web 界面 |
-| `vidnest-mobile-app-*-release.apk` | Android 客户端 | 分 ABI：arm64 / 32 位 / x86_64 |
-| `vidnest-tv-release.apk` | Android TV 客户端 | 遥控器方向键导航 |
-| `SHA256SUMS` | 校验 | `sha256sum -c SHA256SUMS` |
+| `vidnest-mobile-<tag>-*-release.apk` | Android 客户端 | 分 ABI：arm64 / 32 位 / x86_64，文件名带版本号 |
+| `vidnest-tv-<tag>-release.apk` | Android TV 客户端 | 遥控器方向键导航，文件名带版本号 |
+| `SHA256SUMS-<tag>` | 校验 | `sha256sum -c SHA256SUMS-<tag>` |
 
 镜像自带 Web 客户端，服务端 `web_dir` 直接托管 SPA 并提供 SPA 回退，无需 nginx / PostgreSQL / Redis / Meilisearch。所有出站请求统一使用 VidHub 客户端身份。
 

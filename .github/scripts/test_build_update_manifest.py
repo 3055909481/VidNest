@@ -36,13 +36,13 @@ class ManifestTest(unittest.TestCase):
             _touch(d / f"VidNest-Windows-Setup-{self.TAG}.exe.sig", b"MINISIGN-SIG")
         if mobile:
             for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
-                _touch(d / f"vidnest-mobile-app-{abi}-release.apk", f"apk-{abi}".encode())
+                _touch(d / f"vidnest-mobile-{self.TAG}-{abi}-release.apk", f"apk-{abi}".encode())
         if tv:
-            _touch(d / "vidnest-tv-release.apk", b"tv-apk")
+            _touch(d / f"vidnest-tv-{self.TAG}-release.apk", b"tv-apk")
         if signers:
-            (d / "mobile-signers.json").write_text(json.dumps({
-                "vidnest-mobile-app-arm64-v8a-release.apk": "aa11",
-                "vidnest-tv-release.apk": "bb22",
+            (d / f"mobile-signers-{self.TAG}.json").write_text(json.dumps({
+                f"vidnest-mobile-{self.TAG}-arm64-v8a-release.apk": "aa11",
+                f"vidnest-tv-{self.TAG}-release.apk": "bb22",
             }), encoding="utf-8")
         return d
 
@@ -79,8 +79,10 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(arm["signer_sha256"], "aa11")
             self.assertEqual(arm["sha256"], hashlib.sha256(b"apk-arm64-v8a").hexdigest())
             self.assertEqual(arm["size"], len(b"apk-arm64-v8a"))
+            self.assertTrue(arm["url"].endswith(f"/releases/download/{self.TAG}/vidnest-mobile-{self.TAG}-arm64-v8a-release.apk"))
             self.assertEqual(p["android-tv"]["package"], m.TV_PACKAGE)
             self.assertEqual(p["android-tv"]["signer_sha256"], "bb22")
+            self.assertTrue(p["android-tv"]["url"].endswith(f"/releases/download/{self.TAG}/vidnest-tv-{self.TAG}-release.apk"))
             self.assertEqual(p["web"]["build_id"], self.TAG)
             self.assertEqual(p["docker"], {"image": m.IMAGE, "tag": self.TAG, "digest": "sha256:abc"})
 
@@ -145,9 +147,23 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(mf["rollout"]["percent"], 100)
             out = Path(td) / "out"
             files = m.write_outputs(out, mf, latest)
-            self.assertEqual([p.name for p in files], ["update-manifest.json", "latest.json"])
+            self.assertEqual([p.name for p in files], [
+                "update-manifest.json", f"update-manifest-{self.TAG}.json",
+                "latest.json", f"latest-{self.TAG}.json",
+            ])
             loaded = json.loads(files[0].read_text(encoding="utf-8"))
             self.assertEqual(loaded["tag"], self.TAG)
+            # 带版本副本必须与固定入口内容完全一致，且文件名带版本号
+            self.assertEqual(files[0].read_text(encoding="utf-8"), files[1].read_text(encoding="utf-8"))
+            self.assertEqual(files[2].read_text(encoding="utf-8"), files[3].read_text(encoding="utf-8"))
+
+    def test_write_outputs_without_latest_only_writes_manifest_pair(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = self._make_assets(Path(td), updater=False)
+            mf, latest = m.build_manifest(self.TAG, d)
+            self.assertIsNone(latest)
+            files = m.write_outputs(Path(td) / "out", mf, latest)
+            self.assertEqual([p.name for p in files], ["update-manifest.json", f"update-manifest-{self.TAG}.json"])
 
 
 if __name__ == "__main__":

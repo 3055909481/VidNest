@@ -2088,13 +2088,16 @@ class _SettingsTab extends StatelessWidget {
                 _SettingRow(
                   icon: Icons.system_update_rounded,
                   title: '检查更新',
-                  subtitle: '应用内下载、校验签名并安装（不丢失本地数据）',
+                  subtitle: '发现新版本先弹窗确认，再下载、校验签名并安装',
                   value: state.updater.phase == UpdatePhase.downloading ? '下载中' : null,
                   onTap: () async {
                     final found = await state.updater.check(manual: true);
                     if (!context.mounted) return;
-                    final msg = state.updater.message;
-                    showVinToast(context, msg.isNotEmpty ? msg : (found ? '发现新版本' : '已是最新版本'));
+                    // 发现新版本时由全局更新确认弹窗展示，不再重复提示 toast
+                    if (!found) {
+                      final msg = state.updater.message;
+                      showVinToast(context, msg.isNotEmpty ? msg : '已是最新版本');
+                    }
                   },
                 ),
                 _SettingRow(icon: Icons.info_outline_rounded, title: 'VidRidge for Android', value: appVersion == 'dev' ? '开发版' : 'v$appVersion'),

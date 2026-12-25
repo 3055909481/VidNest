@@ -245,10 +245,13 @@ jobs:
       - name: Stage APKs
         run: |
           mkdir -p dist
-          for f in apps/mobile/build/app/outputs/flutter-apk/*.apk; do
-            cp "$f" "dist/vidnest-mobile-$(basename "$f")"
+          # 所有安装包文件名统一带版本号，避免不同版本下载后分不清（如 vidnest-mobile-v1.27.23-arm64-v8a-release.apk）
+          for f in apps/mobile/build/app/outputs/flutter-apk/app-*-release.apk; do
+            [ -f "$f" ] || continue
+            abi="$(basename "$f" | sed -E 's/^app-(.+)-release\.apk$/\1/')"
+            cp "$f" "dist/vidnest-mobile-${TAG}-${abi}-release.apk"
           done
-          cp apps/tv/build/app/outputs/flutter-apk/app-release.apk dist/vidnest-tv-release.apk
+          cp apps/tv/build/app/outputs/flutter-apk/app-release.apk "dist/vidnest-tv-${TAG}-release.apk"
           ls -lh dist
       - name: Record APK signer certificate fingerprints
         run: |
@@ -271,7 +274,9 @@ jobs:
                   out[f.name] = m.group(1).replace(":", "").lower()
               else:
                   print("no cert digest for", f.name)
-          Path("dist/mobile-signers.json").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+          tag = os.environ.get("TAG", "").strip()
+          signers_name = f"mobile-signers-{tag}.json" if tag else "mobile-signers.json"
+          Path("dist", signers_name).write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
           print(out)
           PY
       - uses: actions/upload-artifact@v4
@@ -351,8 +356,9 @@ jobs:
       - name: Checksums
         run: |
           cd artifacts
-          sha256sum * > SHA256SUMS
-          cat SHA256SUMS
+          # 排除历史/自身校验文件后，对所有产物生成带版本号的校验清单
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' -printf '%f\0' | sort -z | xargs -0 sha256sum > "SHA256SUMS-${TAG}"
+          cat "SHA256SUMS-${TAG}"
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

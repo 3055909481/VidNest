@@ -55,16 +55,19 @@ def make_url(filename: str, tag: str, cdn_base: str = "") -> tuple[str, list[str
     return f"{base}/{tag}/{filename}", [gh]
 
 
-def _load_signers(assets_dir: Path) -> dict[str, str]:
-    p = assets_dir / "mobile-signers.json"
-    if not p.is_file():
-        return {}
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {str(k): str(v).strip().lower() for k, v in data.items() if str(v).strip()}
-    except (ValueError, OSError):
-        pass
+def _load_signers(assets_dir: Path, tag: str = "") -> dict[str, str]:
+    """读取 APK 签名指纹：优先带版本号的 mobile-signers-<tag>.json，兼容旧的 mobile-signers.json。"""
+    candidates = [assets_dir / f"mobile-signers-{tag}.json"] if tag else []
+    candidates.append(assets_dir / "mobile-signers.json")
+    for p in candidates:
+        if not p.is_file():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {str(k): str(v).strip().lower() for k, v in data.items() if str(v).strip()}
+        except (ValueError, OSError):
+            continue
     return {}
 
 
@@ -95,7 +98,7 @@ def build_manifest(
     vcode = version_code(version)
     assets_dir = Path(assets_dir)
     files = {p.name: p for p in assets_dir.iterdir() if p.is_file()} if assets_dir.is_dir() else {}
-    signers = _load_signers(assets_dir)
+    signers = _load_signers(assets_dir, tag)
     pub = published_at.strip() or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     platforms: dict[str, dict] = {}
@@ -155,7 +158,7 @@ def build_manifest(
     # ---- Android 手机（按 ABI 分包） ----
     mobile_count = 0
     for abi in ANDROID_ABIS:
-        name = f"vidnest-mobile-app-{abi}-release.apk"
+        name = f"vidnest-mobile-{tag}-{abi}-release.apk"
         apk = files.get(name)
         if apk is None:
             continue
@@ -176,7 +179,7 @@ def build_manifest(
         mobile_count += 1
 
     # ---- Android TV（universal APK） ----
-    tv_name = "vidnest-tv-release.apk"
+    tv_name = f"vidnest-tv-{tag}-release.apk"
     tv = files.get(tv_name)
     if tv is not None:
         url, mirrors = make_url(tv_name, tag, cdn_base)
@@ -221,15 +224,25 @@ def build_manifest(
 
 
 def write_outputs(out_dir: Path, manifest: dict, latest: dict | None) -> list[Path]:
+    """写出固定名协议入口 + 带版本号归档副本（两者内容一致）。
+
+    - update-manifest.json / latest.json 是客户端在线更新固定读取的入口，不能改名；
+    - update-manifest-<tag>.json / latest-<tag>.json 让 Release 里每份产物文件名都带版本号，便于归档辨认。
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
-    mp = out_dir / "update-manifest.json"
-    mp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    written.append(mp)
+    tag = str(manifest.get("tag", "")).strip()
+    manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    for name in ("update-manifest.json", f"update-manifest-{tag}.json"):
+        mp = out_dir / name
+        mp.write_text(manifest_text, encoding="utf-8")
+        written.append(mp)
     if latest is not None:
-        lp = out_dir / "latest.json"
-        lp.write_text(json.dumps(latest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        written.append(lp)
+        latest_text = json.dumps(latest, ensure_ascii=False, indent=2) + "\n"
+        for name in ("latest.json", f"latest-{tag}.json"):
+            lp = out_dir / name
+            lp.write_text(latest_text, encoding="utf-8")
+            written.append(lp)
     return written
 
 

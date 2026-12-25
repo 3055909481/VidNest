@@ -31,7 +31,11 @@ class LabelMappingTest(unittest.TestCase):
         self.assertIn("服务端", label)
 
     def test_clients_are_not_labeled_as_server(self):
-        for name in ("vidnest-tv-release.apk", "vidnest-mobile-app-arm64-v8a-release.apk", f"VidNest-Windows-Setup-{TAG}.exe"):
+        for name in (
+            f"vidnest-tv-{TAG}-release.apk",
+            f"vidnest-mobile-{TAG}-arm64-v8a-release.apk",
+            f"VidNest-Windows-Setup-{TAG}.exe",
+        ):
             with self.subTest(name=name):
                 group, label, _ = m.label_for(name, TAG)
                 self.assertEqual(group, "client")
@@ -41,6 +45,23 @@ class LabelMappingTest(unittest.TestCase):
         self.assertEqual(m.label_for(f"VidNest-Windows-Setup-{TAG}.exe", TAG)[0], "client")
         self.assertEqual(m.label_for(f"vidnest-deploy-{TAG}.tar.gz", TAG)[0], "server")
         self.assertEqual(m.label_for("VidNest-Windows-Setup-v9.9.9.exe", TAG)[0], "deploy")
+
+    def test_all_package_assets_include_version(self):
+        """所有客户端/服务端下载包与侧车文件名都必须带当前 tag，避免不同版本文件混淆。"""
+        assets = m.DEMO_ASSETS(TAG)
+        fixed_endpoints = {"update-manifest.json", "latest.json"}
+        packages = [
+            n for n in assets
+            if n not in fixed_endpoints and n.endswith((".apk", ".exe", ".exe.sig", ".tar.gz", ".json", f"SHA256SUMS-{TAG}"))
+        ]
+        for name in packages:
+            with self.subTest(name=name):
+                self.assertIn(TAG, name)
+        # 固定入口协议文件保留原名，同时必须有带版本归档副本
+        self.assertIn("update-manifest.json", assets)
+        self.assertIn(f"update-manifest-{TAG}.json", assets)
+        self.assertIn("latest.json", assets)
+        self.assertIn(f"latest-{TAG}.json", assets)
 
     def test_unknown_asset_falls_back(self):
         group, label, _ = m.label_for("mystery.bin", TAG)

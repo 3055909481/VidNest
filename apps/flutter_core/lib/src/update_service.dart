@@ -211,9 +211,11 @@ class AppUpdateController extends ChangeNotifier {
     return isNewerAppVersion(currentVersion, m.minSupportedVersion);
   }
 
-  /// 浮层是否展示（upToDate / checking 不展示；错误会在浮层展示重试）
-  bool get showLayer => phase == UpdatePhase.available ||
-      phase == UpdatePhase.downloading ||
+  /// 是否展示「发现新版本」确认弹窗（手机 / TV 均先确认再下载，不自动安装）
+  bool get promptVisible => phase == UpdatePhase.available;
+
+  /// 底部进度卡片是否展示（下载/校验/待安装/安装中/失败重试；available 由确认弹窗负责）
+  bool get showLayer => phase == UpdatePhase.downloading ||
       phase == UpdatePhase.verifying ||
       phase == UpdatePhase.ready ||
       phase == UpdatePhase.installing ||
@@ -249,13 +251,10 @@ class AppUpdateController extends ChangeNotifier {
     }
   }
 
-  /// 启动时自动检查；TV（用户确认「不用确认」）发现更新后自动下载并调起安装器
+  /// 启动时自动检查：发现新版本只进入 available，由更新确认弹窗等待用户确认/取消，绝不自动下载安装
   Future<void> autoCheck() async {
     if (!hasUsableVersion) return;
     await check(manual: false);
-    if (isTv && phase == UpdatePhase.available) {
-      await downloadAndInstall();
-    }
   }
 
   Future<UpdateManifest> _fetchManifest() async {
@@ -518,42 +517,301 @@ class AppUpdateController extends ChangeNotifier {
   }
 }
 
-/// 更新提示浮层（手机底部卡片 / TV 底部宽卡片）：
-/// - 手机：发现新版本 → 立即更新 / 稍后；
-/// - TV（isTv，用户选择不用确认）：自动下载并安装，仅显示进度与必要提示。
-class VinUpdateLayer extends StatelessWidget {
+/// 更新提示浮层（手机底部卡片 / TV 底部宽卡片）+ 发现新版本确认弹窗：
+/// - 发现新版本（available）：弹出居中确认弹窗，可「取消」或「确认更新」；取消后本次不再提示，也不自动下载；
+/// - 确认更新后：转入底部进度卡片展示下载 / 校验 / 安装 / 失败重试；
+/// - TV 弹窗期间焦点锁在弹窗内：默认聚焦「确认更新」，左右切换按钮、上下与 Tab 不逃逸，返回键等同取消。
+class VinUpdateLayer extends StatefulWidget {
   final AppUpdateController controller;
   final Widget child;
   const VinUpdateLayer({super.key, required this.controller, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final c = controller;
-        if (!c.showLayer) return child;
-        return Stack(
+  State<VinUpdateLayer> createState() => _VinUpdateLayerState();
+}
+
+class _VinUpdateLayerState extends State<VinUpdateLayer> {
+  final FocusScopeNode _promptScope = FocusScopeNode(debugLabel: 'update-prompt-scope');
+  final FocusNode _cancelNode = FocusNode(debugLabel: 'update-cancel');
+  final FocusNode _confirmNode = FocusNode(debugLabel: 'update-confirm');
+  bool _promptShown = false;
+
+  AppUpdateController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    c.addListener(_onUpdateChanged);
+    _promptShown = c.promptVisible;
+    if (_promptShown) _scheduleFocus();
+  }
+
+  @override
+  void didUpdateWidget(covariant VinUpdateLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onUpdateChanged);
+      widget.controller.addListener(_onUpdateChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    c.removeListener(_onUpdateChanged);
+    _promptScope.dispose();
+    _cancelNode.dispose();
+    _confirmNode.dispose();
+    super.dispose();
+  }
+
+  void _onUpdateChanged() {
+    final visible = c.promptVisible;
+    if (visible == _promptShown) return;
+    _promptShown = visible;
+    if (visible) _scheduleFocus();
+  }
+
+  void _scheduleFocus() {
+    if (!c.isTv) return; // 手机触屏不强求焦点；TV 必须把焦点抓到弹窗主按钮上
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !c.promptVisible) return;
+      _confirmNode.requestFocus();
+    });
+  }
+
+  void _cancel() {
+    if (!c.promptVisible) return;
+    c.dismiss();
+  }
+
+  void _confirm() {
+    if (!c.promptVisible) return;
+    unawaited(c.downloadAndInstall());
+  }
+
+  KeyEventResult _onPromptKey(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = e.logicalKey;
+    if (key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.escape) {
+      _cancel();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _cancelNode.requestFocus();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _confirmNode.requestFocus();
+      return KeyEventResult.handled;
+    }
+    // 上下方向键留在当前按钮，不让焦点跑到弹窗外
+    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab) {
+      final toCancel = _confirmNode.hasFocus || !_cancelNode.hasFocus;
+      (toCancel ? _cancelNode : _confirmNode).requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Widget _buildCard() {
+    final tv = c.isTv;
+    return Positioned(
+      left: tv ? 0 : 12,
+      right: tv ? 0 : 12,
+      bottom: tv ? 28 : 12,
+      child: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: tv ? 720 : 480),
+            child: _UpdateCard(controller: c),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPrompt(BuildContext context) {
+    final tv = c.isTv;
+    const accent = Color(0xFF14C4BA);
+    final latest = (c.latestVersion ?? '').replaceFirst(RegExp(r'^[vV]'), '');
+    final current = c.currentVersion.replaceFirst(RegExp(r'^[vV]'), '');
+    final bytes = c.asset?.size ?? c.total;
+    final sizeText = bytes > 0 ? '${(bytes / 1048576).toStringAsFixed(1)} MB' : '';
+    final title = latest.isNotEmpty ? '发现新版本 v$latest' : '发现新版本';
+    return Positioned.fill(
+      child: FocusScope(
+        node: _promptScope,
+        onKeyEvent: _onPromptKey,
+        child: Stack(
           fit: StackFit.expand,
           children: [
-            child,
-            Positioned(
-                left: c.isTv ? 0 : 12,
-                right: c.isTv ? 0 : 12,
-                bottom: c.isTv ? 28 : 12,
-                child: SafeArea(
-                  top: false,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: c.isTv ? 720 : 480),
-                      child: _UpdateCard(controller: c),
+            ModalBarrier(dismissible: false, color: Colors.black.withValues(alpha: 0.62)),
+            SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: tv ? 560 : 380),
+                    child: Material(
+                      color: const Color(0xF2161D26),
+                      elevation: 24,
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: EdgeInsets.fromLTRB(tv ? 26 : 20, tv ? 22 : 18, tv ? 26 : 20, tv ? 20 : 16),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: tv ? 42 : 34,
+                                  height: tv ? 42 : 34,
+                                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
+                                  child: Icon(Icons.system_update_rounded, color: accent, size: tv ? 24 : 20),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(title, style: TextStyle(color: Colors.white, fontSize: tv ? 20 : 16.5, fontWeight: FontWeight.w800, height: 1.15)),
+                                      if (current.isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text('当前版本 v$current${sizeText.isEmpty ? '' : ' · 更新包 $sizeText'}',
+                                            style: TextStyle(color: const Color(0xFF9FB0C4), fontSize: tv ? 13 : 12, height: 1.3)),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              c.mandatory
+                                  ? '此版本为必要更新，建议立即更新。更新不会丢失本地配置、媒体库缓存与播放记录。'
+                                  : '建议在 Wi-Fi 环境下更新，更新过程不会丢失本地配置、媒体库缓存与播放记录。',
+                              style: TextStyle(color: const Color(0xFFB8C4D4), fontSize: tv ? 14 : 12.5, height: 1.55),
+                            ),
+                            SizedBox(height: tv ? 20 : 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _PromptButton(
+                                    focusNode: _cancelNode, label: '取消', primary: false, tv: tv, onTap: _cancel,
+                                  ),
+                                ),
+                                SizedBox(width: tv ? 14 : 10),
+                                Expanded(
+                                  child: _PromptButton(
+                                    focusNode: _confirmNode, label: '确认更新', primary: true, tv: tv, onTap: _confirm,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: c,
+      builder: (context, _) {
+        final prompt = c.promptVisible;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // 底层页面在弹窗期间既不可点也不可聚焦；始终保持同一包裹层级避免重建 Navigator
+            ExcludeFocus(
+              excluding: prompt,
+              child: IgnorePointer(ignoring: prompt, child: widget.child),
+            ),
+            if (c.showLayer) _buildCard(),
+            if (prompt) _buildPrompt(context),
           ],
         );
       },
+    );
+  }
+}
+
+bool _isUpdatePromptActivateKey(LogicalKeyboardKey k) =>
+    k == LogicalKeyboardKey.select ||
+    k == LogicalKeyboardKey.enter ||
+    k == LogicalKeyboardKey.numpadEnter ||
+    k == LogicalKeyboardKey.space ||
+    k == LogicalKeyboardKey.gameButtonA;
+
+/// 更新确认弹窗按钮：遥控器 OK/Enter/Space 触发，焦点态白底深色字 + 白粗框与 TV 全局焦点语言一致
+class _PromptButton extends StatelessWidget {
+  final FocusNode focusNode;
+  final String label;
+  final bool primary;
+  final bool tv;
+  final VoidCallback onTap;
+  const _PromptButton({required this.focusNode, required this.label, required this.primary, required this.tv, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF14C4BA);
+    return Focus(
+      focusNode: focusNode,
+      onKeyEvent: (node, e) {
+        if (e is KeyDownEvent && _isUpdatePromptActivateKey(e.logicalKey)) {
+          onTap();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: ListenableBuilder(
+        listenable: focusNode,
+        builder: (context, _) {
+          final focused = focusNode.hasFocus;
+          final bg = focused ? Colors.white : (primary ? accent : Colors.white.withValues(alpha: 0.08));
+          final fg = focused ? const Color(0xFF0B1510) : (primary ? const Color(0xFF04171A) : Colors.white);
+          final border = focused ? Colors.white : (primary ? Colors.transparent : Colors.white.withValues(alpha: 0.22));
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: AnimatedScale(
+              scale: focused && tv ? 1.04 : 1.0,
+              duration: const Duration(milliseconds: 130),
+              curve: Curves.easeOut,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 130),
+                height: tv ? 50 : 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(tv ? 13 : 12),
+                  border: Border.all(color: border, width: focused ? 2.6 : 1),
+                  boxShadow: focused && tv ? [BoxShadow(color: accent.withValues(alpha: 0.35), blurRadius: 16)] : null,
+                ),
+                child: Text(label, style: TextStyle(color: fg, fontSize: tv ? 16 : 14.5, fontWeight: FontWeight.w700)),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

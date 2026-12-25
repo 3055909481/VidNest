@@ -640,7 +640,7 @@ void main() {
             'signer_sha256': 'AA11',
           },
           'android-tv': {
-            'url': 'https://github.com/3055909481/VidNest/releases/download/v1.26.22/vidnest-tv-release.apk',
+            'url': 'https://github.com/3055909481/VidNest/releases/download/v1.26.22/vidnest-tv-v1.26.22-release.apk',
             'size': 54321,
             'sha256': 'ff00',
             'package': 'com.vidnest.vidnest_tv',

@@ -10,7 +10,7 @@ Future<VidNestAppState> _pumpTv(WidgetTester tester) async {
   tester.view.devicePixelRatio = 2.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final state = VidNestAppState(storage: AppStorage(MemoryStore()));
+  final state = VidNestAppState(storage: AppStorage(MemoryStore()), isTv: true);
   await state.init();
   await tester.pumpWidget(VidNestTvApp(state: state));
   await tester.pumpAndSettle();
@@ -188,5 +188,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('退出 VidRidge TV？'), findsNothing, reason: '子页面返回应先回首页而不是退出确认');
     expect(find.text('媒体库'), findsWidgets);
+  });
+
+  testWidgets('审核回归：更新确认弹窗打开时物理返回等同取消，不触发退出确认', (WidgetTester tester) async {
+    final state = await _pumpTv(tester);
+    state.updater.currentVersion = '1.27.21';
+    state.updater.currentVersionCode = 1027021;
+    state.updater.latestVersion = '9.9.9';
+    state.updater.asset = const UpdateAsset(url: 'https://example.invalid/a.apk', size: 52428800, versionCode: 9090099);
+    state.updater.total = 52428800;
+    state.updater.phase = UpdatePhase.available;
+    state.updater.notifyListeners();
+    await tester.pumpAndSettle();
+
+    expect(find.text('发现新版本 v9.9.9'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('确认更新'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'update-confirm', reason: 'TV 弹窗默认聚焦确认更新');
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本 v9.9.9'), findsNothing, reason: '物理返回应取消更新弹窗');
+    expect(find.text('退出 VidRidge TV？'), findsNothing, reason: '取消更新弹窗不能误弹退出确认');
+    expect(state.updater.phase, UpdatePhase.idle);
   });
 }

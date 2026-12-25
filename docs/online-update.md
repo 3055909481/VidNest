@@ -66,7 +66,7 @@ flowchart LR
 | 统一清单（stable） | `https://github.com/3055909481/VidNest/releases/latest/download/update-manifest.json` | GitHub 静态下载，不消耗 API Rate Limit；`latest` 自动跳过 prerelease |
 | Tauri updater 清单（stable） | `https://github.com/3055909481/VidNest/releases/latest/download/latest.json` | Tauri v2 标准格式；`latest.json` 内写具体版本资产 URL |
 | Windows 安装包 | `.../releases/download/<tag>/VidNest-Windows-Setup-<tag>.exe`（或 updater zip） | 保持现有命名，另出 updater 产物 |
-| Android 手机 / TV | `.../releases/download/<tag>/vidnest-mobile-app-<abi>-release.apk`、`vidnest-tv-release.apk` | 现有命名 |
+| Android 手机 / TV | `.../releases/download/<tag>/vidnest-mobile-<tag>-<abi>-release.apk`、`vidnest-tv-<tag>-release.apk` | 文件名带版本号 |
 | 服务端镜像 | `ghcr.io/3055909481/vidnest:<tag>` / `:latest` | 清单内记录 `digest` |
 
 - 仓库仍为公开。**CDN 加速已配置（v1.27.0 起生效）**：仓库 Actions Variable `UPDATE_CDN_BASE` = `https://gh-proxy.com/https://github.com/3055909481/VidNest/releases/download`（GitHub Release 加速代理，清单按 `<UPDATE_CDN_BASE>/<tag>/<filename>` 生成主地址，等价于 `https://gh-proxy.com/https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`）；CI 生成清单时把资产主地址改写为 CDN 代理地址，GitHub 直链自动写入 `mirrors` 供客户端回退。更换 CDN 只需修改该变量，无需改代码。未设置该变量时全部走 GitHub Release。
@@ -104,7 +104,7 @@ flowchart LR
     "android-arm64-v8a": {
       "kind": "apk",
       "package": "com.vidnest.vidnest_mobile",
-      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/vidnest-mobile-app-arm64-v8a-release.apk",
+      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/vidnest-mobile-v1.26.21-arm64-v8a-release.apk",
       "size": 19731740,
       "sha256": "…",
       "version_code": 1026021,
@@ -116,7 +116,7 @@ flowchart LR
     "android-tv": {
       "kind": "apk",
       "package": "com.vidnest.vidnest_tv",
-      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/vidnest-tv-release.apk",
+      "url": "https://github.com/3055909481/VidNest/releases/download/v1.26.21/vidnest-tv-v1.26.21-release.apk",
       "size": 53866006,
       "sha256": "…",
       "version_code": 1026021,
@@ -402,7 +402,7 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
   - 新增 `manifest` job：`build_update_manifest.py` 汇总 Windows / 手机三 ABI / TV / Web / Docker digest，生成 `update-manifest.json` 与 `latest.json`（含 minisign 签名与 SHA-256），发布到 Release。
   - Docker 镜像构建注入 `VITE_APP_VERSION` 与 `VIDNEST_VERSION`（`/api/health` 返回 `version`）。
   - Windows 签名构建 + `.exe.sig` 产物收集；缺少 secret 时降级为手动安装包。
-  - Android 构建使用新 versionCode 并注入 `APP_VERSION_CODE`；`apksigner` 提取证书指纹写入 `mobile-signers.json`。
+  - Android 构建使用新 versionCode 并注入 `APP_VERSION_CODE`；`apksigner` 提取证书指纹写入 `mobile-signers-<tag>.json`。
 - **Web**：`/version.json` + `__VN_BUILD_ID__`；`webUpdate.ts` 轮询并显示「发现新版本 → 立即刷新/稍后」横幅（播放中不显示、不自动 reload）；设置页「检查更新」改读统一清单。
 - **Windows**：`tauri-plugin-updater`（`latest.json` + minisign + NSIS passive）；启动 15 秒后静默检查；顶栏更新提示条与设置页一键更新；`hooks.nsh` 静默安装完成后自动拉起新客户端。
 - **Android 手机**：`flutter_core/update_service.dart` 统一清单检查、ABI 分包选择、CDN/镜像回退下载、SHA-256 校验；Kotlin 通道校验包名/版本/签名证书指纹并通过 FileProvider 拉起系统安装器；设置页「检查更新」。
@@ -416,4 +416,4 @@ CI 同时生成 Tauri v2 updater 需要的格式（供 `plugins.updater.endpoint
    - **更换 CDN**：在 `Settings → Secrets and variables → Actions → Variables` 修改 `UPDATE_CDN_BASE` 即可（若换为自建 CDN，回源规则为 `/<tag>/<filename>` → `https://github.com/3055909481/VidNest/releases/download/<tag>/<filename>`）。下次发布会使用新地址；也可用 `actions/variables` API 直接更新。
    - 已发布版本（v1.27.0）的 `update-manifest.json` / `latest.json` 也已同步改写为 CDN 地址并覆盖上传；GitHub 资产边缘缓存需数分钟刷新。
 2. **TAURI_SIGNING_PRIVATE_KEY**：已写入 Actions Secrets；无需 Authenticode 证书。
-3. 发布新 tag 后，Release 会包含 `update-manifest.json`、`latest.json`、`VidNest-Windows-Setup-<tag>.exe.sig`、`mobile-signers.json`；后续客户端据此检查更新。
+3. 发布新 tag 后，Release 会包含固定协议入口 `update-manifest.json`、`latest.json`（客户端固定读取，勿改名）、对应带版本归档副本 `update-manifest-<tag>.json`、`latest-<tag>.json`、`VidNest-Windows-Setup-<tag>.exe.sig`、`mobile-signers-<tag>.json`、`SHA256SUMS-<tag>`；所有安装包/侧车文件名均带版本号，后续客户端据清单检查更新。

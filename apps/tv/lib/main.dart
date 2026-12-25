@@ -263,6 +263,11 @@ class _TvShellState extends State<TvShell> {
   }
 
   void _handleSystemBack() {
+    // 更新确认弹窗打开时，物理返回键等同「取消」：只关闭弹窗，不切页也不弹退出确认
+    if (state.updater.promptVisible) {
+      state.updater.dismiss();
+      return;
+    }
     // Android TV 物理返回键走系统 popRoute，不经过键盘 goBack 监听：统一在这里分层处理
     if (_tab == 4) {
       _closeSettings(); // 设置面板开着 → 关闭设置回到原页面，绝不退出程序
@@ -2253,13 +2258,12 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
         _section('版本与更新'),
         _settingRow(
           title: '检查更新',
-          subtitle: '发现新版本自动下载并调起安装器',
+          subtitle: '发现新版本会弹出确认，确认后下载并调起安装器',
           arrow: true,
           onTap: () async {
             final found = await state.updater.check(manual: true);
-            if (found && state.updater.phase == UpdatePhase.available) {
-              unawaited(state.updater.downloadAndInstall());
-            } else {
+            // 发现新版本时不自动下载：由全局更新确认弹窗接管焦点，用户确认后才下载安装
+            if (!found) {
               widget.onToast(state.updater.message.isEmpty ? '已是最新版本' : state.updater.message);
             }
           },

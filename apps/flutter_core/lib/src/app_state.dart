@@ -70,7 +70,7 @@ class VidNestAppState extends ChangeNotifier {
     ready = true;
     notifyListeners();
     unawaited(_refreshServerNamesQuietly());
-    // 启动后台检查更新（开发版自动跳过；TV 自动下载并安装）
+    // 启动后台检查更新（开发版自动跳过；发现新版本由确认弹窗等待用户确认或取消）
     unawaited(updater.autoCheck());
   }
 

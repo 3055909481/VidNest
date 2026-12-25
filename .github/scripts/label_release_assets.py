@@ -42,16 +42,21 @@ def label_for(name: str, tag: str) -> tuple[str, str, str]:
     }
     client = {
         f"VidNest-Windows-Setup-{tag}.exe": ("【Windows 客户端】安装包 (NSIS)", "双击安装，内含 Web 界面"),
-        "vidnest-mobile-app-arm64-v8a-release.apk": ("【手机客户端】Android arm64", "绝大多数现代手机"),
-        "vidnest-mobile-app-armeabi-v7a-release.apk": ("【手机客户端】Android 32 位", "老旧手机"),
-        "vidnest-mobile-app-x86_64-release.apk": ("【手机客户端】Android x86_64", "模拟器 / x86 设备"),
-        "vidnest-tv-release.apk": ("【TV 客户端】Android TV", "电视/盒子，遥控器方向键导航"),
+        f"VidNest-Windows-Setup-{tag}.exe.sig": ("【Windows 客户端】安装包签名", "Tauri updater minisign 签名"),
+        f"vidnest-mobile-{tag}-arm64-v8a-release.apk": ("【手机客户端】Android arm64", "绝大多数现代手机"),
+        f"vidnest-mobile-{tag}-armeabi-v7a-release.apk": ("【手机客户端】Android 32 位", "老旧手机"),
+        f"vidnest-mobile-{tag}-x86_64-release.apk": ("【手机客户端】Android x86_64", "模拟器 / x86 设备"),
+        f"vidnest-tv-{tag}-release.apk": ("【TV 客户端】Android TV", "电视/盒子，遥控器方向键导航"),
     }
     deploy = {
-        "update-manifest.json": ("【更新】多端统一更新清单", "Windows / Android / TV / Web / Docker 版本与下载地址 + 校验值"),
-        "latest.json": ("【更新】Windows 应用内更新清单", "Tauri updater 读取（含 minisign 签名）"),
-        "mobile-signers.json": ("【更新】Android APK 签名证书指纹", "供在线更新校验 APK 来源"),
-        "SHA256SUMS": ("【校验】全部产物 SHA256 校验和", "下载后用 sha256sum -c 校验"),
+        "update-manifest.json": ("【更新·固定入口】多端统一更新清单", "客户端在线更新固定读取地址（勿改名）；内容与带版本副本一致"),
+        f"update-manifest-{tag}.json": ("【更新·版本归档】多端统一更新清单", "Windows / Android / TV / Web / Docker 版本与下载地址 + 校验值"),
+        "latest.json": ("【更新·固定入口】Windows 应用内更新清单", "Tauri updater 固定读取地址（勿改名，含 minisign 签名）"),
+        f"latest-{tag}.json": ("【更新·版本归档】Windows 应用内更新清单", "与 latest.json 内容一致，文件名带版本便于归档"),
+        f"mobile-signers-{tag}.json": ("【更新】Android APK 签名证书指纹", "供在线更新校验 APK 来源"),
+        "mobile-signers.json": ("【更新】Android APK 签名证书指纹", "旧命名兼容"),
+        f"SHA256SUMS-{tag}": ("【校验】全部产物 SHA256 校验和", f"下载后用 sha256sum -c SHA256SUMS-{tag} 校验"),
+        "SHA256SUMS": ("【校验】全部产物 SHA256 校验和", "旧命名兼容"),
     }
     for group, table in (("server", server), ("client", client), ("deploy", deploy)):
         if name in table:
@@ -191,10 +196,12 @@ def main() -> int:
 
 def DEMO_ASSETS(tag: str) -> list[str]:
     return [
-        f"vidnest-deploy-{tag}.tar.gz", f"VidNest-Windows-Setup-{tag}.exe",
-        "vidnest-mobile-app-arm64-v8a-release.apk", "vidnest-mobile-app-armeabi-v7a-release.apk",
-        "vidnest-mobile-app-x86_64-release.apk", "vidnest-tv-release.apk",
-        "update-manifest.json", "latest.json", "SHA256SUMS",
+        f"vidnest-deploy-{tag}.tar.gz", f"VidNest-Windows-Setup-{tag}.exe", f"VidNest-Windows-Setup-{tag}.exe.sig",
+        f"vidnest-mobile-{tag}-arm64-v8a-release.apk", f"vidnest-mobile-{tag}-armeabi-v7a-release.apk",
+        f"vidnest-mobile-{tag}-x86_64-release.apk", f"vidnest-tv-{tag}-release.apk",
+        "update-manifest.json", f"update-manifest-{tag}.json",
+        "latest.json", f"latest-{tag}.json",
+        f"mobile-signers-{tag}.json", f"SHA256SUMS-{tag}",
     ]
 
 
