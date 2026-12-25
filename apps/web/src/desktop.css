@@ -3280,3 +3280,13 @@
 :root[data-platform="desktop"] .srv-page .vh-server-card.disabled.cat-other {
   opacity: 1 !important;
 }
+
+/* 启用卡片右下角「已启用 + 小绿点」，首页隐藏卡片额外小灰标签（不影响卡片背景与分类颜色） */
+.vh-server-card .srv-type-left { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; }
+.vh-server-card .srv-corner-mark { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.srv-active-label { color: #f4f7f6; font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+.srv-home-hidden-tag {
+  display: inline-block; flex: none; margin-left: 6px; padding: 2px 6px; border-radius: 5px;
+  font-size: 10.5px; font-weight: 600; line-height: 1.2; color: rgba(255, 255, 255, .78);
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .1);
+}

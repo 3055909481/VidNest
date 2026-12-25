@@ -387,8 +387,8 @@ test('UI 红线：影视服务器三类卡片背景与右下角标识、···�
   const d = readSrc('desktop.css')
   const app = readSrc('App.tsx')
   assert.ok(srv.includes("cat = s.id === activeId ? 'active' : (s.privacy ? 'privacy' : 'other')"), '卡片应按当前启用/隐私/其他三类分类')
-  assert.ok(srv.includes('<i className="dot-live" title="当前启用" />') && srv.includes('srv-privacy-tag">隐私</span>'), '当前启用右下角小绿点、隐私右下角隐私文字标签')
-  assert.ok(srv.includes('cat-other') || srv.includes("cat === 'active' ? <i"), '其他类别右下角不显示标识')
+  assert.ok(srv.includes('title="当前启用"') && srv.includes('srv-privacy-tag">隐私</span>'), '当前启用右下角小绿点、隐私右下角隐私文字标签')
+  assert.ok(srv.includes('cat-other') && srv.includes("cat === 'privacy' ? <span className=\"srv-privacy-tag\">隐私</span> : null"), '其他类别右下角不显示标识')
   for (const label of ['获取云端影视服务器', '刷新详情数据', '隐藏观看时间', '隐藏隐私服务器']) {
     assert.ok(srv.includes(label), `右上角菜单应包含「${label}」`)
   }
@@ -420,9 +420,17 @@ test('UI 红线：PR #29/#30/#31 审核修复——memo 不忽略 sectionItems�
 
 test('UI 红线：三分类颜色对调（启用深墨绿/隐私深灰/其他蓝灰）且禁用态不透明度为 1 不出现第四种子暗色卡片', () => {
   const d = readSrc('desktop.css')
-  const tail = d.slice(d.lastIndexOf('.vh-server-card.cat-active {\n  background: linear-gradient(150deg, #1d3526'))
-  assert.ok(tail.includes('.vh-server-card.cat-active {\n  background: linear-gradient(150deg, #1d3526 0%, #14261b 100%) !important;'), '启用应为深墨绿背景')
-  assert.ok(tail.includes('.vh-server-card.cat-privacy {\n  background: #25272b !important;'), '隐私应为深灰背景')
-  assert.ok(tail.includes('.vh-server-card.cat-other {\n  background: linear-gradient(150deg, #424f56 0%, #303b41 100%) !important;'), '其他应为蓝灰背景')
+  const tail = d.slice(d.lastIndexOf('.vh-server-card.cat-active {'))
+  assert.ok(/\.vh-server-card\.cat-active\s*\{\s*background: linear-gradient\(150deg, #1d3526 0%, #14261b 100%\) !important;/.test(tail), '启用应为深墨绿背景')
+  assert.ok(/\.vh-server-card\.cat-privacy\s*\{\s*background: #25272b !important;/.test(tail), '隐私应为深灰背景')
+  assert.ok(/\.vh-server-card\.cat-other\s*\{\s*background: linear-gradient\(150deg, #424f56 0%, #303b41 100%\) !important;/.test(tail), '其他应为蓝灰背景')
   assert.ok(tail.includes('opacity: 1 !important;'), '三分类卡片须固定 opacity:1 覆盖 disabled 半透明')
+})
+
+test('UI 红线：当前启用右下角恢复「已启用 + 小绿点」，首页隐藏服务器额外显示「首页隐藏」小标签且背景逻辑不变', () => {
+  const srv = readSrc('ServersPage.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(srv.includes('className="srv-active-label">已启用</span>') && srv.includes('className="dot-live"'), '启用卡片右下角应为「已启用」文字加小绿点')
+  assert.ok(srv.includes("s.enabled === false ? <span className=\"srv-home-hidden-tag\">首页隐藏</span> : null"), 'enabled=false 卡片应显示首页隐藏小标签')
+  assert.ok(d.includes('.srv-home-hidden-tag') && d.includes('.srv-active-label'), '应有对应小标签样式')
 })
