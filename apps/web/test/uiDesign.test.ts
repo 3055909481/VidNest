@@ -319,3 +319,15 @@ test('UI 红线：服务器导入完整分页不截断 2000 条、Hero 贴满且
   assert.equal(/page < 3\b|page < 4\b/.test(dart), false, 'Flutter 导入分页不应硬编码 3/4 页上限')
   assert.ok(dart.includes("j['TotalRecordCount']"), 'Flutter 导入应按 TotalRecordCount 完整拉取所有页')
 })
+
+test('UI 红线：桌面隐藏原生滚动条轨道消除右缘槽位竖带，影视服务器与文件源具备三态刷新状态提示', () => {
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  const srv = readSrc('ServersPage.tsx')
+  assert.ok(d.includes('scrollbar-width: none !important;') && d.includes('width: 0 !important;'), '桌面应隐藏原生滚动条轨道槽避免右缘竖带')
+  assert.ok(app.includes('const [refreshMap, setRefreshMap]'), '应有 refreshMap 跟踪刷新状态')
+  assert.ok(app.includes('refreshAllTracked') && !app.includes('onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}'), '顶栏刷新按钮应走串行防锁刷新而非并发撞锁')
+  assert.ok(app.includes('className={`tv-source${activeSourceSt'), '顶栏来源胶囊应显示刷新中/完成状态')
+  assert.ok(srv.includes('srv-refresh-status') && srv.includes('srv-refresh-btn'), '服务器卡片应展示刷新状态条与就地刷新按钮')
+  assert.ok(app.includes('fs-status-text'), '文件源行应展示扫描状态提示')
+})
