@@ -3150,3 +3150,27 @@
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
+
+/* ==========================================================================
+   首页滚动性能优化（不改变外观与原图清晰度）：
+   1) 桌面顶栏去掉 backdrop-filter 实时毛玻璃（原本 94% 不透明底色下模糊不可见，却每帧重采样背后滚动大图）；
+   2) Hero 背景去掉每图层 filter 离屏渲染，非激活层不常驻 will-change GPU 层；
+   3) 首页下方各横排行启用 content-visibility:auto 原生视口外跳过渲染（保留固有高度占位不跳滚动条）。
+   ========================================================================== */
+:root[data-platform="desktop"] .topbar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg {
+  filter: none !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item:not(.is-active) {
+  will-change: auto !important;
+}
+:root[data-platform="desktop"] .home > section.vh-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+:root[data-platform="desktop"] .home > section.vh-cat-section {
+  contain-intrinsic-size: auto 270px;
+}

@@ -371,3 +371,12 @@ test('UI 红线：Hero 视口恒等变量在 Hero 首次由无到有时仍生效
   assert.ok(block.includes('}, [!!hero])'), '视口恒等 effect 必须依赖 hero 是否存在，避免首次导入后才渲染 Hero 时变量缺失')
   assert.ok(block.includes('el.parentElement) ro?.observe(el.parentElement)'), 'ResizeObserver 应同时观察父容器 .home 尺寸变化')
 })
+
+test('UI 红线：首页滚动性能优化——滚动监听 rAF 节流去抖、HomePage memo 与计算缓存、背景仅挂当前与上一张、视口外行 content-visibility', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes('window.requestAnimationFrame(apply)') && app.includes('accum > 56'), '滚动顶栏监听应 rAF 节流并带累计位移去抖阈值，防微颤反复重渲染')
+  assert.ok(app.includes('const HomePage = memo(function HomePage(') && app.includes('}, homePropsEqual)'), 'HomePage 应以自定义数据比较 memo 包裹避免无关重渲染')
+  assert.ok(app.includes('const [heroPair, setHeroPair]') && d.includes('content-visibility: auto;'), 'Hero 应只挂载当前与上一张背景且各行启用视口外懒渲染')
+  assert.ok(d.includes(':root[data-platform="desktop"] .topbar {\n  backdrop-filter: none !important;') || /data-platform="desktop"\] \.topbar \{[\s\S]*?backdrop-filter: none !important;/.test(d), '顶栏应移除滚动时的实时毛玻璃模糊')
+})
