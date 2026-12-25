@@ -222,4 +222,93 @@ void main() {
     expect(find.text('快进 / 快退间隔'), findsNothing);
     expect(find.text('媒体库'), findsWidgets);
   });
+
+  testWidgets('审核回归：设置子页物理返回先回设置根页，再返回才关面板，不误弹退出确认', (WidgetTester tester) async {
+    await _pumpTvWithLibrary(tester);
+
+    await tester.tap(find.byIcon(Icons.settings_outlined).first);
+    await tester.pumpAndSettle();
+    expect(find.text('快进 / 快退间隔'), findsOneWidget);
+
+    // 进入「账号与同步」子页（根页首行，无需滚动）
+    await tester.tap(find.text('登录以跨设备同步'));
+    await tester.pumpAndSettle();
+    expect(find.text('获取云端配置'), findsOneWidget);
+    expect(find.text('快进 / 快退间隔'), findsNothing);
+
+    // 第一次物理返回：只从子页回设置根页，面板保持打开
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('快进 / 快退间隔'), findsOneWidget, reason: '子页物理返回应回到设置根页');
+    expect(find.text('获取云端配置'), findsNothing);
+    expect(find.text('退出 VidRidge TV？'), findsNothing);
+
+    // 第二次物理返回：关闭设置面板，不退出应用
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('快进 / 快退间隔'), findsNothing);
+    expect(find.text('退出 VidRidge TV？'), findsNothing);
+    expect(find.text('媒体库'), findsWidgets);
+
+    // 第三次物理返回：才弹退出确认
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('退出 VidRidge TV？'), findsOneWidget);
+  });
+
+  testWidgets('审核回归：页面未回顶时焦点在横向海报行近顶部按上键，不误展顶栏也不把焦点送进顶栏', (WidgetTester tester) async {
+    await _pumpTvWithLibrary(tester, count: 140);
+    final scrollFinder = find.descendant(
+      of: find.byType(CustomScrollView).first,
+      matching: find.byType(Scrollable),
+    ).first;
+    final scrollState = tester.state<ScrollableState>(scrollFinder);
+
+    FocusNode? target;
+    // 分段滚动查找一张贴近屏幕顶部（110~165dp）且位于横向海报行内的可聚焦卡片
+    ScrollableState? horizontalScroll;
+    for (var off = 420.0; off <= 1500 && target == null; off += 60) {
+      scrollState.position.jumpTo(off);
+      await tester.pumpAndSettle();
+      for (final e in find.byType(TvFocusable).evaluate()) {
+        final box = e.renderObject;
+        if (box is! RenderBox || !box.hasSize) continue;
+        final top = box.localToGlobal(Offset.zero).dy;
+        if (top < 110 || top > 165) continue;
+        ScrollableState? hs;
+        e.visitAncestorElements((a) {
+          if (a is StatefulElement && a.state is ScrollableState) {
+            final st = a.state as ScrollableState;
+            if (st.axisDirection == AxisDirection.right || st.axisDirection == AxisDirection.left) {
+              hs = st;
+              return false;
+            }
+          }
+          return true;
+        });
+        if (hs == null) continue;
+        final n = _innerFocusNode(tester, find.byWidget(e.widget));
+        if (n.canRequestFocus && !n.skipTraversal) {
+          target = n;
+          horizontalScroll = hs;
+          break;
+        }
+      }
+    }
+    expect(target, isNotNull, reason: '测试场景应在滚动后找到位于屏幕顶部附近的横向海报卡片');
+    expect(horizontalScroll!.position.pixels, 0, reason: '横向海报行自身仍在起始位置（模拟被误判为 atTop 的场景）');
+    expect(_topBarSlide(tester).offset.dy, lessThan(-1), reason: '下滚后顶栏应已收起');
+
+    target!.requestFocus();
+    await tester.pumpAndSettle();
+    final before = scrollState.position.pixels;
+    expect(before, greaterThan(180));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    // 修复前：横向 Scrollable.pixels=0 被误判为 atTop → 误展顶栏并吞掉上键
+    expect(_topBarSlide(tester).offset.dy, lessThan(-1), reason: '页面未回顶时按上键不得误唤出顶栏');
+    expect(_hasAncestorLabel(FocusManager.instance.primaryFocus, 'TvTopBarScope'), isFalse,
+        reason: '页面未回顶时不能把焦点抢进顶栏');
+  });
 }

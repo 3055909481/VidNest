@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show OrderedTraversalPolicy;
+import 'package:flutter/widgets.dart' show OrderedTraversalPolicy, StatefulElement;
 import 'package:material_ui/material_ui.dart';
 import 'package:vidnest_core/vidnest_core.dart';
 
@@ -184,6 +184,7 @@ class _TvShellState extends State<TvShell> {
   double _lastScrollY = 0;
   double _scrollAccum = 0;
   FocusNode? _returnFocusBeforeSettings;
+  final GlobalKey<_TvSettingsPanelState> _settingsKey = GlobalKey<_TvSettingsPanelState>();
   Timer? _toastTimer;
   OverlayEntry? _toastEntry;
 
@@ -254,6 +255,23 @@ class _TvShellState extends State<TvShell> {
 
   void _focusContent() => _focusScope(_contentScope);
 
+  /// 查找焦点所在的最外层竖向滚动容器（忽略横向海报行的 Scrollable，避免滚动中误判已回顶）
+  ScrollableState? _verticalScrollOf(BuildContext ctx) {
+    ScrollableState? found;
+    ctx.visitAncestorElements((el) {
+      if (el is StatefulElement && el.state is ScrollableState) {
+        final st = el.state as ScrollableState;
+        final dir = st.axisDirection;
+        if (dir == AxisDirection.down || dir == AxisDirection.up) {
+          found = st;
+          return false;
+        }
+      }
+      return true;
+    });
+    return found;
+  }
+
   void _setTopBarHidden(bool next) {
     if (_topBarHidden == next || !mounted) return;
     if (next) {
@@ -298,7 +316,7 @@ class _TvShellState extends State<TvShell> {
       final ro = ctx?.findRenderObject();
       if (ro is RenderBox && ro.hasSize) {
         final top = ro.localToGlobal(Offset.zero).dy;
-        final scroll = ctx?.findAncestorStateOfType<ScrollableState>();
+        final scroll = ctx == null ? null : _verticalScrollOf(ctx);
         final atTop = scroll == null || scroll.position.pixels <= 24;
         // 只有内容真正回到顶部（<=24dp）且焦点在首屏顶部时，按上键才进入顶栏；
         // 未回顶时绝不把焦点抢到按钮上，保证遥控器上键持续往上滚动海报列表
@@ -314,7 +332,7 @@ class _TvShellState extends State<TvShell> {
         }
         // 焦点在大 Hero 上但列表尚未回顶：先把 Hero 平滑滚回顶部，顶栏随回顶自动唤回
         // （Hero 高度 clamp 在 330~600dp，普通海报行卡片 <240dp，用 >=300 严格区分避免误判海报卡）
-        if (!atTop && ro.size.height >= 300) {
+        if (!atTop && scroll != null && ro.size.height >= 300) {
           scroll.position.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
           return KeyEventResult.handled;
         }
@@ -331,7 +349,13 @@ class _TvShellState extends State<TvShell> {
     }
     // Android TV 物理返回键走系统 popRoute，不经过键盘 goBack 监听：统一在这里分层处理
     if (_tab == 4) {
-      _closeSettings(); // 设置面板开着 → 关闭设置回到原页面，绝不退出程序
+      // 设置面板开着：与键盘返回键一致，先在面板内逐级返回（展开项→子页→关闭面板），绝不退出程序
+      final panel = _settingsKey.currentState;
+      if (panel != null) {
+        panel.handleSystemBack();
+      } else {
+        _closeSettings();
+      }
       return;
     }
     if (_tab != 0) {
@@ -419,6 +443,7 @@ class _TvShellState extends State<TvShell> {
           Align(
             alignment: Alignment.centerLeft,
             child: _TvSettingsPanel(
+              key: _settingsKey,
               state: state,
               onClose: _closeSettings,
               onToast: _toast,
@@ -2146,6 +2171,7 @@ class _TvSettingsPanel extends StatefulWidget {
   final VoidCallback onRefresh;
   final Future<void> Function() onSwitchSource;
   const _TvSettingsPanel({
+    super.key,
     required this.state,
     required this.onClose,
     required this.onToast,
@@ -2209,6 +2235,9 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
         'about' => '关于',
         _ => '设置',
       };
+
+  /// 系统物理返回键入口（与面板键盘返回键共用同一分层逻辑）
+  void handleSystemBack() => _back();
 
   void _back() {
     if (_expanded != null) {
