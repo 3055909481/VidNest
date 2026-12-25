@@ -612,6 +612,8 @@ export default function App() {
         d.library_index = [...byId.values()]
       }, []) // 批次不推云端，结束后统一推一次
     }
+    const inFlightFolders = new Map<number, { folder: string; loaded: number; folderTotal?: number }>()
+    let lastProgressPaint = 0
     try {
       const r = await importServerLibrary(ms, {
         onStep: (step) => {
@@ -636,7 +638,27 @@ export default function App() {
           }
           if (info.fixed) setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '地址修正', detail: info.base }]))
         },
+        onProgress: (p) => {
+          inFlightFolders.set(p.index, { folder: p.folder, loaded: p.loaded, folderTotal: p.folderTotal })
+          const now = Date.now()
+          if (now - lastProgressPaint < 220) return
+          lastProgressPaint = now
+          if (!trackCard) return
+          const denom = Math.max(totalFolders, p.total || 0, 1)
+          let partialFolders = 0
+          let inFlightItems = 0
+          for (const st of inFlightFolders.values()) {
+            inFlightItems += st.loaded
+            if (st.folderTotal && st.folderTotal > 0) partialFolders += Math.min(0.99, st.loaded / st.folderTotal)
+          }
+          const pct = Math.min(96, Math.max(5, Math.round(((doneFolders + partialFolders) / denom) * 100)))
+          const curTotal = received + inFlightItems
+          const activeHint = p.folderTotal && p.folderTotal > 500 ? ` · ${p.folder} ${p.loaded}/${p.folderTotal}` : ''
+          const txt = `刷新中 ${pct}% · ${doneFolders}/${denom} 个媒体库 · 已读 ${curTotal} 部${activeHint}`
+          setRefreshSt(rKey, { status: 'loading', progress: pct, text: txt, updatedAt: now })
+        },
         onBatch: (b) => {
+          inFlightFolders.delete(b.index)
           doneFolders += 1
           if (b.items.length) {
             received += b.items.length

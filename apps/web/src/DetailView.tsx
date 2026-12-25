@@ -8,7 +8,7 @@ import { fmtClock } from './playerControl'
 import { isServerItem, serverIdOf } from './serverLibrary'
 import {
   chunkEpisodeRanges, collectSeriesEpisodes, dedupSeasonEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
-  episodesInSeason, mediaBadgesOf, playlistItemLabel, qualityTagOf, seasonLabel, seasonListOf, seriesTitleOf,
+  episodesInSeason, isSameSeries, mediaBadgesOf, playlistItemLabel, qualityTagOf, relatedItemsOf, seasonLabel, seasonListOf, seriesTitleOf,
 } from './episodeUtil'
 
 function fmtSize(n: number): string {
@@ -143,14 +143,16 @@ export default function DetailView(props: {
   const pbCur = playback[liveItem.id]
   const resumeSec = pbCur && !pbCur.played && pbCur.positionMs > 15_000
     ? Math.floor(pbCur.positionMs / 1000) : 0
-  // 版本变体只针对同一部影片/同一集（支持同季同集多分辨率版本切换）
+  // 版本变体只针对同一部影片/同一集（支持同季同集多分辨率版本切换；同源不同 showId 的同名剧不混并）
   const curSeason = episodeSeasonOf(liveItem)
   const curEpNo = episodeNoOf(liveItem)
-  const variants = items.filter((i) => i.id === liveItem.id || (
-    i.kind === liveItem.kind && seriesTitleOf(i) === seriesTitleOf(liveItem)
-    && (liveItem.kind !== 'episode' || (episodeSeasonOf(i) === curSeason && episodeNoOf(i) === curEpNo))
-  ))
-  const related = items.filter((i) => i.id !== liveItem.id && i.kind === liveItem.kind).slice(0, 12)
+  const variants = useMemo(() => items.filter((i) => i.id === liveItem.id || (
+    i.kind === liveItem.kind
+    && (liveItem.kind === 'episode'
+      ? (isSameSeries(i, liveItem) && episodeSeasonOf(i) === curSeason && episodeNoOf(i) === curEpNo)
+      : seriesTitleOf(i) === seriesTitleOf(liveItem))
+  )), [items, liveItem, curSeason, curEpNo])
+  const related = useMemo(() => relatedItemsOf(items, liveItem, 12), [items, liveItem])
   const note = (s: string) => notify?.(s)
   const q = qualityTagOf(liveItem)
   const specBadges = useMemo(() => mediaBadgesOf(liveItem), [liveItem])

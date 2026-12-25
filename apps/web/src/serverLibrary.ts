@@ -86,10 +86,20 @@ export interface ImportBatch {
   total: number
 }
 
+export interface ImportPageProgress {
+  folder: string
+  index: number
+  total: number
+  loaded: number
+  folderTotal?: number
+}
+
 export interface ImportEvents {
   onStep?: ImportStep
   /** 登录完成、板块列表已知：立即回写地址/令牌，后续批次失败也不丢配置 */
   onReady?: (info: ImportReady) => void
+  /** 单个大媒体库分页拉取中的实时进度，避免大剧集库刷新期间界面长时间静止 */
+  onProgress?: (p: ImportPageProgress) => void
   /** 每完成一个板块就回调，界面边刷边显示 */
   onBatch?: (batch: ImportBatch) => void
 }
@@ -126,7 +136,9 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
   const errors: string[] = []
   await mapLimit(folders, FOLDER_CONCURRENCY, async (f, i) => {
     try {
-      const list = await serverItems(active, token, f.id)
+      const list = await serverItems(active, token, f.id, (p) => {
+        events.onProgress?.({ folder: f.name, index: i, total: folders.length, loaded: p.loaded, folderTotal: p.total })
+      })
       // 记录条目所属媒体库（Emby 视图 / Plex 分区）：首页据此按库名展示分类行（对齐 VidHub）
       for (const v of list) {
         if (!v.libraryName) { v.libraryName = f.name; v.libraryOrder = i }

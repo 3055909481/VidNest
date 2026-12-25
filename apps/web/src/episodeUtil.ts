@@ -129,10 +129,13 @@ function normSeriesKey(t: string): string {
   return t.replace(/[\s_\-·.()[\]【】()（）]/g, '').toLowerCase()
 }
 
-/** 同剧候选：当前项本身是剧集时放宽收集——同 showId、规范化剧名相同、或文件名剧名前缀一致即算同剧（覆盖被 parseName 误判为 movie 的「第N集」文件） */
-function isSameSeries(i: LibraryItem, current: LibraryItem): boolean {
+/** 同剧候选：同来源且双方均有服务器 showId 时以 showId 为准（避免同名动漫与真人剧混并）；否则回退规范化剧名或文件名剧名前缀 */
+export function isSameSeries(i: LibraryItem, current: LibraryItem): boolean {
   if (current.kind !== 'episode' && !current.showId && i.kind !== 'episode') return false
-  if (current.showId && i.showId && i.showId === current.showId) return true
+  if (current.showId && i.showId) {
+    if (i.showId === current.showId) return true
+    if (current.sourceId === i.sourceId) return false
+  }
   const ck = normSeriesKey(seriesTitleOf(current))
   if (ck && normSeriesKey(seriesTitleOf(i)) === ck) return true
   const cf = fileTitleKey(current.name)
@@ -303,4 +306,41 @@ export function qualityTagOf(item: LibraryItem): { short: string; full: string }
   const short = [res, hdr, codec].filter(Boolean).join(' ')
   const full = [short, container].filter(Boolean).join(' · ')
   return { short, full }
+}
+
+function relatedGroupKey(it: LibraryItem): string {
+  if (it.kind === 'episode' || it.showId) {
+    if (it.showId) return `show:${it.showId}`
+    const tk = normSeriesKey(seriesTitleOf(it))
+    return tk ? `series:${tk}` : `id:${it.id}`
+  }
+  if (it.tmdbId) return `tmdb:${it.tmdbId}`
+  const tk = normSeriesKey(it.title || it.name)
+  return tk ? `movie:${tk}` : `id:${it.id}`
+}
+
+/** 相关影片推荐：按剧集/影片去重（避免同一部剧的多集占满整行）、排除当前剧全部集，并优先匹配同类型与同媒体库 */
+export function relatedItemsOf(items: LibraryItem[], current: LibraryItem, limit = 12): LibraryItem[] {
+  const curKey = relatedGroupKey(current)
+  const curGenres = new Set((current.genres ?? []).map((g) => g.trim()).filter(Boolean))
+  const curLib = (current.libraryName || '').trim()
+  const seen = new Set<string>([curKey])
+  const scored: { it: LibraryItem; score: number; idx: number }[] = []
+  for (let idx = 0; idx < items.length; idx++) {
+    const it = items[idx]
+    if (it.id === current.id || it.kind !== current.kind) continue
+    const key = relatedGroupKey(it)
+    if (seen.has(key)) continue
+    seen.add(key)
+    let score = 0
+    if (it.sourceId === current.sourceId) score += 1
+    if (curLib && (it.libraryName || '').trim() === curLib) score += 2
+    if (curGenres.size && it.genres?.length) {
+      for (const g of it.genres) if (curGenres.has(g.trim())) score += 3
+    }
+    if (it.poster) score += 1
+    scored.push({ it, score, idx })
+  }
+  scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
+  return scored.slice(0, limit).map((x) => x.it)
 }

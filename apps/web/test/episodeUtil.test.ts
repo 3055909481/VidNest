@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import type { LibraryItem } from '../src/config.ts'
 import {
   adjacentEpisode, chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
-  episodeTitleOf, episodeDisplayNo, episodesInSeason, playlistItemLabel, playerTitleLabel, qualityTagOf, seasonListOf,
-  seriesTitleOf,
+  episodeTitleOf, episodeDisplayNo, episodesInSeason, playlistItemLabel, playerTitleLabel, qualityTagOf, relatedItemsOf,
+  seasonListOf, seriesTitleOf,
 } from '../src/episodeUtil.ts'
 
 function ep(id: string, s: number, e: number, extra: Partial<LibraryItem> = {}): LibraryItem {
@@ -139,4 +139,26 @@ test('季分组优先文件名季号：缺少 season 元数据的 S02 仍归入�
   assert.deepEqual(seasonListOf(all), [1, 2])
   assert.deepEqual(episodesInSeason(all, 1).map((x) => x.id), ['s1a', 's1b'])
   assert.deepEqual(episodesInSeason(all, 2).map((x) => x.id), ['s2a'])
+})
+
+test('同名不同 showId 隔离：同服务器的动漫版与真人剧版《凡人修仙传》不混并在同一选集', () => {
+  const anime1 = ep('fr-a1', 1, 1, { title: '凡人修仙传', seriesTitle: '凡人修仙传', showId: 'server:ms1:anime100', episodeTitle: '七玄门' })
+  const anime2 = ep('fr-a2', 1, 2, { title: '凡人修仙传', seriesTitle: '凡人修仙传', showId: 'server:ms1:anime100', episodeTitle: '墨大夫' })
+  const live1 = ep('fr-l1', 1, 1, { title: '凡人修仙传', seriesTitle: '凡人修仙传', showId: 'server:ms1:drama200', episodeTitle: '真人第1集' })
+  const live2 = ep('fr-l2', 1, 2, { title: '凡人修仙传', seriesTitle: '凡人修仙传', showId: 'server:ms1:drama200', episodeTitle: '真人第2集' })
+  assert.deepEqual(collectSeriesEpisodes([anime1, anime2, live1, live2], anime1).map((x) => x.id), ['fr-a1', 'fr-a2'])
+  assert.deepEqual(collectSeriesEpisodes([anime1, anime2, live1, live2], live1).map((x) => x.id), ['fr-l1', 'fr-l2'])
+})
+
+test('相关影片按剧集去重且排除当前剧，优先推荐同类型/同库影片', () => {
+  const cur = ep('cur-1', 1, 1, { title: '凡人修仙传', showId: 'server:ms1:cur', genres: ['动画', '奇幻'], libraryName: '国漫' })
+  const cur2 = ep('cur-2', 1, 2, { title: '凡人修仙传', showId: 'server:ms1:cur', genres: ['动画', '奇幻'], libraryName: '国漫' })
+  const dupShow = Array.from({ length: 12 }, (_, i) =>
+    ep(`js-${i}`, 1, i + 1, { title: '绝世网红', showId: 'server:ms1:jswh', genres: ['剧情'], libraryName: '韩剧' }),
+  )
+  const matchShow = ep('xn-1', 1, 1, { title: '仙逆', showId: 'server:ms1:xn', genres: ['动画', '奇幻'], libraryName: '国漫', poster: 'p.jpg' })
+  const rel = relatedItemsOf([cur, cur2, ...dupShow, matchShow], cur, 12)
+  assert.equal(rel.length, 2, '同一部剧多集必须去重为 1 张，且排除当前剧所有集')
+  assert.equal(rel[0].title, '仙逆', '同类型且同库的剧应排在首位')
+  assert.equal(rel[1].title, '绝世网红')
 })

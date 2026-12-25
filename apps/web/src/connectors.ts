@@ -883,7 +883,12 @@ export async function fetchServerSubtitle(
   return body.startsWith('WEBVTT') ? body : `WEBVTT\n\n${body}`
 }
 
-export async function serverItems(ms: MediaServer, token: string, folderId?: string): Promise<VideoFile[]> {
+export async function serverItems(
+  ms: MediaServer,
+  token: string,
+  folderId?: string,
+  onProgress?: (p: { loaded: number; total?: number }) => void,
+): Promise<VideoFile[]> {
   if (isCustomAdapter(ms)) {
     if (!folderId) return []
     const spec = ms.adapter as CustomAdapterSpec
@@ -951,18 +956,46 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
   // Fields 保留 MediaSources（字幕轨/mediaSourceId）与 Chapters（embyChapters 章节/片头片尾标记，实测体积占比远小于 MediaSources）。
   const PAGE_SIZE = 500
   const rawItems: EmbyItem[] = []
-  for (let page = 0, start = 0; page < 2000; page++) {
+  const makeQuery = (start: number) => {
     const q = new URLSearchParams({
       Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
       Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags', Limit: String(PAGE_SIZE), StartIndex: String(start),
     })
     if (folderId) q.set('ParentId', folderId)
-    const data = await fetchPage(q)
-    const pageItems = data.Items ?? []
-    rawItems.push(...pageItems)
-    if (!pageItems.length) break
-    start += pageItems.length
-    if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : pageItems.length < PAGE_SIZE) break
+    return q
+  }
+  const firstData = await fetchPage(makeQuery(0))
+  const firstItems = firstData.Items ?? []
+  rawItems.push(...firstItems)
+  const totalCount = typeof firstData.TotalRecordCount === 'number' ? firstData.TotalRecordCount : undefined
+  onProgress?.({ loaded: rawItems.length, total: totalCount })
+  if (firstItems.length > 0 && (totalCount !== undefined ? firstItems.length < totalCount : firstItems.length >= PAGE_SIZE)) {
+    if (totalCount !== undefined && totalCount > firstItems.length) {
+      // 已知 TotalRecordCount 时并发拉取剩余分页（受 withPagePermits 全局<=6 / 单机<=4 信号量保护），大幅提速超大剧集库并实时回调页进度
+      const offsets: number[] = []
+      const maxTotal = Math.min(totalCount, PAGE_SIZE * 2000)
+      for (let s = firstItems.length; s < maxTotal; s += PAGE_SIZE) offsets.push(s)
+      let loaded = firstItems.length
+      const pages = new Array<EmbyItem[]>(offsets.length)
+      await mapLimit(offsets, 3, async (start, idx) => {
+        const data = await fetchPage(makeQuery(start))
+        const list = data.Items ?? []
+        pages[idx] = list
+        loaded += list.length
+        onProgress?.({ loaded, total: totalCount })
+      })
+      for (const p of pages) if (p?.length) rawItems.push(...p)
+    } else {
+      for (let page = 1, start = firstItems.length; page < 2000; page++) {
+        const data = await fetchPage(makeQuery(start))
+        const pageItems = data.Items ?? []
+        rawItems.push(...pageItems)
+        onProgress?.({ loaded: rawItems.length, total: typeof data.TotalRecordCount === 'number' ? data.TotalRecordCount : undefined })
+        if (!pageItems.length) break
+        start += pageItems.length
+        if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : pageItems.length < PAGE_SIZE) break
+      }
+    }
   }
   // Emby 的 Episode 往往不自带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填
   const needSeries = rawItems.some((x) => x.Type === 'Episode' && !embyGenres(x).length)
