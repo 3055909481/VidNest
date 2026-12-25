@@ -1299,37 +1299,11 @@ class _ServersTab extends StatefulWidget {
 class _ServersTabState extends State<_ServersTab> {
   bool editMode = false;
   final Set<String> selected = {};
+  bool _batchBusy = false;
 
   VidNestAppState get state => widget.state;
 
-  String _fmtNum(int n) {
-    final s = n.toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
-      buf.write(s[i]);
-    }
-    return buf.toString();
-  }
 
-  String _watchLabelFor(String serverId) {
-    final ids = state.cfg.libraryIndex.where((it) => it.sourceId == 'server:$serverId').map((it) => it.id).toSet();
-    var latest = 0;
-    for (final id in ids) {
-      final pb = state.cfg.playback[id];
-      if (pb == null || (pb.positionMs <= 0 && !pb.played)) continue;
-      if (pb.updatedAt > latest) latest = pb.updatedAt;
-    }
-    if (latest <= 0) {
-      final anyWatched = ids.any((id) => (state.cfg.playback[id]?.positionMs ?? 0) > 0);
-      return anyWatched ? '已观看' : '未观看';
-    }
-    final diffMin = DateTime.now().millisecondsSinceEpoch - latest;
-    if (diffMin < 60000) return '刚刚看过';
-    if (diffMin < 3600000) return '${diffMin ~/ 60000}分钟前';
-    if (diffMin < 86400000) return '${diffMin ~/ 3600000}小时前';
-    return '${diffMin ~/ 86400000}天前';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1338,16 +1312,46 @@ class _ServersTabState extends State<_ServersTab> {
     final detail = prefs.srvViewDetail;
     final allServers = state.cfg.mediaServers;
     final servers = allServers.where((m) => !(prefs.srvHidePrivacy && m.privacy)).toList();
-    final sourceFilter = prefs.sourceFilter;
     final activeId = () {
       for (final m in servers) {
-        if (sourceFilter == 'server:${m.id}') return m.id;
+        if (m.enabled && prefs.srvActiveServer == m.id) return m.id;
       }
       for (final m in servers) {
         if (m.enabled) return m.id;
       }
       return '';
     }();
+
+    // 单次遍历聚合统计与观看时间：避免 GridView 每构建一张卡就全表扫两遍 libraryIndex（O(服务器×条目) 卡顿）
+    final movieCounts = <String, int>{};
+    final episodeCounts = <String, int>{};
+    final latestWatch = <String, int>{};
+    final watchedServers = <String>{};
+    for (final it in state.cfg.libraryIndex) {
+      if (!it.sourceId.startsWith('server:')) continue;
+      final sid = it.sourceId.substring(7);
+      if (it.kind == 'movie') {
+        movieCounts[sid] = (movieCounts[sid] ?? 0) + 1;
+      } else if (it.kind == 'episode') {
+        episodeCounts[sid] = (episodeCounts[sid] ?? 0) + 1;
+      }
+      if (!prefs.srvHideWatchTime) {
+        final pb = state.cfg.playback[it.id];
+        if (pb != null && (pb.positionMs > 0 || pb.played)) {
+          watchedServers.add(sid);
+          if (pb.updatedAt > (latestWatch[sid] ?? 0)) latestWatch[sid] = pb.updatedAt;
+        }
+      }
+    }
+    String watchLabelOf(String sid) {
+      final latest = latestWatch[sid] ?? 0;
+      if (latest <= 0) return watchedServers.contains(sid) ? '已观看' : '未观看';
+      final diffMin = DateTime.now().millisecondsSinceEpoch - latest;
+      if (diffMin < 60000) return '刚刚看过';
+      if (diffMin < 3600000) return '${diffMin ~/ 60000}分钟前';
+      if (diffMin < 86400000) return '${diffMin ~/ 86400000}小时前';
+      return '${diffMin ~/ 86400000}天前';
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1394,7 +1398,7 @@ class _ServersTabState extends State<_ServersTab> {
                   padding: const EdgeInsets.only(right: 14),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(22),
-                    onTap: () => _showPageMenu(servers, activeId),
+                    onTap: _showPageMenu,
                     child: Container(
                       width: 36, height: 36,
                       decoration: BoxDecoration(shape: BoxShape.circle, color: p.dark ? const Color(0x1AFFFFFF) : const Color(0x0F000000)),
@@ -1434,11 +1438,11 @@ class _ServersTabState extends State<_ServersTab> {
                     final ms = servers[i];
                     return _ServerCard(
                       server: ms,
-                      movies: countKindBySource(state.cfg, 'server:${ms.id}', 'movie'),
-                      shows: countKindBySource(state.cfg, 'server:${ms.id}', 'episode'),
+                      movies: movieCounts[ms.id] ?? 0,
+                      shows: episodeCounts[ms.id] ?? 0,
                       active: ms.id == activeId,
                       detail: detail,
-                      watchText: prefs.srvHideWatchTime ? '' : _watchLabelFor(ms.id),
+                      watchText: prefs.srvHideWatchTime ? '' : watchLabelOf(ms.id),
                       editMode: editMode,
                       selected: selected.contains(ms.id),
                       onTap: () {
@@ -1484,19 +1488,18 @@ class _ServersTabState extends State<_ServersTab> {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      Expanded(child: _batchBtn('设为隐私', selected.isNotEmpty ? () async { await state.setServersPrivacy(selected.toList(), true); if (mounted) showVinToast(context, '已标记为隐私服务器'); } : null)),
+                      Expanded(child: _batchBtn('设为隐私', selected.isNotEmpty && !_batchBusy ? () =>
+                        _runBatch(() => state.setServersPrivacy(selected.toList(), true), successText: '已标记为隐私服务器', prunePrivacySelection: true) : null)),
                       const SizedBox(width: 8),
-                      Expanded(child: _batchBtn('取消隐私', selected.isNotEmpty ? () async { await state.setServersPrivacy(selected.toList(), false); } : null)),
+                      Expanded(child: _batchBtn('取消隐私', selected.isNotEmpty && !_batchBusy ? () =>
+                        _runBatch(() => state.setServersPrivacy(selected.toList(), false)) : null)),
                       const SizedBox(width: 8),
-                      Expanded(child: _batchBtn('删除', selected.isNotEmpty ? () async {
+                      Expanded(child: _batchBtn('删除', selected.isNotEmpty && !_batchBusy ? () async {
                         final ids = selected.toList();
                         final ok = await _confirm(context, '删除选中的服务器？', '将删除 ${ids.length} 台服务器及其导入的影片条目。');
-                        if (ok) {
-                          await state.deleteServers(ids);
-                          if (mounted) {
-                            setState(() => selected.clear());
-                            showVinToast(context, '已删除 ${ids.length} 台服务器');
-                          }
+                        if (ok && context.mounted) {
+                          await _runBatch(() => state.deleteServers(ids), successText: '已删除 ${ids.length} 台服务器');
+                          if (mounted) setState(() => selected.clear());
                         }
                       } : null, danger: true)),
                     ],
@@ -1509,13 +1512,33 @@ class _ServersTabState extends State<_ServersTab> {
     );
   }
 
+  Future<void> _runBatch(Future<void> Function() action, {String? successText, bool prunePrivacySelection = false}) async {
+    if (_batchBusy) return;
+    setState(() => _batchBusy = true);
+    try {
+      await action();
+      if (!mounted) return;
+      setState(() {
+        if (prunePrivacySelection && state.cfg.preferences.srvHidePrivacy) {
+          final hiddenIds = state.cfg.mediaServers.where((m) => m.privacy).map((m) => m.id).toSet();
+          selected.removeWhere(hiddenIds.contains);
+        }
+      });
+      if (successText != null && context.mounted) showVinToast(context, successText);
+    } catch (e) {
+      if (mounted && context.mounted) showVinToast(context, '操作失败：$e', error: true);
+    } finally {
+      if (mounted) setState(() => _batchBusy = false);
+    }
+  }
+
   Widget _batchBtn(String label, Future<void> Function()? onTap, {bool danger = false}) {
     return Material(
-      color: danger ? VidColors.danger.withValues(alpha: 0.16) : VidColors.accent.withValues(alpha: onTap == null ? 0.06 : 0.2),
+      color: danger ? VidColors.danger.withValues(alpha: 0.16) : VidColors.accent.withValues(alpha: (onTap == null || _batchBusy) ? 0.06 : 0.2),
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: onTap == null ? null : () { onTap(); },
+        onTap: (onTap == null || _batchBusy) ? null : () { onTap(); },
         child: Container(
           height: 36,
           alignment: Alignment.center,
@@ -1538,14 +1561,22 @@ class _ServersTabState extends State<_ServersTab> {
             color: const Color(0xF2282A2E),
             elevation: 18,
             borderRadius: BorderRadius.circular(16),
-            child: StatefulBuilder(builder: (c, setLocal) => ClipRRect(borderRadius: BorderRadius.circular(16), child: builder(c, setLocal))),
+            child: StatefulBuilder(
+              builder: (c, setLocal) => ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height - 110),
+                  child: SingleChildScrollView(child: builder(c, setLocal)),
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _menuItem(BuildContext context, {required IconData icon, required String label, VoidCallback? onTap, Widget? trailing, bool switchMode = false, bool switchVal = false}) {
+  Widget _menuItem(BuildContext context, {required IconData icon, required String label, VoidCallback? onTap, bool switchMode = false, bool switchVal = false}) {
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -1606,7 +1637,7 @@ class _ServersTabState extends State<_ServersTab> {
   }
 
   // 右上角「···」七项菜单（编辑 / 排序 / 获取云端影视服务器 / 刷新详情数据 / 显示 - 详细或简洁 / 隐藏观看时间 / 隐藏隐私服务器）
-  Future<void> _showPageMenu(List<MediaServer> servers, String activeId) async {
+  Future<void> _showPageMenu() async {
     await _showTopMenuSheet(
       builder: (ctx, setLocal) {
         final prefs = state.cfg.preferences;
@@ -1626,16 +1657,32 @@ class _ServersTabState extends State<_ServersTab> {
             Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
             _menuItem(ctx, icon: Icons.cloud_download_outlined, label: '获取云端影视服务器', onTap: () async {
               Navigator.pop(ctx);
+              if (!state.loggedIn) {
+                showVinToast(context, '请先登录账号后再获取云端服务器配置', error: true);
+                return;
+              }
+              if (state.syncing) {
+                showVinToast(context, '正在同步云端配置，请稍候…');
+                return;
+              }
               showVinToast(context, '正在从云端获取服务器配置…');
               final ok = await state.pullCloud();
-              if (mounted) showVinToast(context, ok ? '已从云端获取影视服务器配置' : '获取失败：请检查是否已登录或云端暂无配置', error: !ok);
+              if (mounted) showVinToast(context, ok ? '已从云端获取影视服务器配置' : '获取失败：请检查网络或云端配置状态', error: !ok);
             }),
             Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
             _menuItem(ctx, icon: Icons.refresh_rounded, label: '刷新详情数据', onTap: () async {
               Navigator.pop(ctx);
+              if (state.importing) {
+                showVinToast(context, '已有刷新任务正在进行，请稍候…');
+                return;
+              }
               showVinToast(context, '正在刷新全部影视服务器…');
-              final r = await state.refreshAllServers();
-              if (mounted) showVinToast(context, '刷新完成：成功 ${r.ok}/${r.total} 台服务器');
+              try {
+                final r = await state.refreshAllServers();
+                if (mounted) showVinToast(context, '刷新完成：成功 ${r.ok}/${r.total} 台服务器');
+              } catch (e) {
+                if (mounted) showVinToast(context, e is StateError ? e.message : '刷新中断：$e', error: true);
+              }
             }),
             Divider(height: 1, thickness: 0.6, color: Colors.white.withValues(alpha: 0.07)),
             _menuItem(ctx, icon: Icons.view_agenda_outlined, label: '显示 - ${detail ? '详细' : '简洁'}', onTap: () async {
@@ -1650,7 +1697,12 @@ class _ServersTabState extends State<_ServersTab> {
               if (mounted) setState(() {});
             }),
             _menuItem(ctx, icon: Icons.privacy_tip_outlined, label: '隐藏隐私服务器', switchMode: true, switchVal: prefs.srvHidePrivacy, onTap: () async {
-              await state.updatePreferences((p) => p.srvHidePrivacy = !p.srvHidePrivacy);
+              final next = !prefs.srvHidePrivacy;
+              if (next) {
+                final privacyIds = state.cfg.mediaServers.where((m) => m.privacy).map((m) => m.id).toSet();
+                setState(() => selected.removeWhere(privacyIds.contains));
+              }
+              await state.updatePreferences((p) => p.srvHidePrivacy = next);
               setLocal(() {});
               if (mounted) setState(() {});
             }),
@@ -1734,7 +1786,7 @@ class _ServersTabState extends State<_ServersTab> {
         }
       }),
       _SheetAction(icon: Icons.play_circle_outline_rounded, title: '设为当前启用来源', onTap: () async {
-        await state.updatePreferences((p) => p.sourceFilter = 'server:${ms.id}');
+        await state.updatePreferences((p) => p.srvActiveServer = ms.id);
         if (mounted) showVinToast(context, '已将「${serverDisplayName(ms)}」设为当前启用服务器');
       }),
       _SheetAction(
@@ -1869,10 +1921,12 @@ class _ServerCard extends StatelessWidget {
                   ),
                   if ((server.privacy && !active) || watchText.isNotEmpty) ...[
                     const SizedBox(width: 6),
-                    Text(server.privacy && !active ? '隐私' : watchText, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    Flexible(
+                      child: Text(server.privacy && !active ? '隐私' : watchText, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             color: server.privacy && !active ? const Color(0xFF7CE3AE) : p.muted,
                             fontSize: 11, fontWeight: FontWeight.w500)),
+                    ),
                   ],
                 ],
               ),

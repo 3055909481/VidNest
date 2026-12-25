@@ -373,6 +373,7 @@ class VidNestAppState extends ChangeNotifier {
   }
 
   Future<ImportOutcome> refreshServer(MediaServer ms) async {
+    if (importing) throw StateError('已有媒体库刷新任务正在进行，请稍候');
     importing = true;
     importStep = '正在刷新「${serverDisplayName(ms)}」…';
     notifyListeners();
@@ -398,6 +399,7 @@ class VidNestAppState extends ChangeNotifier {
   Future<void> deleteServer(String id) async {
     cfg.mediaServers.removeWhere((m) => m.id == id);
     cfg.libraryIndex.removeWhere((x) => x.sourceId == 'server:$id');
+    if (cfg.preferences.srvActiveServer == id) cfg.preferences.srvActiveServer = '';
     await _persist();
     notifyListeners();
     unawaited(_syncQuietly(['media_servers', 'library_index']));
@@ -439,10 +441,11 @@ class VidNestAppState extends ChangeNotifier {
   /// 批量删除服务器及其导入的影片条目
   Future<void> deleteServers(List<String> ids) async {
     final set = ids.toSet();
+    if (set.isEmpty) return;
     cfg.mediaServers.removeWhere((m) => set.contains(m.id));
     cfg.libraryIndex.removeWhere((x) => x.sourceId.startsWith('server:') && set.contains(x.sourceId.substring(7)));
-    if (set.contains(cfg.preferences.sourceFilter.replaceFirst('server:', ''))) {
-      cfg.preferences.sourceFilter = '';
+    if (set.contains(cfg.preferences.srvActiveServer)) {
+      cfg.preferences.srvActiveServer = '';
     }
     await _persist();
     notifyListeners();
@@ -461,13 +464,16 @@ class VidNestAppState extends ChangeNotifier {
 
   /// 批量刷新所有启用的影视服务器，返回成功台数
   Future<({int ok, int total})> refreshAllServers() async {
+    if (importing) throw StateError('已有媒体库刷新任务正在进行，请稍候');
     final list = cfg.mediaServers.where((m) => m.enabled).toList();
     var ok = 0;
     for (final ms in list) {
       try {
         await refreshServer(ms);
         ok++;
-      } catch (_) { /* 单台失败不影响其他台 */ }
+      } on StateError {
+        rethrow; // 外部并发刷新占用锁时中止批量，避免穿插跳过误导用户
+      } catch (_) { /* 单台网络/解析失败不影响其他台 */ }
     }
     return (ok: ok, total: list.length);
   }

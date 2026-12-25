@@ -25,7 +25,7 @@ Future<VidNestAppState> _pumpServers(WidgetTester tester, {Size size = const Siz
     _ms('m6', 'Aetrix'),
     _ms('m7', '有趣的灵魂'),
   ]);
-  await state.updatePreferences((p) => p.sourceFilter = 'server:m2');
+  await state.updatePreferences((p) => p.srvActiveServer = 'm2');
   await tester.pumpWidget(VidNestApp(state: state));
   await tester.pumpAndSettle();
   await tester.tap(find.text('服务器').last);

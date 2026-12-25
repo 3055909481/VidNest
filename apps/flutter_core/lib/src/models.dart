@@ -404,7 +404,7 @@ class Preferences {
   bool srvViewDetail; // 详细模式（false 为简洁模式）
   bool srvHideWatchTime; // 隐藏观看时间
   bool srvHidePrivacy; // 隐藏隐私服务器
-  String sourceFilter; // 当前启用的来源（'server:<id>' 为指定服务器，与 Web 端互通）
+  String srvActiveServer; // 服务器卡片高亮的当前启用服务器 id（独立于桌面 Web 的首页来源过滤字段）
 
   Preferences({
     this.theme = 'dark',
@@ -428,7 +428,7 @@ class Preferences {
     this.srvViewDetail = true,
     this.srvHideWatchTime = false,
     this.srvHidePrivacy = false,
-    this.sourceFilter = '',
+    this.srvActiveServer = '',
   });
 
   factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
@@ -453,7 +453,7 @@ class Preferences {
         srvViewDetail: asBool(j['srvViewDetail'], true),
         srvHideWatchTime: asBool(j['srvHideWatchTime'], false),
         srvHidePrivacy: asBool(j['srvHidePrivacy'], false),
-        sourceFilter: str(j['sourceFilter'], ''),
+        srvActiveServer: str(j['srvActiveServer'], ''),
       );
 
   Map<String, dynamic> toJson() => {
@@ -478,7 +478,7 @@ class Preferences {
         'srvViewDetail': srvViewDetail,
         'srvHideWatchTime': srvHideWatchTime,
         'srvHidePrivacy': srvHidePrivacy,
-        'sourceFilter': sourceFilter,
+        'srvActiveServer': srvActiveServer,
       };
 }
 
