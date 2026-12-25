@@ -10,8 +10,13 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-/// App 入口在 runApp 前调用一次：初始化 libmpv 内核。
+bool _vidPlayerInited = false;
+
+/// 初始化 libmpv 内核（幂等）。可在首帧后后台预热，也会在首次打开播放器前兜底调用，
+/// 避免在 runApp 之前同步加载数十 MB native 库卡死启动画面。
 void initVidPlayer() {
+  if (_vidPlayerInited) return;
+  _vidPlayerInited = true;
   MediaKit.ensureInitialized();
 }
 
@@ -91,6 +96,7 @@ class VidPlayerController extends ValueNotifier<VidPlayerValue> {
     double rate = 1,
     double volume = 1,
   }) async {
+    initVidPlayer();
     final player = Player();
     final video = VideoController(player);
     final controller = VidPlayerController._(player, video);

@@ -605,6 +605,7 @@ class AuthUser {
   const AuthUser({required this.id, required this.username, required this.role});
   factory AuthUser.fromJson(Map<String, dynamic> j) =>
       AuthUser(id: str(j['id']), username: str(j['username']), role: str(j['role'], 'member'));
+  Map<String, dynamic> toJson() => {'id': id, 'username': username, 'role': role};
 }
 
 class AuthTokens {

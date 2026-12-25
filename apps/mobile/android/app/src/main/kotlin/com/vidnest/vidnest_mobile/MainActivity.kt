@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
             try {
                 when (call.method) {
                     "cacheDir" -> result.success(cacheDir.absolutePath)
+                    "filesDir" -> result.success(filesDir.absolutePath)
                     "canRequestPackageInstalls" -> result.success(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) packageManager.canRequestPackageInstalls() else true
                     )

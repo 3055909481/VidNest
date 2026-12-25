@@ -35,6 +35,9 @@ class VidNestAppState extends ChangeNotifier {
   bool importing = false;
   String? importStep;
   Timer? _saveTimer;
+  Timer? _sessionRetryTimer;
+  Future<void>? _initFuture;
+  bool _disposed = false;
 
   VidNestAppState({
     required this.storage,
@@ -46,6 +49,10 @@ class VidNestAppState extends ChangeNotifier {
         servers = servers ?? HttpMediaServerGateway(),
         storageGateway = storageGateway ?? HttpStorageGateway() {
     this.api.baseUrl = storage.serverUrl.isNotEmpty ? storage.serverUrl : defaultServerBase;
+    // 任意请求内部触发 refresh 换得新令牌后立即持久化，避免 refresh token 轮换后本地仍是旧令牌
+    this.api.onTokensRefreshed = (t) {
+      unawaited(storage.saveTokens(t));
+    };
     updater = AppUpdateController(isTv: isTv);
   }
 
@@ -55,23 +62,62 @@ class VidNestAppState extends ChangeNotifier {
 
   bool get loggedIn => user != null;
 
-  Future<void> init() async {
-    cfg = storage.loadConfig();
-    final tokens = storage.loadTokens();
+  /// 幂等启动：防止测试或外层 Widget 重复调用 init 导致重复拉取/覆盖配置
+  Future<void> init() => _initFuture ??= _doInit();
+
+  Future<void> _doInit() async {
+    // 本地配置与令牌读取（大索引文件在后台 isolate 解码），不等待任何网络请求即展示首页
+    cfg = await storage.loadConfigAsync();
+    final tokens = await storage.loadTokensAsync();
     if (tokens != null) {
       api.tokens = tokens;
-      try {
-        user = await api.me();
-      } catch (_) {
-        // 离线或令牌过期时保持游客模式；不阻塞启动
-        if (api.tokens == null) await storage.saveTokens(null);
-      }
+      user = storage.loadAuthUser(); // 先用本地缓存账号立即恢复登录态展示，后台再校验/换新
     }
     ready = true;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
+
+    if (tokens != null) unawaited(_restoreSessionQuietly());
+    // 直接后台异步执行（不额外创建长延迟 Timer，避免阻塞测试假时钟；内部 HTTP 均异步不阻塞首帧）
     unawaited(_refreshServerNamesQuietly());
     // 启动后台检查更新（开发版自动跳过；发现新版本由确认弹窗等待用户确认或取消）
     unawaited(updater.autoCheck());
+  }
+
+  /// 后台校验本地登录态：
+  /// - me() 内部遇到 access 过期会自动 refresh，新令牌经 onTokensRefreshed 落盘；
+  /// - 只有服务端明确拒绝 refresh（硬 401/403，api.tokens 被清空）才删除本地登录态；
+  /// - 网络超时/服务暂不可达保留令牌与缓存用户并稍后重试，绝不清空登录。
+  Future<void> _restoreSessionQuietly() async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (_disposed || api.tokens == null) return;
+      try {
+        final u = await api.me();
+        if (_disposed) return;
+        user = u;
+        final curTokens = api.tokens;
+        if (curTokens != null) await storage.saveTokens(curTokens);
+        await storage.saveAuthUser(u);
+        if (!_disposed) notifyListeners();
+        return;
+      } catch (_) {
+        if (api.tokens == null) {
+          user = null;
+          await storage.saveTokens(null);
+          await storage.saveAuthUser(null);
+          if (!_disposed) notifyListeners();
+          return;
+        }
+        if (attempt == 0) {
+          final c = Completer<void>();
+          _sessionRetryTimer?.cancel();
+          _sessionRetryTimer = Timer(const Duration(seconds: 4), () {
+            if (!c.isCompleted) c.complete();
+          });
+          await c.future;
+          if (_disposed) return;
+        }
+      }
+    }
   }
 
   /// 启动时后台同步服务器真实名称（轻量：只读 Public / identity）：修正旧缓存名与表情大小写差异，不重读媒体库
@@ -132,8 +178,9 @@ class VidNestAppState extends ChangeNotifier {
         .where((m) => m.enabled && ids.contains(m.id))
         .toList();
     if (targets.isEmpty) return;
-    // 延迟到首屏渲染后再后台重读，启动不卡
-    await Future<void>.delayed(const Duration(milliseconds: 900));
+    // 延迟到首屏充分稳定后再后台重读（targets 为空时不产生延迟定时器），避免刚进软件就全量拉库抢资源
+    await Future<void>.delayed(const Duration(milliseconds: 2000));
+    if (_disposed) return;
     var allOk = true;
     for (final ms in targets) {
       try {
@@ -167,6 +214,7 @@ class VidNestAppState extends ChangeNotifier {
     api.tokens = res.tokens;
     user = res.user;
     await storage.saveTokens(res.tokens);
+    await storage.saveAuthUser(res.user);
     notifyListeners();
     try {
       await api.registerDevice(storage.deviceId, deviceName, defaultTargetPlatform.name);
@@ -184,6 +232,7 @@ class VidNestAppState extends ChangeNotifier {
     api.tokens = res.tokens;
     user = res.user;
     await storage.saveTokens(res.tokens);
+    await storage.saveAuthUser(res.user);
     notifyListeners();
     await pushCloud(syncKeys);
   }
@@ -220,17 +269,20 @@ class VidNestAppState extends ChangeNotifier {
       _quickConnect.quickConnectAuthenticate(draft, secret);
 
   Future<void> logout({bool silent = false}) async {
-    await api.logout();
+    // 先同步发出服务端登出请求（内部已捕获网络错误），同时立即清理本地登录态，弱网/离线也不卡住退出
+    final remote = api.logout();
     api.tokens = null;
     user = null;
     await storage.saveTokens(null);
-    if (!silent) notifyListeners();
+    await storage.saveAuthUser(null);
+    unawaited(remote);
+    if (!silent && !_disposed) notifyListeners();
   }
 
   // ---------- 配置持久化 ----------
-  Future<void> _persist() async {
+  Future<void> _persist({bool libraryChanged = false}) async {
     try {
-      await storage.saveConfig(cfg);
+      await storage.saveConfig(cfg, libraryChanged: libraryChanged);
     } catch (_) {
       // 本地写入失败不影响内存态使用
     }
@@ -252,7 +304,7 @@ class VidNestAppState extends ChangeNotifier {
       for (final row in rows) {
         applyRemoteConfig(cfg, row);
       }
-      await _persist();
+      await _persist(libraryChanged: true);
       // 云端旧配置可能覆盖本地已修正的服务器名 / 分类字段：拉取后再次轻量同步
       unawaited(_refreshServerNamesQuietly());
       unawaited(_refreshLegacyCategoriesQuietly());
@@ -349,7 +401,7 @@ class VidNestAppState extends ChangeNotifier {
         ...cfg.libraryIndex.where((x) => x.sourceId != 'server:$id'),
         ...imported.items,
       ];
-      await _persist();
+      await _persist(libraryChanged: true);
       importStep = null;
       notifyListeners();
       unawaited(_syncQuietly(['media_servers', 'library_index']));
@@ -386,7 +438,7 @@ class VidNestAppState extends ChangeNotifier {
         ...cfg.libraryIndex.where((x) => x.sourceId != 'server:${ms.id}'),
         ...imported.items,
       ];
-      await _persist();
+      await _persist(libraryChanged: true);
       unawaited(_syncQuietly(['media_servers', 'library_index']));
       return ImportOutcome(server: updated, imported: imported.items.length, warnings: imported.errors);
     } finally {
@@ -400,7 +452,7 @@ class VidNestAppState extends ChangeNotifier {
     cfg.mediaServers.removeWhere((m) => m.id == id);
     cfg.libraryIndex.removeWhere((x) => x.sourceId == 'server:$id');
     if (cfg.preferences.srvActiveServer == id) cfg.preferences.srvActiveServer = '';
-    await _persist();
+    await _persist(libraryChanged: true);
     notifyListeners();
     unawaited(_syncQuietly(['media_servers', 'library_index']));
   }
@@ -447,7 +499,7 @@ class VidNestAppState extends ChangeNotifier {
     if (set.contains(cfg.preferences.srvActiveServer)) {
       cfg.preferences.srvActiveServer = '';
     }
-    await _persist();
+    await _persist(libraryChanged: true);
     notifyListeners();
     unawaited(_syncQuietly(['media_servers', 'library_index', 'preferences']));
   }
@@ -507,7 +559,7 @@ class VidNestAppState extends ChangeNotifier {
     } else {
       cfg.fileSources.add(source);
     }
-    await _persist();
+    await _persist(libraryChanged: true);
     notifyListeners();
     unawaited(_syncQuietly(['file_sources', 'library_index']));
     return (source: source, scanned: scanned, scannedOk: scannedOk);
@@ -525,7 +577,7 @@ class VidNestAppState extends ChangeNotifier {
         ...cfg.libraryIndex.where((x) => x.sourceId != s.id),
         ...items,
       ];
-      await _persist();
+      await _persist(libraryChanged: true);
       unawaited(_syncQuietly(['library_index']));
       return items.length;
     } finally {
@@ -538,7 +590,7 @@ class VidNestAppState extends ChangeNotifier {
   Future<void> deleteSource(String id) async {
     cfg.fileSources.removeWhere((s) => s.id == id);
     cfg.libraryIndex.removeWhere((x) => x.sourceId == id);
-    await _persist();
+    await _persist(libraryChanged: true);
     notifyListeners();
     unawaited(_syncQuietly(['file_sources', 'library_index']));
   }
@@ -605,7 +657,7 @@ class VidNestAppState extends ChangeNotifier {
 
   Future<void> clearCache() async {
     cfg.libraryIndex = [];
-    await _persist();
+    await _persist(libraryChanged: true);
     notifyListeners();
     unawaited(_syncQuietly(['library_index']));
   }
@@ -646,7 +698,9 @@ class VidNestAppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _saveTimer?.cancel();
+    _sessionRetryTimer?.cancel();
     updater.dispose();
     super.dispose();
   }
