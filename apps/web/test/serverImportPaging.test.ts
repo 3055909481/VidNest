@@ -14,10 +14,10 @@ fs.mkdirSync(cacheRoot, { recursive: true })
 const tmp = fs.mkdtempSync(path.join(cacheRoot, 'vn-paging-test-'))
 const entryFile = path.join(tmp, 'entry.ts')
 // entry.ts 位于 node_modules/.cache/<tmp>/，相对回溯三级到达 apps/web，再进 src
-fs.writeFileSync(entryFile, `export { serverItems } from '../../../src/connectors.ts'; export { importServerLibrary } from '../../../src/serverLibrary.ts';`)
+fs.writeFileSync(entryFile, `export { serverItems, serverFolders } from '../../../src/connectors.ts'; export { importServerLibrary } from '../../../src/serverLibrary.ts'; export { mergeServerItemsDelta } from '../../../src/deltaSync.ts';`)
 const outFile = path.join(tmp, 'bundle.mjs')
 await build({ entryPoints: [entryFile], bundle: true, format: 'esm', platform: 'node', outfile: outFile, logLevel: 'silent', external: ['@tauri-apps/plugin-http'] })
-const { serverItems, importServerLibrary } = await import(pathToFileURL(outFile).href)
+const { serverItems, serverFolders, importServerLibrary, mergeServerItemsDelta } = await import(pathToFileURL(outFile).href)
 import type { MediaServer } from '../src/config.ts'
 
 function listen(srv: http.Server): Promise<number> {
@@ -166,5 +166,60 @@ test('多服务器同时并行同步不挤爆：3 台同时拉取时全局在飞
     perServerMax.forEach((m, idx) => assert.ok(m <= 4, `第 ${idx} 台单机并发峰值应 ≤4（实测 ${m}）`))
   } finally {
     await Promise.all(servers.map(({ srv }) => close(srv)))
+  }
+})
+
+test('媒体库恢复：优先用 /UserViews 库列表（过滤播放列表）；单库持续 503 时合并不丢该媒体库', async () => {
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url || '/', 'http://localhost')
+    res.setHeader('Content-Type', 'application/json')
+    const send = (code: number, obj: unknown) => { res.statusCode = code; res.end(JSON.stringify(obj)) }
+    if (u.pathname === '/System/Info/Public' || u.pathname === '/System/Info' || u.pathname === '/System/Configuration') {
+      return send(200, { ServerName: 'Mock', Version: '4.8' })
+    }
+    if (u.pathname === '/Users/Me') return send(200, { Id: 'u-1' })
+    if (u.pathname === '/UserViews') {
+      return send(200, { Items: [
+        { Id: 'V1', Name: '华语电影', CollectionType: 'movies' },
+        { Id: 'V2', Name: '欧美电影', CollectionType: 'movies' },
+        { Id: 'V3', Name: '海外剧库', CollectionType: 'tvshows' },
+        { Id: 'V4', Name: '动画电影', CollectionType: 'movies' },
+        { Id: 'V5', Name: '纪录片库', CollectionType: 'movies' },
+        { Id: 'V9', Name: '播放列表', CollectionType: 'playlists' },
+      ] })
+    }
+    if (u.pathname === '/Library/MediaFolders') return send(200, { Items: [{ Id: 'P1', Name: '物理根目录' }] })
+    if (u.pathname === '/Items') {
+      const pid = u.searchParams.get('ParentId') || ''
+      if (pid === 'V3') return send(503, { error: 'temporarily overloaded' })
+      return send(200, { Items: [
+        { Id: pid + '-a', Type: 'Movie', Name: pid + '片1', Genres: ['动作'] },
+        { Id: pid + '-b', Type: 'Movie', Name: pid + '片2', Genres: ['剧情'] },
+      ], TotalRecordCount: 2 })
+    }
+    return send(404, { error: 'not found' })
+  })
+  const port = await listen(srv)
+  try {
+    const ms: MediaServer = {
+      id: 'srv-mock-userviews-recover', name: 'MockViews', kind: 'emby', host: '127.0.0.1', port, scheme: 'http',
+      token: 'tok-uv', sync_enabled: true, addedAt: 1,
+    }
+    const r = await importServerLibrary(ms)
+    assert.equal(r.folders, 5, '5 个真实媒体库（播放列表已过滤）')
+    assert.equal(r.errors.length, 1, '仅 V3 海外剧库持续 503 失败一次')
+    assert.equal(r.items.length, 8, '其余 4 个库各 2 部全部导入')
+
+    // 模拟本地此前已缓存过「海外剧库」的 2 部影片：complete=false 增量合并后失败库旧条目保留，不丢分类
+    const oldV3 = [
+      { id: 'server:ms:old1', sourceId: 'server:ms', path: 'old1', name: 'old1.mkv', kind: 'movie', title: '旧海外剧1', libraryName: '海外剧库', addedAt: 1 },
+      { id: 'server:ms:old2', sourceId: 'server:ms', path: 'old2', name: 'old2.mkv', kind: 'movie', title: '旧海外剧2', libraryName: '海外剧库', addedAt: 1 },
+    ]
+    const freshWithSource = r.items.map((x: { id?: string; path: string }) => ({ ...x, id: 'server:ms:' + x.path, sourceId: 'server:ms' }))
+    const merged = mergeServerItemsDelta(oldV3, freshWithSource, 'server:ms', !r.errors.length)
+    const names = new Set(merged.items.map((x: { libraryName?: string }) => x.libraryName))
+    assert.deepEqual([...names].sort(), ['动画电影', '华语电影', '欧美电影', '海外剧库', '纪录片库'], '合并后服务器 5 个媒体库一个不少')
+  } finally {
+    await close(srv)
   }
 })

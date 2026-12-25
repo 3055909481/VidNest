@@ -127,7 +127,7 @@ test('buildGenreRows：无任何 genres 时回退 电影 / 电视剧，空列表
   assert.deepEqual(buildGenreRows([]), [])
 })
 
-test('buildCategoryRows：Emby 多媒体库名与类型 genres 分类并存展示，不再因多个库吞掉类型分类', () => {
+test('buildCategoryRows：只要存在 libraryName 就全部按媒体库分类，不混入剧情/动作等 genres 行', () => {
   const items = [
     mk('m1', ['喜剧', '动作'], { libraryName: '动画电影', libraryOrder: 0 }),
     mk('m2', ['动作'], { libraryName: '动画电影', libraryOrder: 0 }),
@@ -136,33 +136,31 @@ test('buildCategoryRows：Emby 多媒体库名与类型 genres 分类并存展�
     mk('s2', ['悬疑'], { kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', season: 1, episode: 2, libraryName: '国产剧', libraryOrder: 2 }),
   ]
   const rows = buildCategoryRows(items)
-  assert.deepEqual(rows.slice(0, 3).map((r) => r.name), ['动画电影', '华语电影', '国产剧'])
-  assert.ok(rows.slice(0, 3).every((r) => r.source === 'library'))
+  assert.deepEqual(rows.map((r) => r.name), ['动画电影', '华语电影', '国产剧'])
+  assert.ok(rows.every((r) => r.source === 'library'), '有媒体库归属时全部分类行均为 library')
+  assert.equal(rows.length, 3, '不得追加剧情/动作/悬疑等 genres 行')
   assert.equal(rows[2].items.length, 1)
-  const genreRows = rows.filter((r) => r.source === 'genre')
-  assert.ok(genreRows.some((r) => r.name === '动作') && genreRows.some((r) => r.name === '悬疑'), '多媒体库下也应包含动作/悬疑等类型分类')
   assert.equal(categoryBrowseItems(items, '华语电影', 'library').length, 1)
   assert.equal(categoryBrowseItems(items, '国产剧', 'library').length, 1)
-  assert.equal(buildCategoryRows(items, 2).filter((r) => r.source === 'genre').length <= 2, true)
+  // 单个媒体库也直接返回该库，而不是回退 genres
+  const single = buildCategoryRows([mk('a', ['动作'], { libraryName: '欧美电影' })])
+  assert.deepEqual(single.map((r) => r.name), ['欧美电影'])
+  assert.equal(single[0].source, 'library')
 })
 
-test('buildCategoryRows：单库 / 无库时先回退标签（过滤技术标签）再回退 genres', () => {
-  const tagged = [
-    mk('a', ['剧情'], { libraryName: '电影', tags: ['华语电影', '4K'] }),
-    mk('b', ['动作'], { libraryName: '电影', tags: ['华语电影', '4K'] }),
-    mk('c', ['动画'], { libraryName: '电影', tags: ['动画电影', '杜比'] }),
-    mk('d', ['动画'], { libraryName: '电影', tags: ['动画电影'] }),
+test('buildCategoryRows：完全没有 libraryName 时才回退标签（过滤技术标签）或 genres', () => {
+  const taggedNoLib = [
+    mk('a', ['剧情'], { tags: ['华语电影', '4K'] }),
+    mk('b', ['动作'], { tags: ['华语电影', '4K'] }),
+    mk('c', ['动画'], { tags: ['动画电影', '杜比'] }),
+    mk('d', ['动画'], { tags: ['动画电影'] }),
   ]
-  const rows = buildCategoryRows(tagged)
-  assert.deepEqual(rows.map((r) => r.name).sort(), ['动画电影', '华语电影'])
-  assert.ok(rows.every((r) => r.source === 'tag'))
-  assert.equal(categoryBrowseItems(tagged, '动画电影', 'tag').length, 2)
-  // 标签不足 2 类 → 回退 genres
-  const plain = [
-    mk('x', ['动画'], { libraryName: '电影' }),
-    mk('y', ['纪录片'], { libraryName: '电影' }),
-  ]
-  const genreRows = buildCategoryRows(plain)
+  const tagRows = buildCategoryRows(taggedNoLib)
+  assert.deepEqual(tagRows.map((r) => r.name).sort(), ['动画电影', '华语电影'])
+  assert.ok(tagRows.every((r) => r.source === 'tag'))
+  assert.equal(categoryBrowseItems(taggedNoLib, '动画电影', 'tag').length, 2)
+  const plainNoLib = [mk('x', ['动画']), mk('y', ['纪录片'])]
+  const genreRows = buildCategoryRows(plainNoLib)
   assert.deepEqual(genreRows.map((r) => r.name), ['动画', '纪录片'])
   assert.ok(genreRows.every((r) => r.source === 'genre'))
 })

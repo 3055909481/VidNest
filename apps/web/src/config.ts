@@ -150,7 +150,7 @@ export interface ClientConfig {
 
 const STORAGE_KEY = 'vidnest-client-config'
 /** 媒体库缓存结构版本：升级后旧缓存缺 libraryName / backdrop 时自动后台重读一次（成功才记版本） */
-export const LIB_META_SCHEMA = 2
+export const LIB_META_SCHEMA = 3
 export const META_SCHEMA_KEY = 'vidnest-meta-schema'
 /**
  * 媒体库索引分片存储：主配置保持小巧（源 / 服务器 / 偏好 / 进度），

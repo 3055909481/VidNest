@@ -146,4 +146,63 @@ void main() {
     expect(state.cfg.versions['media_servers'], 2);
     state.dispose();
   });
+  _runPartialImportTests();
+}
+
+class _FlakyLibraryGateway implements MediaServerGateway {
+  bool failBigLib = true;
+  @override
+  Future<ServerProbeInfo> test(MediaServer ms) async => const ServerProbeInfo(protocol: 'emby', product: 'Emby', version: '4.8', serverName: 'Mock', folders: 2, protocolInfo: 'Emby');
+  @override
+  Future<LibraryImport> importLibrary(MediaServer ms) async {
+    final libA = [
+      LibraryItem(id: 'a1', sourceId: 'server:${ms.id}', path: 'a1', name: 'a1', title: '小库片1', libraryName: '小动画库'),
+    ];
+    final libB = [
+      LibraryItem(id: 'b-new', sourceId: 'server:${ms.id}', path: 'b-new', name: 'b', title: '大库新片', libraryName: '大海外库'),
+    ];
+    if (failBigLib) {
+      return LibraryImport(
+        server: ms,
+        items: libA,
+        errors: const ['大海外库：连接超时'],
+        failedFolderNames: const ['大海外库'],
+      );
+    }
+    return LibraryImport(server: ms, items: [...libA, ...libB]);
+  }
+  @override
+  Future<StreamTicket> streamTicket(MediaServer ms, LibraryItem item) async => StreamTicket(url: 'http://x/${item.id}');
+}
+
+void _runPartialImportTests() {
+  test('refreshServer 部分媒体库超时失败：保留失败媒体库旧条目并落盘；完整成功后正常更新', () async {
+    final storage = AppStorage(MemoryStore());
+    final gw = _FlakyLibraryGateway();
+    final state = VidNestAppState(storage: storage, servers: gw, storageGateway: FakeStorageGateway());
+    await state.init();
+    final ms = MediaServer(id: 'ms1', name: 'Emby', kind: ServerKind.emby, host: '127.0.0.1', port: 8096, scheme: 'http', enabled: true);
+    state.cfg.mediaServers.add(ms);
+    // 预先缓存了小动画库与大海外库两个媒体库
+    state.cfg.libraryIndex.addAll([
+      LibraryItem(id: 'a-old', sourceId: 'server:ms1', path: 'a-old', name: 'a-old', title: '旧小库片', libraryName: '小动画库'),
+      LibraryItem(id: 'b-old1', sourceId: 'server:ms1', path: 'b1', name: 'b1', title: '旧大库片1', libraryName: '大海外库'),
+      LibraryItem(id: 'b-old2', sourceId: 'server:ms1', path: 'b2', name: 'b2', title: '旧大库片2', libraryName: '大海外库'),
+    ]);
+    await state.saveNow();
+
+    // 大海外库超时失败：它的旧条目绝不能被删掉
+    await state.refreshServer(ms);
+    final libs1 = state.cfg.libraryIndex.map((x) => x.libraryName).toSet();
+    expect(libs1.containsAll(['小动画库', '大海外库']), isTrue, reason: '超时失败的媒体库仍保留在列表中');
+    expect(state.cfg.libraryIndex.where((x) => x.libraryName == '大海外库').length, 2);
+    expect(storage.loadConfig().libraryIndex.where((x) => x.libraryName == '大海外库').length, 2, reason: '落盘配置同样保留大库条目');
+
+    // 后续完整刷新成功：大库按最新列表正常更新，小库替换去重不重复
+    gw.failBigLib = false;
+    await state.refreshServer(ms);
+    expect(state.cfg.libraryIndex.where((x) => x.libraryName == '大海外库').map((x) => x.id).toList(), ['b-new']);
+    expect(state.cfg.libraryIndex.length, 2, reason: '完整成功后无重复旧项残留');
+    state.dispose();
+  });
 }

@@ -449,7 +449,7 @@ void main() {
       expect(heroes.first.id, 'a1');
     });
 
-    test('buildCategoryRows：多媒体库名与类型 genres 分类并存展示，不再因多个库吞掉类型分类', () {
+    test('buildCategoryRows：有 libraryName 时全部按媒体库分类，不混入剧情/动作等 genres 行', () {
       final items = [
         mk('m1', genres: ['喜剧', '动作'], libraryName: '动画电影', libraryOrder: 0),
         mk('m2', genres: ['动作'], libraryName: '动画电影', libraryOrder: 0),
@@ -458,30 +458,30 @@ void main() {
         mk('s2', genres: ['悬疑'], kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', episode: 2, libraryName: '国产剧', libraryOrder: 2),
       ];
       final rows = buildCategoryRows(items);
-      expect(rows.take(3).map((r) => r.name).toList(), ['动画电影', '华语电影', '国产剧']);
-      expect(rows.take(3).every((r) => r.source == 'library'), isTrue);
+      expect(rows.map((r) => r.name).toList(), ['动画电影', '华语电影', '国产剧']);
+      expect(rows.every((r) => r.source == 'library'), isTrue);
+      expect(rows.length, 3, reason: '不得追加 genres 类型行');
       expect(rows[2].items.length, 1);
-      final genreNames = rows.where((r) => r.source == 'genre').map((r) => r.name).toSet();
-      expect(genreNames.containsAll(['动作', '悬疑']), isTrue);
       expect(categoryBrowseItems(items, '华语电影', source: 'library').length, 1);
       expect(categoryBrowseItems(items, '国产剧', source: 'library').length, 1);
-      final limited = buildCategoryRows(items, maxRows: 2);
-      expect(limited.where((r) => r.source == 'genre').length <= 2, isTrue);
+      final single = buildCategoryRows([mk('a', genres: ['动作'], libraryName: '欧美电影')]);
+      expect(single.map((r) => r.name).toList(), ['欧美电影']);
+      expect(single.first.source, 'library');
     });
 
-    test('buildCategoryRows：单库 / 无库先回退标签（过滤技术标签）再回退 genres', () {
-      final tagged = [
-        mk('a', genres: ['剧情'], libraryName: '电影', tags: ['华语电影', '4K']),
-        mk('b', genres: ['动作'], libraryName: '电影', tags: ['华语电影', '4K']),
-        mk('c', genres: ['动画'], libraryName: '电影', tags: ['动画电影', '杜比']),
-        mk('d', genres: ['动画'], libraryName: '电影', tags: ['动画电影']),
+    test('buildCategoryRows：完全没有 libraryName 时才回退标签（过滤技术标签）或 genres', () {
+      final taggedNoLib = [
+        mk('a', genres: ['剧情'], tags: ['华语电影', '4K']),
+        mk('b', genres: ['动作'], tags: ['华语电影', '4K']),
+        mk('c', genres: ['动画'], tags: ['动画电影', '杜比']),
+        mk('d', genres: ['动画'], tags: ['动画电影']),
       ];
-      final rows = buildCategoryRows(tagged);
+      final rows = buildCategoryRows(taggedNoLib);
       expect(rows.map((r) => r.name).toList()..sort(), ['动画电影', '华语电影']);
       expect(rows.every((r) => r.source == 'tag'), isTrue);
-      expect(categoryBrowseItems(tagged, '动画电影', source: 'tag').length, 2);
-      final plain = [mk('x', genres: ['动画'], libraryName: '电影'), mk('y', genres: ['纪录片'], libraryName: '电影')];
-      final genreRows = buildCategoryRows(plain);
+      expect(categoryBrowseItems(taggedNoLib, '动画电影', source: 'tag').length, 2);
+      final plainNoLib = [mk('x', genres: ['动画']), mk('y', genres: ['纪录片'])];
+      final genreRows = buildCategoryRows(plainNoLib);
       expect(genreRows.map((r) => r.name).toList(), ['动画', '纪录片']);
       expect(genreRows.every((r) => r.source == 'genre'), isTrue);
     });

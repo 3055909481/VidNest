@@ -91,7 +91,9 @@ class LibraryImport {
   final MediaServer server;
   final List<LibraryItem> items;
   final List<String> errors;
-  const LibraryImport({required this.server, required this.items, this.errors = const []});
+  /// 本轮拉取失败的媒体库名称：合并时据此保留这些库的历史条目，绝不因单次超时把整个库的分类弄没
+  final List<String> failedFolderNames;
+  const LibraryImport({required this.server, required this.items, this.errors = const [], this.failedFolderNames = const []});
 }
 
 class MediaFolder {
@@ -190,7 +192,8 @@ class MediaServerUrls {
     final q = <String, String>{
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Episode',
-      'Fields': 'Path,MediaSources,Overview,Genres,Chapters,ProductionYear',
+      // 列表页不带 Chapters（约占总页体积 1/4），降低大库分页超时/503 概率；字幕与播放地址仍由 MediaSources 保留
+      'Fields': 'Path,MediaSources,Overview,Genres,Tags,ProductionYear',
       'Limit': '$limit',
       'StartIndex': '$start',
       if (parentId != null && parentId.isNotEmpty) 'ParentId': parentId,
@@ -372,22 +375,40 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     final seen = <String>{};
     final items = <LibraryItem>[];
     final errors = <String>[];
+    final failedFolderNames = <String>[];
     final folders = ctx.folders.isEmpty ? [const MediaFolder('', '')] : ctx.folders;
-    for (var fi = 0; fi < folders.length; fi++) {
-      final folder = folders[fi];
-      try {
-        final batch = ctx.protocol == 'plex'
-            ? await _fetchPlexItems(ctx, folder)
-            : await _fetchEmbyItems(ctx, folder);
-        for (final it in batch) {
+    // 各媒体库并发拉取（上限 4 路，降低大服务器多库分页往返总时长，减少单库 15s/30s 超时的概率）
+    const concurrency = 4;
+    for (var base = 0; base < folders.length; base += concurrency) {
+      final end = (base + concurrency < folders.length) ? base + concurrency : folders.length;
+      final slice = folders.sublist(base, end);
+      final batches = await Future.wait(slice.map((folder) async {
+        try {
+          final batch = ctx.protocol == 'plex'
+              ? await _fetchPlexItems(ctx, folder)
+              : await _fetchEmbyItems(ctx, folder);
+          return (ok: true, folder: folder, batch: batch);
+        } catch (e) {
+          return (ok: false, folder: folder, batch: const <LibraryItem>[]);
+        }
+      }));
+      for (final b in batches) {
+        final folder = b.folder;
+        if (!b.ok) {
+          // 记录失败的具体库名（存于 errors 供展示，failedFolderNames 供上层精确保留该库旧条目）
+          errors.add('${folder.name.isEmpty ? '默认媒体库' : folder.name}：读取超时或暂时失败');
+          failedFolderNames.add(folder.name);
+          continue;
+        }
+        for (final it in b.batch) {
           if (folder.name.isNotEmpty) {
             it.libraryName = folder.name;
-            it.libraryOrder = fi;
+            it.libraryOrder = folders.indexOf(folder);
           }
-          if (seen.add(it.id)) items.add(it);
+          if (seen.add(it.id)) {
+            items.add(it);
+          }
         }
-      } catch (e) {
-        errors.add('${folder.name.isEmpty ? '默认媒体库' : folder.name}：$e');
       }
     }
     if (items.isEmpty && errors.isNotEmpty) {
@@ -398,7 +419,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
       userId: ctx.userId,
       serverName: ctx.serverName.isNotEmpty ? ctx.serverName : ctx.server.serverName,
     );
-    return LibraryImport(server: updated, items: items, errors: errors);
+    return LibraryImport(server: updated, items: items, errors: errors, failedFolderNames: failedFolderNames);
   }
 
   // ---------- Emby / Jellyfin Quick Connect 免密登录 ----------
@@ -507,14 +528,14 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     }
   }
 
-  Future<http.Response> _send(String url, {String method = 'GET', Map<String, String> headers = const {}, Object? body}) async {
+  Future<http.Response> _send(String url, {String method = 'GET', Map<String, String> headers = const {}, Object? body, Duration timeout = const Duration(seconds: 15)}) async {
     try {
       final uri = Uri.parse(url);
       http.Response res;
       if (method == 'POST') {
-        res = await _client.post(uri, headers: headers, body: body == null ? '{}' : jsonEncode(body)).timeout(const Duration(seconds: 15));
+        res = await _client.post(uri, headers: headers, body: body == null ? '{}' : jsonEncode(body)).timeout(timeout);
       } else {
-        res = await _client.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+        res = await _client.get(uri, headers: headers).timeout(timeout);
       }
       return res;
     } on ServerException {
@@ -606,11 +627,12 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
 
     final folders = <MediaFolder>[];
     final auth = MediaServerUrls.headers(ms, token: token, deviceId: deviceId);
+    // 优先用用户实际可见的 /UserViews（与 VidHub 及用户看到的媒体库列表一致），再回退物理 /Library/MediaFolders
     final folderUrls = <String>[
-      '$base/Library/MediaFolders',
-      if (userId.isNotEmpty) '$base/Users/$userId/Views',
       if (userId.isNotEmpty) '$base/UserViews?userId=${Uri.encodeQueryComponent(userId)}',
       '$base/UserViews',
+      if (userId.isNotEmpty) '$base/Users/$userId/Views',
+      '$base/Library/MediaFolders',
     ];
     for (final url in folderUrls) {
       try {
@@ -620,6 +642,8 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
         final items = j['Items'];
         if (items is List && items.isNotEmpty) {
           for (final it in items.whereType<Map>()) {
+            final ct = str(it['CollectionType'] ?? it['collectionType']).toLowerCase();
+            if (ct == 'playlists') continue; // 播放列表不是媒体库
             final id = str(it['Id'] ?? it['id']);
             final name = str(it['Name'] ?? it['name']);
             if (id.isNotEmpty) folders.add(MediaFolder(id, name.isEmpty ? '媒体库' : name));
@@ -698,13 +722,32 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     final base = MediaServerUrls.base(ms);
     final headers = MediaServerUrls.headers(ms, token: ctx.token, deviceId: deviceId);
     final rawItems = <Map<String, dynamic>>[];
-    // 完整分页：按服务器 TotalRecordCount 拉完所有页（单页 1000），不再限制 3 页导致大库/长剧集漏集
-    const pageSize = 1000;
+    // 与 Web 对齐：单页 500 条（不带 Chapters 控制单页体积）+ 30s 分页超时 + 3 次退避重试（401/403/429 立即抛出不重试），
+    // 保证大媒体库能稳定拉满所有分页，而不是超时后整库缺失
+    const pageSize = 500;
+    Future<Map<String, dynamic>> fetchPage(String path) async {
+      Object? lastErr;
+      for (var attempt = 1; attempt <= 3; attempt++) {
+        try {
+          final r = await _send('$base$path', headers: headers, timeout: const Duration(seconds: 30));
+          if (r.statusCode == 401 || r.statusCode == 403) _fail(r, '读取影片列表');
+          return await _json(r, '读取影片列表');
+        } catch (e) {
+          lastErr = e;
+          final msg = '$e';
+          if (RegExp(r'401|403|429|未授权|令牌').hasMatch(msg)) rethrow;
+          if (attempt < 3) {
+            await Future<void>.delayed(Duration(milliseconds: attempt == 1 ? 1000 : 2200));
+          }
+        }
+      }
+      throw lastErr ?? const ServerException('分页读取失败');
+    }
+
     var start = 0;
     for (var page = 0; page < 1000; page++) {
       final path = MediaServerUrls.itemsPath(parentId: folder.id, start: start, limit: pageSize);
-      final r = await _send('$base$path', headers: headers);
-      final j = await _json(r, '读取影片列表');
+      final j = await fetchPage(path);
       final items = j['Items'];
       if (items is! List || items.isEmpty) break;
       for (final e in items.whereType<Map>()) {
@@ -726,7 +769,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
             'Recursive': 'true',
             'IncludeItemTypes': 'Series',
             'Fields': 'Genres',
-            'Limit': '$pageSize',
+            'Limit': '500',
             'StartIndex': '$seriesStart',
             if (folder.id.isNotEmpty) 'ParentId': folder.id,
           };

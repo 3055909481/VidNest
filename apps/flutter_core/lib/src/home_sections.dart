@@ -163,10 +163,9 @@ List<GenreRow> _buildTagRows(List<LibraryItem> all, int maxRows) {
   return limited.map((e) => GenreRow(e.key, e.value, source: 'tag')).toList();
 }
 
-/// 分类行（对齐 VidHub）：
-/// - 媒体库 ≥ 2 个：媒体库分类在前，genres 类型分类并存（排除与库名同名项）；
-/// - 否则标签 ≥ 2 类：按标签分行；
-/// - 否则回退真实 genres（动画 / 纪录片 / 剧情…），最后「电影 / 电视剧」。
+/// 分类行（对齐 VidHub 与服务器媒体库结构）：
+/// - 只要条目有 `libraryName`（≥1 个媒体库）：全部按媒体库分行，不混入剧情/动作等 genres 类型行；
+/// - 完全没有 `libraryName` 时才兜底：标签 ≥ 2 类按标签分行，否则回退真实 genres /「电影 / 电视剧」。
 /// 返回的 items 为该分类全量（已去重、按质量排序），展示层自行截断。
 List<GenreRow> buildCategoryRows(Iterable<LibraryItem> source, {int maxRows = 24}) {
   final all = source.toList();
@@ -185,8 +184,9 @@ List<GenreRow> buildCategoryRows(Iterable<LibraryItem> source, {int maxRows = 24
     final prev = libOrder[lib];
     if (prev == null || ord < prev) libOrder[lib] = ord;
   }
-  if (libItems.length >= 2) {
-    // 媒体库分类与 genres 类型分类并存（与 Web homeMix.buildCategoryRows 一致）：库入口在前，类型分类紧随其后
+  if (libItems.isNotEmpty) {
+    // 只要条目带有服务器媒体库归属（libraryName），首页分类全部按媒体库划分（不混入剧情/动作等 genres 类型行），
+    // 且不再截断到 12 个库，服务器本来有多少个媒体库就全部列出（最多不超过 maxRows 预算）。
     final rows = libItems.entries.map((e) {
       final list = e.value.values.toList()..sort(_cmpQuality);
       return MapEntry(e.key, list);
@@ -196,12 +196,8 @@ List<GenreRow> buildCategoryRows(Iterable<LibraryItem> source, {int maxRows = 24
         final c = oa.compareTo(ob);
         return c != 0 ? c : b.value.length.compareTo(a.value.length);
       });
-    final libNames = rows.map((e) => e.key).toSet();
-    final libLimited = rows.length > 12 ? rows.sublist(0, 12) : rows;
-    final libPart = libLimited.map((e) => GenreRow(e.key, e.value, source: 'library')).toList();
-    final gRows = buildGenreRows(all, maxRows: maxRows).where((r) => !libNames.contains(r.name)).toList();
-    final genrePart = (maxRows > 0 && gRows.length > maxRows) ? gRows.sublist(0, maxRows) : gRows;
-    return [...libPart, ...genrePart];
+    final limited = (maxRows > 0 && rows.length > maxRows) ? rows.sublist(0, maxRows) : rows;
+    return [for (final e in limited) GenreRow(e.key, e.value, source: 'library')];
   }
   final tagRows = _buildTagRows(all, maxRows);
   if (tagRows.length >= 2) return tagRows;

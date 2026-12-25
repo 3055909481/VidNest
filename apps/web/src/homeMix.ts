@@ -1,7 +1,6 @@
 // 首页分类行与选片：
-// 1. 优先按「媒体库」分行（Emby/Jellyfin 的 Views/媒体库、Plex 的 libraries，即 VidHub 首页的 动画电影 / 华语电影 / 国产剧 等）；
-// 2. 只有一个/没有媒体库时，用服务器标签（Emby Tags / Plex Label，过滤画质/字幕等技术标签）分行；
-// 3. 仍不足时回退到条目自带的真实 genres 聚合，最后才回退「电影 / 电视剧」。
+// 1. 只要有「媒体库」归属（libraryName ≥ 1 个，Emby/Jellyfin Views、Plex libraries）：全部按媒体库分行，不混入 genres 类型；
+// 2. 完全没有媒体库归属时才兜底：服务器标签（Emby Tags / Plex Label，过滤画质/字幕技术标签）或真实 genres，最后「电影 / 电视剧」。
 // 剧集按剧（showId / 剧名）去重，一部剧在分类行与全量页只出现一张卡。
 import type { LibraryItem } from './config'
 
@@ -129,10 +128,9 @@ function buildTagRows(items: LibraryItem[], maxRows: number): GenreRow[] {
 }
 
 /**
- * 首页分类行（对齐 VidHub）：
- * - 媒体库 ≥ 2 个（如 动画电影 / 华语电影 / 外语电影 / 国产剧 / 欧美剧）：一库一行，按库顺序；
- * - 否则标签 ≥ 2 类：按标签分行；
- * - 否则回退真实 genres（动画 / 纪录片 / 剧情…），最后「电影 / 电视剧」。
+ * 首页分类行（严格按服务器媒体库划分）：
+ * - 只要条目带有 `libraryName`（≥1 个媒体库，如 动画电影 / 华语电影 / 国产剧）：全部按媒体库分行，按服务器库顺序排列，不混入剧情/动作等 genres 类型行；
+ * - 仅当所有条目都没有 `libraryName` 时才兜底：标签 ≥ 2 类按标签分行，否则回退真实 genres /「电影 / 电视剧」。
  * 返回的 items 为该分类全量（已去重、按质量排序），展示层自行截断。
  */
 export function buildCategoryRows(items: LibraryItem[], maxRows = 24): GenreRow[] {
@@ -149,17 +147,13 @@ export function buildCategoryRows(items: LibraryItem[], maxRows = 24): GenreRow[
     const cur = row.items.get(key)
     if (!cur || prefer(it, cur)) row.items.set(key, it)
   }
-  if (libs.size >= 2) {
-    // 媒体库（库文件夹名）与影片类型 genres 并存：库分类在前作入口，类型分类紧随其后，不再因存在多个库就吞掉丰富的类型分类
+  if (libs.size >= 1) {
     const libRows = [...libs.entries()].map(([name, r]) => ({
       name, source: 'library' as const, order: r.order, items: [...r.items.values()].sort(byQuality),
     }))
     libRows.sort((a, b) => (a.order - b.order) || (b.items.length - a.items.length) || a.name.localeCompare(b.name, 'zh-CN'))
-    const libNames = new Set(libRows.map((r) => r.name))
-    const gRows = buildGenreRows(items, maxRows).filter((r) => !libNames.has(r.name))
-    const libPart = libRows.slice(0, Math.min(libRows.length, 12)).map(({ name, source, items }) => ({ name, source, items }))
-    const genrePart = gRows.slice(0, maxRows)
-    return [...libPart, ...genrePart]
+    const limited = maxRows > 0 ? libRows.slice(0, maxRows) : libRows
+    return limited.map(({ name, source, items }) => ({ name, source, items }))
   }
   const tagRows = buildTagRows(items, maxRows)
   if (tagRows.length >= 2) return tagRows
