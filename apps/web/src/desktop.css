@@ -146,66 +146,17 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-:root[data-platform="desktop"] .vh-sidebar-servers {
-  display: block; margin-top: 14px; padding-top: 14px;
-  border-top: 1px solid var(--d-line); flex: none;
-}
-:root[data-platform="desktop"] .vh-side-title {
-  color: var(--d-muted); font-size: 10.5px; font-weight: 600;
-  letter-spacing: .09em; text-transform: uppercase; padding: 0 12px 8px;
-}
-:root[data-platform="desktop"] .vh-side-server {
-  display: flex; align-items: center; gap: 10px; width: 100%;
-  background: none; border: none; border-radius: 10px; text-align: left;
-  padding: 8px 10px; color: var(--d-muted);
-  transition: background .15s ease, color .15s ease;
-}
-:root[data-platform="desktop"] .vh-side-server:hover { background: var(--d-hover); color: var(--d-text); }
-:root[data-platform="desktop"] .vh-side-server.active { background: var(--d-surface-2); color: var(--d-text); }
-:root[data-platform="desktop"] .vh-side-icon {
-  width: 24px; height: 24px; border-radius: 7px; flex: none;
-  background: var(--d-teal-soft); color: var(--d-teal-bright);
-  display: grid; place-items: center; font-size: 11px; font-weight: 700;
-}
-:root[data-platform="desktop"] .vh-side-name {
-  flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: inherit;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35;
-}
-:root[data-platform="desktop"] .vh-side-name small {
-  display: block; color: var(--d-muted); font-size: 11px; font-weight: 400; margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis;
-}
-:root[data-platform="desktop"] .vh-side-empty { color: var(--d-muted); font-size: 12px; padding: 8px 12px; line-height: 1.6; }
-:root[data-platform="desktop"] .vh-side-cache {
-  display: block; color: var(--d-muted); opacity: .7; font-size: 10.5px; line-height: 1.55; padding: 16px 12px 0;
-}
-
-/* 折叠按钮：贴侧栏底部，不再悬浮在内容区边缘 */
-:root[data-platform="desktop"] .vh-side-toggle {
-  display: grid; place-items: center; position: fixed; z-index: 52;
-  top: auto; bottom: 16px; left: calc(var(--d-side) - 40px);
-  width: 28px; height: 28px; padding: 0; border-radius: 8px;
-  background: transparent; border: 1px solid transparent; color: var(--d-muted);
-  box-shadow: none; font-size: 0; cursor: pointer;
-  transition: left .22s cubic-bezier(.32, .72, 0, 1), background .15s ease, color .15s ease;
-}
-:root[data-platform="desktop"] .vh-side-toggle:hover {
-  background: var(--d-hover); color: var(--d-text); border-color: var(--d-line);
-}
-
 /* 收起状态 */
 :root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar {
   width: var(--d-side-collapsed); padding: 16px 10px 64px; align-items: center;
 }
 :root[data-platform="desktop"][data-sidebar="collapsed"] .side-brand { padding: 4px 0 18px; justify-content: center; }
 :root[data-platform="desktop"][data-sidebar="collapsed"] .side-brand-text,
-:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab span:last-child,
-:root[data-platform="desktop"][data-sidebar="collapsed"] .vh-sidebar-servers { display: none; }
+:root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab span:last-child { display: none; }
 :root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab {
   justify-content: center; width: 44px; padding: 11px 0; gap: 0;
 }
 :root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab .tab-icon { width: auto; font-size: 17px; }
-:root[data-platform="desktop"][data-sidebar="collapsed"] .vh-side-toggle { left: calc(var(--d-side-collapsed) - 40px); }
 
 /* ---------- 顶栏 ---------- */
 :root[data-platform="desktop"] .topbar {
@@ -1132,20 +1083,7 @@
 :root[data-platform="desktop"] .topbar .vh-logo { display: none !important; }
 :root[data-platform="desktop"] .topbar .vh-spacer { order: 2; flex: 1 1 auto; }
 
-/* 品牌胶囊 */
-:root[data-platform="desktop"] .d-brand-pill {
-  display: inline-flex; align-items: center; gap: 9px; flex: none; order: 0;
-  height: 44px; padding: 0 17px 0 7px; border-radius: 999px;
-  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
-  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  color: var(--d-text); font-size: 14px; font-weight: 680; letter-spacing: -.01em; white-space: nowrap;
-}
-:root[data-platform="desktop"] .d-brand-pill .side-mark {
-  width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; flex: none;
-  background: radial-gradient(120% 120% at 28% 0%, rgba(255, 255, 255, .45), transparent 46%), linear-gradient(145deg, #1bd3c8, #0a8d89);
-  color: #04201d; font-size: 14px; font-weight: 800;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 4px 12px rgba(16, 185, 176, .38);
-}
+
 
 /* 当前媒体库 / 账号胶囊 */
 :root[data-platform="desktop"] .topbar > .vh-account,
@@ -1168,27 +1106,7 @@
 }
 :root[data-platform="desktop"] .topbar .vh-account > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
-/* 搜索胶囊 */
-:root[data-platform="desktop"] .d-search-pill {
-  order: 3; flex: 0 1 250px; min-width: 132px; height: 44px; padding: 0 12px 0 14px;
-  display: inline-flex; align-items: center; gap: 9px; border-radius: 999px;
-  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
-  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  color: var(--d-muted); font-family: inherit; font-size: 12.5px; font-weight: 500;
-  cursor: pointer; transition: color .18s ease, box-shadow .18s ease, transform .18s ease;
-}
-:root[data-platform="desktop"] .d-search-pill > span {
-  flex: 1; min-width: 0; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-}
-:root[data-platform="desktop"] .d-search-pill kbd {
-  flex: none; font-family: inherit; font-size: 10.5px; line-height: 1;
-  color: var(--d-muted); padding: 4px 6px; border-radius: 6px;
-  border: 1px solid var(--glass-border); background: rgba(255, 255, 255, .06);
-}
-:root[data-platform="desktop"][data-theme="light"] .d-search-pill kbd { background: rgba(15, 23, 42, .05); }
-:root[data-platform="desktop"] .d-search-pill:hover {
-  color: var(--d-text); background: var(--glass-bg-hover); box-shadow: var(--glass-shadow-hover); transform: translateY(-1px);
-}
+
 
 /* 顶栏文字/圆形动作键 */
 :root[data-platform="desktop"] .topbar > .vh-top-link {
@@ -1225,8 +1143,7 @@
   z-index: 60; transition: none;
 }
 :root[data-platform="desktop"][data-theme="light"] .tabbar { background: var(--glass-bg); }
-:root[data-platform="desktop"] .tabbar .side-brand,
-:root[data-platform="desktop"] .tabbar .vh-sidebar-servers { display: none !important; }
+:root[data-platform="desktop"] .tabbar .side-brand { display: none !important; }
 :root[data-platform="desktop"] .tabbar .tab {
   position: relative; display: grid; place-items: center; flex: none;
   width: 38px; height: 38px; min-height: 0; padding: 0; gap: 0; border: none;
@@ -1266,7 +1183,6 @@
   width: 38px; height: 38px; padding: 0; justify-content: center;
 }
 :root[data-platform="desktop"][data-sidebar="collapsed"] .tabbar .tab .tab-icon { width: auto; font-size: inherit; }
-:root[data-platform="desktop"] .vh-side-toggle { display: none !important; }
 
 /* 内容区：不再为侧栏留白；页面统一居中 */
 :root[data-platform="desktop"] .content {
@@ -1344,16 +1260,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 18px 44px rgba(16, 185, 176, .28);
 }
 
-/* 窄桌面窗口：压缩搜索胶囊，避免与品牌/导航重叠 */
-@media (max-width: 1240px) {
-  :root[data-platform="desktop"] .d-search-pill { flex: 0 1 190px; }
-  :root[data-platform="desktop"] .d-search-pill kbd { display: none; }
-}
-@media (max-width: 1080px) {
-  :root[data-platform="desktop"] .d-brand-pill { padding: 0 6px; }
-  :root[data-platform="desktop"] .d-brand-pill .d-brand-name { display: none; }
-  :root[data-platform="desktop"] .d-search-pill { flex-basis: 160px; }
-}
+
 
 /* ==========================================================================
    v1.15.1 精炼液态玻璃材质 + 品牌 / 媒体库合并胶囊
@@ -1389,62 +1296,7 @@
 :root[data-platform="desktop"] .tabbar { top: 20px; height: 46px; padding: 4px; gap: 2px; }
 :root[data-platform="desktop"] .tabbar .tab { width: 38px; height: 38px; }
 
-/* 合并胶囊：品牌 + 当前媒体库 */
-:root[data-platform="desktop"] .d-brand-pill {
-  position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; order: 0;
-  height: 40px; padding: 0 14px 0 6px; max-width: min(330px, 38vw);
-  border-radius: 999px; background: var(--glass-bg); border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  color: var(--d-text); font-family: inherit; text-align: left; cursor: pointer;
-  appearance: none; -webkit-appearance: none;
-  transition: background .18s ease, box-shadow .18s ease, transform .18s ease;
-}
-:root[data-platform="desktop"] .d-brand-pill:hover { background: var(--glass-bg-hover); box-shadow: var(--glass-shadow-hover); transform: translateY(-1px); }
-:root[data-platform="desktop"] .d-brand-pill:active { transform: translateY(0) scale(.99); }
-:root[data-platform="desktop"] .d-brand-pill .side-mark {
-  width: 28px; height: 28px; border-radius: 9px; flex: none;
-  display: grid; place-items: center;
-  background: radial-gradient(120% 120% at 28% 0%, rgba(255, 255, 255, .5), transparent 46%), linear-gradient(145deg, #1bd3c8, #0a8d89);
-  color: #04201d; font-size: 13px; font-weight: 800;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .52), 0 3px 9px rgba(16, 185, 176, .35);
-}
-:root[data-platform="desktop"] .d-brand-name { font-size: 13.5px; font-weight: 680; letter-spacing: -.012em; white-space: nowrap; }
-:root[data-platform="desktop"] .d-brand-sep {
-  width: 1px; height: 18px; flex: none; margin: 0 2px 0 3px;
-  background: linear-gradient(180deg, transparent, rgba(255, 255, 255, .22) 28%, rgba(255, 255, 255, .22) 72%, transparent);
-}
-:root[data-platform="desktop"][data-theme="light"] .d-brand-sep {
-  background: linear-gradient(180deg, transparent, rgba(15, 23, 42, .14) 28%, rgba(15, 23, 42, .14) 72%, transparent);
-}
-:root[data-platform="desktop"] .d-lib-badge {
-  width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center;
-  background: radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, .38), transparent 48%), linear-gradient(150deg, #18c4bb, #0d7c8d);
-  color: #fff; font-size: 11px; font-weight: 700;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 2px 6px rgba(0, 0, 0, .26);
-}
-:root[data-platform="desktop"] .d-lib-name {
-  font-size: 12.5px; font-weight: 550; color: var(--d-text);
-  max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-:root[data-platform="desktop"] .d-lib-caret { display: grid; place-items: center; flex: none; color: var(--d-muted); margin-left: -3px; }
-:root[data-platform="desktop"] .d-brand-pill:hover .d-lib-caret { color: var(--d-text); }
-
-/* 桌面端不再显示单独的媒体库胶囊（已并入品牌胶囊） */
-:root[data-platform="desktop"] .topbar > .vh-account,
-:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] .vh-account { display: none !important; }
-
-/* 搜索胶囊 / 圆形键 / 文字胶囊 统一到 40px 细线性 */
-:root[data-platform="desktop"] .d-search-pill {
-  position: relative; height: 40px; flex: 0 1 238px; padding: 0 10px 0 13px; gap: 8px; font-size: 12.5px;
-}
-:root[data-platform="desktop"] .d-search-pill kbd {
-  padding: 3px 6px; color: rgba(255, 255, 255, .52); background: rgba(255, 255, 255, .055);
-  border: 1px solid rgba(255, 255, 255, .09); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
-}
-:root[data-platform="desktop"][data-theme="light"] .d-search-pill kbd {
-  color: #64748b; background: rgba(15, 23, 42, .05); border-color: rgba(15, 23, 42, .08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
-}
+/* 圆形键 / 文字胶囊 统一到 38px 细线性 */
 :root[data-platform="desktop"] .topbar > .vh-circle,
 :root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"] .vh-circle {
   position: relative; width: 38px !important; height: 38px !important; flex: none;
@@ -1454,8 +1306,6 @@
 }
 
 /* 机加工高光边：线性渐变描边（mask 只保留 1px） */
-:root[data-platform="desktop"] .d-brand-pill::before,
-:root[data-platform="desktop"] .d-search-pill::before,
 :root[data-platform="desktop"] .topbar > .vh-circle::before,
 :root[data-platform="desktop"] .topbar > .vh-top-link::before,
 :root[data-platform="desktop"] .tabbar::before,
@@ -1532,18 +1382,7 @@
     inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -10px 20px rgba(0, 0, 0, .16);
 }
 
-/* 窄窗口自适应：保留合并胶囊里的品牌与库名 */
-@media (max-width: 1240px) {
-  :root[data-platform="desktop"] .d-search-pill { flex-basis: 184px; }
-  :root[data-platform="desktop"] .d-lib-name { max-width: 92px; }
-}
-@media (max-width: 1080px) {
-  :root[data-platform="desktop"] .d-brand-pill { padding: 0 12px 0 6px; gap: 7px; }
-  :root[data-platform="desktop"] .d-brand-pill .d-brand-name { display: inline; }
-  :root[data-platform="desktop"] .d-search-pill { flex-basis: 156px; }
-  :root[data-platform="desktop"] .d-search-pill kbd { display: none; }
-  :root[data-platform="desktop"] .d-lib-name { max-width: 76px; }
-}
+
 
 
 /* ==========================================================================
@@ -1950,8 +1789,6 @@
   backdrop-filter: blur(20px) saturate(150%) !important; -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
   border-bottom-color: var(--d-line);
 }
-:root[data-platform="desktop"] .topbar .d-brand-pill,
-:root[data-platform="desktop"] .topbar .d-search-pill,
 :root[data-platform="desktop"] .topbar .vh-account,
 :root[data-platform="desktop"] .topbar .vh-circle,
 :root[data-platform="desktop"] .topbar .vh-title,
@@ -2051,8 +1888,7 @@
 :root[data-platform="desktop"][data-mirror="1"] .home .vh-hero-meta { justify-content: flex-end; }
 
 /* 菜单下拉与顶栏行对齐；隐藏旧侧边栏 */
-:root[data-platform="desktop"] .tabbar,
-:root[data-platform="desktop"] .vh-side-toggle { display: none !important; }
+:root[data-platform="desktop"] .tabbar { display: none !important; }
 :root[data-platform="desktop"] .topbar ~ .vh-menu-mask .vh-menu,
 :root[data-platform="desktop"] .vh-menu-mask .vh-menu { top: 50px; }
 :root[data-platform="desktop"] .vh-menu-mask .vh-menu.left { top: 48px; left: var(--page-x); right: auto; }
@@ -3175,19 +3011,18 @@
 .vh-menu-item.selected .mi-sub { color: rgba(255, 255, 255, .93); }
 
 /* ==========================================================================
-   Hero 背景与遮罩视口恒等铺满（终极）：
-   JS 在挂载与窗口尺寸变化时写入 --vh-hero-left = -heroRect.left、--vh-hero-vw = innerWidth（像素值），
-   使背景与遮罩水平方向恒有：左边缘 = heroRect.left + left = 0，右边缘 = 0 + innerWidth = 视口右边缘；
-   垂直方向保持普通 absolute 文档流（top:0 / bottom:-hero-ext），滚动零延迟、交叉溶解 opacity 不受影响。
+   Hero 背景与遮罩纯 CSS 满屏铺满：
+   .home > .vh-hero 已横向铺满 100% 视口宽度，直接用 left:0 / right:0 / width:auto 贴齐左右边缘，
+   不再依赖 JS 测量 window.innerWidth（彻底消除滚动条宽度导致的水平溢出与 resize 抖动）。
    ========================================================================== */
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item,
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next,
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
   top: 0 !important;
   bottom: calc(-1 * var(--hero-ext)) !important;
-  left: var(--vh-hero-left, 0px) !important;
-  right: auto !important;
-  width: var(--vh-hero-vw, 100vw) !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: auto !important;
   margin-left: 0 !important;
   margin-right: 0 !important;
 }

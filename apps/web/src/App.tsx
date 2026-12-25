@@ -36,6 +36,8 @@ import DiscoverPage from './DiscoverPage'
 import PopupMenu, { type MenuItem } from './PopupMenu'
 import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
+import { ScrollRow, SearchPage, SectionGrid, sectionTitle } from './BrowsePages'
+import { useLayoutMode } from './hooks/useLayoutMode'
 import {
   IconDiscover, IconFolder, IconHome, IconMore,
   IconSearch, IconServer, IconSettings, IconUser,
@@ -132,6 +134,8 @@ export default function App() {
   const [scrolled, setScrolled] = useState(false)
   const [topHidden, setTopHidden] = useState(false)
   const topbarRef = useRef<HTMLElement | null>(null)
+  const layout = useLayoutMode()
+  const [settingsSubPage, setSettingsSubPage] = useState<string | null>(null)
   // 桌面设置页：Esc 或再次点击「设置」返回最近访问的主标签；TV 式顶栏时钟
   const lastMainTabRef = useRef<Tab>(tab === 'settings' ? 'home' : tab)
   const [clockText, setClockText] = useState(() => {
@@ -848,8 +852,6 @@ export default function App() {
     }
   }
 
-  const selectServer = (ms: MediaServer) => selectSource(`server:${ms.id}`)
-
   // 本机视频浏览：Windows 客户端经 Tauri 原生命令列目录，asset 协议直接播放
   const SEP = String.fromCharCode(92)
   const VIDEO_RE = /\.(mp4|m4v|webm|mov|mkv|avi|ts|m2ts|flv|wmv)$/i
@@ -901,7 +903,7 @@ export default function App() {
   }
   const switchTab = (t: Tab, opts?: { replace?: boolean }) => {
     if (t !== 'settings') lastMainTabRef.current = t
-    setTab(t); setSection(null); setSearchOpen(false)
+    setTab(t); setSection(null); setSearchOpen(false); setSettingsSubPage(null)
     if (t === 'home') ensureHomeData()
     const nextUrl = t === 'home' ? location.pathname + location.search : '#' + t
     try {
@@ -987,12 +989,13 @@ export default function App() {
         else if (detail) setDetail(null)
         else if (menu) setMenu(null)
         else if (section) setSection(null)
+        else if (tab === 'settings' && settingsSubPage) setSettingsSubPage(null)
         else if (tab === 'settings') switchTab(lastMainTabRef.current)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [player, searchOpen, localOpen, linkOpen, loginOpen, wizard, detail, menu, section, tab])
+  }, [player, searchOpen, localOpen, linkOpen, loginOpen, wizard, detail, menu, section, tab, settingsSubPage])
 
   // 浏览器返回键（popstate）：优先逐层关闭当前浮层，其次按 hash 恢复对应标签页
   useEffect(() => {
@@ -1006,6 +1009,7 @@ export default function App() {
       if (searchOpen) { setSearchOpen(false); return }
       if (menu) { setMenu(null); return }
       if (section) { setSection(null); return }
+      if (tab === 'settings' && settingsSubPage) { setSettingsSubPage(null); return }
       const h = location.hash.replace(/^#/, '')
       const target: Tab = (h === 'discover' || h === 'sources' || h === 'servers' || h === 'settings') ? h : 'home'
       setTab(target)
@@ -1013,7 +1017,7 @@ export default function App() {
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
-  }, [player, localOpen, linkOpen, loginOpen, wizard, detail, searchOpen, menu, section])
+  }, [player, localOpen, linkOpen, loginOpen, wizard, detail, searchOpen, menu, section, tab, settingsSubPage])
 
 
   // Web 端检测服务端新前端构建：提示刷新，不打断播放
@@ -1060,7 +1064,73 @@ export default function App() {
       <header ref={topbarRef} className={topHidden && tab === 'home' && !searchOpen && !menu ? 'topbar is-top-hidden' : 'topbar'}
         data-tab={tab} data-scrolled={scrolled ? '1' : '0'}
         onFocusCapture={() => { if (topHidden) setTopHidden(false) }}>
-        {tab === 'home' ? (
+        {layout === 'desktop' ? (
+          <>
+            {/* VidHub Android TV 式顶栏：行1 设置|来源 + 搜索/刷新/媒体管理/云端/加源/加服；行2 主导航；首页第3行 首页/收藏 */}
+            <div className="tv-top-row">
+              <div className="tv-quickbar">
+                <button type="button" className={tab === 'settings' ? 'tv-qbtn tv-settings-btn active' : 'tv-qbtn tv-settings-btn'}
+                  title={tab === 'settings' ? '返回媒体库（Esc）' : '打开设置'}
+                  onClick={() => (tab === 'settings' ? switchTab(lastMainTabRef.current) : switchTab('settings'))}>
+                  <IconSettings size={18} /><span>设置</span>
+                </button>
+                <span className="tv-vdiv" aria-hidden="true" />
+                <button type="button" className={`tv-source${activeSourceSt ? ` is-refresh-${activeSourceSt.status}` : ''}`} title={activeSourceSt ? `${activeSourceSt.text}（点击切换来源）` : '切换媒体库 / 来源'} aria-haspopup="menu" aria-expanded={menu === 'account'}
+                  onClick={() => setMenu(menu === 'account' ? null : 'account')}>
+                  <span className="tv-swap" aria-hidden="true">⇅</span>
+                  <span className="tv-source-name">{activeName}</span>
+                  {activeSourceSt?.status === 'loading' ? (
+                    <RingProgress value={activeSourceSt.progress} />
+                  ) : activeSourceSt?.status === 'done' ? (
+                    <span className="tv-refresh-badge is-done" aria-hidden="true">✓</span>
+                  ) : activeSourceSt?.status === 'error' ? (
+                    <span className="tv-refresh-badge is-error" aria-hidden="true">!</span>
+                  ) : null}
+                  <span className="tv-caret">▾</span>
+                </button>
+                <div className="tv-actions" role="toolbar" aria-label="快捷操作">
+                  <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /><span className="tv-icon-label" aria-hidden="true">搜索</span></button>
+                  <button type="button" className={`tv-icon tv-icon-refresh${refreshMap.all?.status === 'loading' ? ' is-refreshing' : ''}`} title="刷新全部影视库与首页" aria-label="刷新首页" onClick={() => { void refreshAllTracked() }}><span className="tv-glyph" aria-hidden="true">{refreshMap.all?.status === 'done' ? '✓' : '↻'}</span><span className="tv-icon-label" aria-hidden="true">刷新</span></button>
+                  <button type="button" className="tv-icon" title="媒体管理" aria-label="媒体管理" onClick={() => switchTab('sources')}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg><span className="tv-icon-label" aria-hidden="true">媒体管理</span>
+                  </button>
+                  <button type="button" className="tv-icon" title="获取云端数据" aria-label="获取云端数据" onClick={() => { void pullConfig().then(applyRemote); notify('已获取云端数据') }}>
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.5 18.5H7a4 4 0 1 1 .5-7.97A5.5 5.5 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 9Z" /><path d="M12 12v6M9.5 15.5 12 18l2.5-2.5" /></svg><span className="tv-icon-label" aria-hidden="true">云端同步</span>
+                  </button>
+                  <button type="button" className="tv-icon" title="添加 / 修改文件源" aria-label="添加文件源" onClick={() => setWizard(true)}>
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M12 11v5M9.5 13.5h5" /></svg><span className="tv-icon-label" aria-hidden="true">文件源</span>
+                  </button>
+                  <button type="button" className="tv-icon" title="添加影视服务器" aria-label="添加影视服务器" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1); switchTab('servers') }}>
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="6" rx="1.5" /><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M20 10v6M17 13h6M6.5 7h.01M6.5 16h.01" /></svg><span className="tv-icon-label" aria-hidden="true">服务器</span>
+                  </button>
+                </div>
+              </div>
+              <div className="tv-right-group">
+                <span className="tv-clock" aria-label="当前时间">{clockText}</span>
+                <button type="button" className="tv-brand-mark" title="返回媒体库首页" onClick={() => switchTab('home')}>
+                  <img className="tv-logo-icon" src="/brand-play.png" alt="" aria-hidden="true" draggable={false} />
+                  <span className="tv-brand-col">
+                    <span className="tv-brand-tag">个人媒体中心</span>
+                    <span className="tv-brand">VidRidge</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+            <div className="tv-navrow">
+              <nav className="tv-tabs" aria-label="主导航">
+                {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
+                  <button key={id} type="button" className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
+                ))}
+              </nav>
+            </div>
+            {tab === 'home' && !searchOpen && !section && (
+              <div className="tv-subtabs" role="tablist" aria-label="媒体库视图">
+                <button type="button" role="tab" aria-selected={!homeFav} className={!homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(false)}>首页</button>
+                <button type="button" role="tab" aria-selected={homeFav} className={homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(true)}>收藏</button>
+              </div>
+            )}
+          </>
+        ) : tab === 'home' ? (
           <>
             <button className="vh-account" onClick={() => setMenu('account')}>
               <span className="vh-avatar lib">{activeLibrary
@@ -1101,99 +1171,23 @@ export default function App() {
             <button className="vh-circle" onClick={() => setMenu('sync')} aria-label="账号与同步"><IconUser size={18} /></button>
           </>
         )}
-        {/* VidHub Android TV 式顶栏：行1 设置|来源 + 搜索/刷新/媒体管理/云端/加源/加服；行2 主导航；首页第3行 首页/收藏 */}
-        <div className="tv-top-row">
-          <div className="tv-quickbar">
-            <button type="button" className={tab === 'settings' ? 'tv-qbtn tv-settings-btn active' : 'tv-qbtn tv-settings-btn'}
-              title={tab === 'settings' ? '返回媒体库（Esc）' : '打开设置'}
-              onClick={() => (tab === 'settings' ? switchTab(lastMainTabRef.current) : switchTab('settings'))}>
-              <IconSettings size={18} /><span>设置</span>
-            </button>
-            <span className="tv-vdiv" aria-hidden="true" />
-            <button type="button" className={`tv-source${activeSourceSt ? ` is-refresh-${activeSourceSt.status}` : ''}`} title={activeSourceSt ? `${activeSourceSt.text}（点击切换来源）` : '切换媒体库 / 来源'} aria-haspopup="menu" aria-expanded={menu === 'account'}
-              onClick={() => setMenu(menu === 'account' ? null : 'account')}>
-              <span className="tv-swap" aria-hidden="true">⇅</span>
-              <span className="tv-source-name">{activeName}</span>
-              {activeSourceSt?.status === 'loading' ? (
-                <RingProgress value={activeSourceSt.progress} />
-              ) : activeSourceSt?.status === 'done' ? (
-                <span className="tv-refresh-badge is-done" aria-hidden="true">✓</span>
-              ) : activeSourceSt?.status === 'error' ? (
-                <span className="tv-refresh-badge is-error" aria-hidden="true">!</span>
-              ) : null}
-              <span className="tv-caret">▾</span>
-            </button>
-            <div className="tv-actions" role="toolbar" aria-label="快捷操作">
-              <button type="button" className={searchOpen ? 'tv-icon active' : 'tv-icon'} title="搜索（Ctrl+K）" aria-label="搜索" onClick={() => setSearchOpen(true)}><IconSearch size={19} /><span className="tv-icon-label" aria-hidden="true">搜索</span></button>
-              <button type="button" className={`tv-icon tv-icon-refresh${refreshMap.all?.status === 'loading' ? ' is-refreshing' : ''}`} title="刷新全部影视库与首页" aria-label="刷新首页" onClick={() => { void refreshAllTracked() }}><span className="tv-glyph" aria-hidden="true">{refreshMap.all?.status === 'done' ? '✓' : '↻'}</span><span className="tv-icon-label" aria-hidden="true">刷新</span></button>
-              <button type="button" className="tv-icon" title="媒体管理" aria-label="媒体管理" onClick={() => switchTab('sources')}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg><span className="tv-icon-label" aria-hidden="true">媒体管理</span>
-              </button>
-              <button type="button" className="tv-icon" title="获取云端数据" aria-label="获取云端数据" onClick={() => { void pullConfig().then(applyRemote); notify('已获取云端数据') }}>
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.5 18.5H7a4 4 0 1 1 .5-7.97A5.5 5.5 0 0 1 18 9.5a4.2 4.2 0 0 1-.5 9Z" /><path d="M12 12v6M9.5 15.5 12 18l2.5-2.5" /></svg><span className="tv-icon-label" aria-hidden="true">云端同步</span>
-              </button>
-              <button type="button" className="tv-icon" title="添加 / 修改文件源" aria-label="添加文件源" onClick={() => setWizard(true)}>
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M12 11v5M9.5 13.5h5" /></svg><span className="tv-icon-label" aria-hidden="true">文件源</span>
-              </button>
-              <button type="button" className="tv-icon" title="添加影视服务器" aria-label="添加影视服务器" onClick={() => { setAddKind(null); setAddSignal((n) => n + 1); switchTab('servers') }}>
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="6" rx="1.5" /><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M20 10v6M17 13h6M6.5 7h.01M6.5 16h.01" /></svg><span className="tv-icon-label" aria-hidden="true">服务器</span>
-              </button>
-            </div>
-          </div>
-          <div className="tv-right-group">
-            <span className="tv-clock" aria-label="当前时间">{clockText}</span>
-            <button type="button" className="tv-brand-mark" title="返回媒体库首页" onClick={() => switchTab('home')}>
-              <img className="tv-logo-icon" src="/brand-play.png" alt="" aria-hidden="true" draggable={false} />
-              <span className="tv-brand-col">
-                <span className="tv-brand-tag">个人媒体中心</span>
-                <span className="tv-brand">VidRidge</span>
-              </span>
-            </button>
-          </div>
-        </div>
-        <div className="tv-navrow">
-          <nav className="tv-tabs" aria-label="主导航">
-            {([['home', '媒体库'], ['discover', '发现'], ['sources', '文件源'], ['servers', '影视服务器']] as [Tab, string][]).map(([id, label]) => (
-              <button key={id} type="button" className={tab === id ? 'tv-tab active' : 'tv-tab'} onClick={() => switchTab(id)}>{label}</button>
-            ))}
-          </nav>
-        </div>
-        {tab === 'home' && !searchOpen && !section && (
-          <div className="tv-subtabs" role="tablist" aria-label="媒体库视图">
-            <button type="button" role="tab" aria-selected={!homeFav} className={!homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(false)}>首页</button>
-            <button type="button" role="tab" aria-selected={homeFav} className={homeFav ? 'tv-subtab active' : 'tv-subtab'} onClick={() => setHomeFav(true)}>收藏</button>
-          </div>
-        )}
       </header>
-      <nav className="tabbar" aria-label="主导航">
-        <div className="side-brand" aria-hidden="true">
-          <span className="side-mark">V</span>
-          <span className="side-brand-text">VidRidge</span>
-        </div>
-        {([
-          ['home', '媒体库', IconHome], ['discover', '发现', IconDiscover], ['sources', '文件源', IconFolder],
-          ['servers', '服务器', IconServer], ['settings', '设置', IconSettings],
-        ] as [Tab, string, typeof IconHome][]).map(([id, label, Icon]) => (
-          <button key={id} className={tab === id ? 'tab active' : 'tab'} title={label} aria-label={label} data-label={label} onClick={() => switchTab(id)}>
-            <span className="tab-icon"><Icon size={19} /></span><span>{label}</span>
-          </button>
-        ))}
-        <div className="vh-sidebar-servers">
-          <div className="vh-side-title">影视库</div>
-          {cfg.media_servers.map((ms) => {
-            const n = cfg.library_index.filter((i) => i.sourceId === `server:${ms.id}`).length
-            return (
-              <button key={ms.id} className={`vh-side-server ${sourceFilter === `server:${ms.id}` ? 'active' : ''}`}
-                onClick={() => selectServer(ms)}>
-                <span className="vh-side-icon">{ms.kind === 'plex' ? 'P' : ms.kind === 'jellyfin' ? 'J' : '▶'}</span>
-                <span className="vh-side-name">{serverDisplayName(ms)}<small>{n} 部影片</small></span>
-              </button>
-            )
-          })}
-          {!cfg.media_servers.length && <div className="vh-side-empty">还没有影视库，去「影视服务器」页添加</div>}
-          <div className="vh-side-cache">缓存已启用 · 6 小时内启动直接显示</div>
-        </div>
-      </nav>
+      {layout === 'mobile' && (
+        <nav className="tabbar" aria-label="主导航">
+          <div className="side-brand" aria-hidden="true">
+            <span className="side-mark">V</span>
+            <span className="side-brand-text">VidRidge</span>
+          </div>
+          {([
+            ['home', '媒体库', IconHome], ['discover', '发现', IconDiscover], ['sources', '文件源', IconFolder],
+            ['servers', '服务器', IconServer], ['settings', '设置', IconSettings],
+          ] as [Tab, string, typeof IconHome][]).map(([id, label, Icon]) => (
+            <button key={id} className={tab === id ? 'tab active' : 'tab'} title={label} aria-label={label} data-label={label} onClick={() => switchTab(id)}>
+              <span className="tab-icon"><Icon size={19} /></span><span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
 
       <main className={`content tab-${tab}${tab === 'home' && !searchOpen && !section ? ' is-fullbleed' : ''}`}>
         {searchOpen ? (
@@ -1309,6 +1303,7 @@ export default function App() {
             }, ['media_servers', 'library_index'])} />
         ) : (
           <SettingsPage cfg={cfg} user={user} update={update} notify={notify} logout={logout}
+            subPage={settingsSubPage} onSubPage={setSettingsSubPage}
             onLogin={() => setLoginOpen(true)} excluded={excludedServers}
             onToggleServer={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
             onPull={() => { void pullConfig().then(applyRemote); notify('已从云端拉取最新配置') }}
@@ -1471,48 +1466,6 @@ async function scrapeFiles(cfg: ClientConfig, s: FileSource, videos: Awaited<Ret
 
 // ---------- 首页 ----------
 
-function sectionTitle(section: string | null, sections: { id: string; label: string }[]): string {
-  if (!section) return '全部影片'
-  const builtin = sections.find((s) => s.id === section)
-  if (builtin) return builtin.label
-  if (section.startsWith('cat:')) {
-    const rest = section.slice(4)
-    const cut = rest.indexOf(':')
-    return cut > 0 ? rest.slice(cut + 1) : rest
-  }
-  if (section.startsWith('genre:')) return section.slice('genre:'.length)
-  return '全部影片'
-}
-
-// 横排左右移按钮：滚轮横滚回退后，桌面端靠悬停箭头翻页（触控滑动不受影响）
-function ScrollRow({ className = 'row-scroll', children }: { className?: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement | null>(null)
-  const [canLeft, setCanLeft] = useState(false)
-  const [canRight, setCanRight] = useState(false)
-  const update = useCallback(() => {
-    const el = ref.current
-    if (!el) return
-    setCanLeft(el.scrollLeft > 4)
-    setCanRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4)
-  }, [])
-  useEffect(() => {
-    update()
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
-  }, [update, children])
-  const page = (dir: number) => {
-    const el = ref.current
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' })
-  }
-  return (
-    <div className="vh-row-wrap">
-      <div className={className} ref={ref} onScroll={update}>{children}</div>
-      {canLeft && <button type="button" className="vh-row-arrow prev" aria-label="向左滚动" onClick={() => page(-1)}>‹</button>}
-      {canRight && <button type="button" className="vh-row-arrow next" aria-label="向右滚动" onClick={() => page(1)}>›</button>}
-    </div>
-  )
-}
-
 // 自定义 memo 比较：忽略每次 render 新创建的回调函数引用，只对数据 props 比较引用，避免内联回调击穿 memo
 function homePropsEqual(prev: Record<string, unknown>, next: Record<string, unknown>): boolean {
   for (const k of Object.keys(next)) {
@@ -1574,36 +1527,6 @@ const HomePage = memo(function HomePage(props: {
 
   // 拖拽/滑动轮播：底色按位移比例在相邻两张海报主色之间连续插值（类似 Pager 偏移驱动）
   const heroRef = useRef<HTMLElement | null>(null)
-  // 视口恒等铺满：用 CSS 变量抵消任何父容器水平偏移并把背景宽精确设为 innerWidth 像素值（不随滚动重算，零延迟）
-  // 注意：Hero 条件渲染（{hero && <section ref={heroRef}>），首次导入媒体库前 hero 为 null；
-  // 依赖必须包含 hero 是否存在，否则首次挂载后 Hero 才出现时变量不会写入，退回 0px/100vw 仍会露右缘。
-  useEffect(() => {
-    const el = heroRef.current
-    if (!el) return
-    const sync = () => {
-      const node = heroRef.current
-      if (!node) return
-      const r = node.getBoundingClientRect()
-      const w = document.documentElement.clientWidth || window.innerWidth
-      node.style.setProperty('--vh-hero-left', `${(-r.left).toFixed(2)}px`)
-      node.style.setProperty('--vh-hero-vw', `${Math.ceil(w).toFixed(2)}px`)
-    }
-    sync()
-    const t1 = window.setTimeout(sync, 60)
-    const t2 = window.setTimeout(sync, 300)
-    window.addEventListener('resize', sync)
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
-    // 父容器（.home）宽度变化同样影响 Hero 偏移，仅观察 documentElement 会漏掉布局宽度变化
-    ro?.observe(document.documentElement)
-    if (el.parentElement) ro?.observe(el.parentElement)
-    ro?.observe(el)
-    return () => {
-      window.clearTimeout(t1)
-      window.clearTimeout(t2)
-      window.removeEventListener('resize', sync)
-      ro?.disconnect()
-    }
-  }, [!!hero])
   const heroDrag = useRef<{ id: number; startX: number; dx: number; dir: number; moved: boolean } | null>(null)
   const skipHeroClick = useRef(false)
   const [dragDir, setDragDir] = useState(0)
@@ -1846,84 +1769,6 @@ const HomePage = memo(function HomePage(props: {
   )
 }, homePropsEqual)
 
-
-// ---------- 分区全量 ----------
-
-function SectionGrid(props: {
-  label: string; items: LibraryItem[]; onBack: () => void
-  onOpen: (i: LibraryItem) => void; playback: ClientConfig['playback']
-}) {
-  const { label, items, onBack, onOpen, playback } = props
-  return (
-    <div className="page">
-      <div className="page-head"><button className="link" onClick={onBack}>‹ 返回</button><h1>{label}</h1><span className="count">{items.length} 部</span></div>
-      <div className="grid">
-        {items.map((it) => (
-          <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
-            <div className="poster-box">
-              <PosterImg it={it} />
-              {playback[it.id]?.played ? <span className="badge-played">已看</span> : null}
-            </div>
-            <div className="poster-title">{it.title}</div><div className="poster-sub">{it.year || ''}</div>
-          </button>
-        ))}
-      </div>
-      {!items.length && <div className="center-note">这个分类还没有影片</div>}
-    </div>
-  )
-}
-
-// ---------- 搜索 ----------
-
-function SearchPage(props: {
-  query: string; onQuery: (q: string) => void; items: LibraryItem[]; history: string[]
-  servers: MediaServer[]; excluded: string[]; onToggleServer: (id: string) => void
-  onOpen: (i: LibraryItem) => void; onClose: () => void
-}) {
-  const { query, onQuery, items, history, servers, excluded, onToggleServer, onOpen, onClose } = props
-  const results = query.trim()
-    ? items.filter((i) => (i.title + ' ' + i.name + ' ' + (i.overview || '')).toLowerCase().includes(query.trim().toLowerCase()))
-    : []
-  return (
-    <div className="page">
-      <div className="page-head search-head">
-        <div className="top-search wide"><span className="ico">⌕</span>
-          <input autoFocus value={query} onChange={(e) => onQuery(e.target.value)} placeholder="搜索影片、剧集" /></div>
-        <button className="ghost" onClick={onClose}>取消</button>
-      </div>
-      {!query.trim() ? (
-        <>
-          {history.length > 0 && <div className="block"><h3>搜索历史</h3><div className="chips">
-            {history.map((h) => <button className="chip" key={h} onClick={() => onQuery(h)}>{h}</button>)}
-          </div></div>}
-          <div className="block"><h3>推荐观看</h3><div className="row-scroll">
-            {items.slice(0, 8).map((it) => (
-              <button className="poster-card small" key={it.id} onClick={() => onOpen(it)}>
-                <div className="poster-box"><PosterImg it={it} /></div>
-                <div className="poster-title">{it.title}</div>
-              </button>
-            ))}
-          </div></div>
-          {servers.length > 0 && <div className="block"><h3>聚合搜索的影视服务器</h3>
-            {servers.map((s) => (
-              <label className="switch-line" key={s.id}><span>{s.name} · {s.host}</span>
-                <input type="checkbox" checked={!excluded.includes(s.id)} onChange={() => onToggleServer(s.id)} /></label>
-            ))}
-          </div>}
-        </>
-      ) : (
-        <><div className="count">找到 {results.length} 个结果</div>
-          <div className="grid">{results.map((it) => (
-            <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
-              <div className="poster-box"><PosterImg it={it} /></div>
-              <div className="poster-title">{it.title}</div><div className="poster-sub">{it.year || ''}</div>
-            </button>
-          ))}</div>
-        </>
-      )}
-    </div>
-  )
-}
 
 // ---------- 详情页 ----------
 
@@ -2294,17 +2139,17 @@ function SourcesPage(props: {
 
 function SettingsPage(props: {
   cfg: ClientConfig; user: AuthUser | null
+  subPage: string | null; onSubPage: (s: string | null) => void
   update: (mutate: (d: ClientConfig) => void, keys: string[]) => void
   notify: (s: string) => void; logout: () => void; onLogin: () => void; excluded: string[]
   onToggleServer: (id: string) => void; onReset: () => void
   onPull: () => void; onPushAll: () => void; onRescanAll: () => void; onRefreshServers: () => void
 }) {
-  const { cfg, user, update, notify, logout, onLogin, excluded, onToggleServer, onReset, onPull, onPushAll, onRescanAll, onRefreshServers } = props
+  const { cfg, user, subPage, onSubPage: setSubPage, update, notify, logout, onLogin, excluded, onToggleServer, onReset, onPull, onPushAll, onRescanAll, onRefreshServers } = props
   const p = cfg.preferences
   const [serverInput, setServerInput] = useState(() => currentServerDisplay())
   const [serverNote, setServerNote] = useState('')
   const [testing, setTesting] = useState(false)
-  const [subPage, setSubPage] = useState<string | null>(null)
   const [advOpen, setAdvOpen] = useState(() => window.innerWidth >= 900)
   const [updating, setUpdating] = useState(false)
   const [updateNote, setUpdateNote] = useState('')
