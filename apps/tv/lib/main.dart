@@ -1,7 +1,9 @@
 // VidNest Android TV：10 尺大屏界面，遥控器焦点导航 + 聚焦海报电影感背景
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show OrderedTraversalPolicy;
 import 'package:material_ui/material_ui.dart';
 import 'package:vidnest_core/vidnest_core.dart';
 
@@ -174,8 +176,105 @@ class _TvShellState extends State<TvShell> {
   String? _sourceFilter; // 切换来源过滤：null 全部 / 'files' 文件源 / 'server:<id>'
   String? _ambient;
   Color? _ambientBase; // 海报取色压暗后的整页底色（Hero 渐变终点与整页背景同色）
+  // 顶栏与内容区独立焦点作用域：互相记忆各自上次聚焦的子按钮/卡片，保证遥控器上下键双向精准切换
+  final FocusScopeNode _topBarScope = FocusScopeNode(debugLabel: 'TvTopBarScope');
+  final FocusScopeNode _contentScope = FocusScopeNode(debugLabel: 'TvContentScope');
+  bool _exitDialogOpen = false;
 
   VidNestAppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    // 直接挂在焦点作用域节点上：无论焦点在 scope 自身还是内部子按钮/卡片，方向键都会经过这里
+    _topBarScope.onKeyEvent = (node, e) {
+      if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowDown && _tab != 4) {
+        _focusContent();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+    _contentScope.onKeyEvent = (node, e) => _onContentKey(e);
+  }
+
+  @override
+  void dispose() {
+    _topBarScope.dispose();
+    _contentScope.dispose();
+    super.dispose();
+  }
+
+  FocusNode? _firstLeafFocus(FocusNode node) {
+    for (final child in node.children) {
+      if (!child.canRequestFocus || child.skipTraversal) continue;
+      if (child.children.isEmpty) return child;
+      final deep = _firstLeafFocus(child);
+      if (deep != null) return deep;
+    }
+    return null;
+  }
+
+  void _focusTopBar() {
+    if (_tab == 4) return;
+    final target = _topBarScope.focusedChild ?? _firstLeafFocus(_topBarScope);
+    (target ?? _topBarScope).requestFocus();
+  }
+
+  void _focusContent() {
+    if (_tab == 4) return;
+    final target = _contentScope.focusedChild ?? _firstLeafFocus(_contentScope);
+    (target ?? _contentScope).requestFocus();
+  }
+
+  KeyEventResult _onContentKey(KeyEvent e) {
+    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowUp && _tab != 4) {
+      final node = FocusManager.instance.primaryFocus;
+      final ro = node?.context?.findRenderObject();
+      if (ro is RenderBox && ro.hasSize) {
+        final top = ro.localToGlobal(Offset.zero).dy;
+        // 焦点已在 Hero 大图（高 >240dp）或首屏顶部区域：再按上键直接回到顶栏上次聚焦的按钮
+        if (ro.size.height >= 240 || top <= 170) {
+          _focusTopBar();
+          return KeyEventResult.handled;
+        }
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _handleSystemBack() {
+    // Android TV 物理返回键走系统 popRoute，不经过键盘 goBack 监听：统一在这里分层处理
+    if (_tab == 4) {
+      _closeSettings(); // 设置面板开着 → 关闭设置回到原页面，绝不退出程序
+      return;
+    }
+    if (_tab != 0) {
+      setState(() { _tab = 0; _ambient = null; _ambientBase = null; });
+      return;
+    }
+    // 已在媒体库首页 → 弹确认退出弹窗，确认后才真正退出
+    _showExitConfirm();
+  }
+
+  Future<void> _showExitConfirm() async {
+    if (_exitDialogOpen) return;
+    _exitDialogOpen = true;
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (_) => const _TvDialog(
+        title: '退出 VidRidge TV？',
+        subtitle: '确认要退出应用并返回电视桌面吗？',
+        options: [
+          _TvDialogOption(icon: Icons.exit_to_app_rounded, label: '退出应用', danger: true),
+          _TvDialogOption(icon: Icons.close_rounded, label: '继续使用'),
+        ],
+      ),
+    );
+    _exitDialogOpen = false;
+    if (choice == 0 && mounted) {
+      SystemNavigator.pop();
+    }
+  }
 
   void _setAmbient(String? url) {
     if (url == _ambient) return;
@@ -293,8 +392,14 @@ class _TvShellState extends State<TvShell> {
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) => FocusTraversalGroup(
-        policy: ReadingOrderTraversalPolicy(),
-        child: Scaffold(
+        policy: OrderedTraversalPolicy(),
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            _handleSystemBack();
+          },
+          child: Scaffold(
           backgroundColor: bodyTab == 0 ? kTvPageBg : Colors.black,
           body: Stack(
             fit: StackFit.expand,
@@ -307,23 +412,25 @@ class _TvShellState extends State<TvShell> {
                   color: bodyTab == 0 ? (_ambientBase ?? kTvPageBg) : Colors.black,
                 ),
               ),
-              // 顶栏浮在内容之上（VidHub 式）：媒体库 Hero 出血到顶，导航压在海报上；
-              // 非媒体库页给内容留出紧凑顶栏高度（顶栏实际高约 106dp）
+              // 内容区在顶栏之下：包独立 FocusScope 记忆内容焦点，上键到顶行/Hero 时回到顶栏作用域
               SafeArea(
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: Padding(
-                        padding: EdgeInsets.only(top: bodyTab == 0 ? 0 : 116),
-                        child: IndexedStack(
-                        index: bodyTab,
-                        children: [
-                          _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter),
-                          _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast),
-                          _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
-                          _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
-                          const SizedBox.shrink(),
-                        ],
+                      child: FocusScope(
+                        node: _contentScope,
+                        child: Padding(
+                          padding: EdgeInsets.only(top: bodyTab == 0 ? 0 : 108),
+                          child: IndexedStack(
+                            index: bodyTab,
+                            children: [
+                              _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter),
+                              _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast),
+                              _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
+                              _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
+                              const SizedBox.shrink(),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -337,12 +444,15 @@ class _TvShellState extends State<TvShell> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: bodyTab == 0
-                                ? [Colors.black.withValues(alpha: 0.64), Colors.black.withValues(alpha: 0.22), Colors.transparent]
-                                : [Colors.black.withValues(alpha: 0.92), Colors.black.withValues(alpha: 0.85), Colors.transparent],
-                            stops: const [0, 0.58, 1],
+                                ? [kTvPageBg.withValues(alpha: 0.97), kTvPageBg.withValues(alpha: 0.92), kTvPageBg.withValues(alpha: 0.0)]
+                                : [Colors.black.withValues(alpha: 0.97), Colors.black.withValues(alpha: 0.92), Colors.transparent],
+                            stops: const [0, 0.78, 1],
                           ),
                         ),
-                        child: _buildTopBar(context),
+                        child: FocusScope(
+                          node: _topBarScope,
+                          child: _buildTopBar(context),
+                        ),
                       ),
                     ),
                   ],
@@ -351,6 +461,7 @@ class _TvShellState extends State<TvShell> {
               // VidHub 式同侧设置弹窗：左侧滑出面板盖在当前页与顶栏之上，右侧保留当前页面
               if (_tab == 4) _buildSettingsOverlay(),
             ],
+          ),
           ),
         ),
       ),
@@ -375,7 +486,7 @@ class _TvShellState extends State<TvShell> {
                 return ms.isEmpty ? '全部来源' : serverDisplayName(ms.first);
               }();
 
-    // 所有图标按钮统一 19px 图标、恒定内边距基准；聚焦时只平滑展开浅底与短文字，图标本身不缩放
+    // 图标按钮强对比焦点态：聚焦时纯白底深色图标 + 白外框 + 1.08 放大，未聚焦透明底白图标，焦点在不在一眼可辨
     Widget iconBtn(IconData icon, String label, VoidCallback onTap, {bool alwaysLabel = false, bool active = false}) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -383,23 +494,33 @@ class _TvShellState extends State<TvShell> {
           onTap: onTap,
           builder: (context, focused) {
             final showText = alwaysLabel || focused;
-            final highlighted = focused || active;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+            return AnimatedScale(
+              scale: focused ? 1.08 : 1.0,
+              duration: const Duration(milliseconds: 140),
               curve: Curves.easeOut,
-              padding: EdgeInsets.symmetric(horizontal: showText ? 11 : 7, vertical: 7),
-              decoration: BoxDecoration(
-                color: highlighted ? const Color(0x30FFFFFF) : Colors.transparent,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: focused ? Colors.white.withValues(alpha: 0.85) : Colors.transparent, width: 1.4),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOut,
+                padding: EdgeInsets.symmetric(horizontal: showText ? 12 : 8, vertical: 8),
+                decoration: BoxDecoration(
+                  color: focused ? Colors.white : (active ? kTvPill.withValues(alpha: 0.32) : const Color(0x14FFFFFF)),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.4),
+                  boxShadow: focused ? [BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 14)] : null,
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icon, size: 19, color: focused ? const Color(0xFF0B1510) : Colors.white),
+                  if (showText) ...[
+                    const SizedBox(width: 6),
+                    Text(label,
+                        style: TextStyle(
+                            color: focused ? const Color(0xFF0B1510) : Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1)),
+                  ],
+                ]),
               ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 19, color: highlighted ? Colors.white : const Color(0xE6FFFFFF)),
-                if (showText) ...[
-                  const SizedBox(width: 6),
-                  Text(label, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, height: 1.1)),
-                ],
-              ]),
             );
           },
         ),
@@ -416,20 +537,25 @@ class _TvShellState extends State<TvShell> {
             _ambient = null;
             _ambientBase = null;
           }),
-          builder: (context, focused) => AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: active ? kTvPill : (focused ? kTvPillFocus : Colors.transparent),
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 1.5),
+          builder: (context, focused) => AnimatedScale(
+            scale: focused ? 1.06 : 1.0,
+            duration: const Duration(milliseconds: 130),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 130),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              decoration: BoxDecoration(
+                color: focused && !active ? Colors.white : (active ? kTvPill : const Color(0x14FFFFFF)),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.6),
+                boxShadow: focused ? [BoxShadow(color: kTvBrandBright.withValues(alpha: 0.45), blurRadius: 16)] : null,
+              ),
+              child: Text(label,
+                  style: TextStyle(
+                      color: focused && !active ? const Color(0xFF0B1510) : Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15)),
             ),
-            child: Text(label,
-                style: TextStyle(
-                    color: active || focused ? Colors.white : const Color(0xA8FFFFFF),
-                    fontSize: 17,
-                    fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500,
-                    height: 1.15)),
           ),
         ),
       );
@@ -542,11 +668,12 @@ class _TvShellState extends State<TvShell> {
         : const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(kTvPageX, 22, kTvPageX, 6),
+      padding: const EdgeInsets.fromLTRB(kTvPageX, 18, kTvPageX, 8),
       child: Directionality(
         textDirection: mirror ? TextDirection.rtl : TextDirection.ltr,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Row(children: [
               Expanded(
@@ -557,9 +684,18 @@ class _TvShellState extends State<TvShell> {
               ),
               brand,
             ]),
-            const SizedBox(height: 12),
-            tabs,
-            if (_tab == 0) ...[const SizedBox(height: 8), subTabs],
+            const SizedBox(height: 10),
+            // 第二行合并主 tabs 与媒体库子页签（首页/收藏），顶栏保持两行约 106dp，消除第三行与下方内容重叠
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              tabs,
+              if (_tab == 0) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: SizedBox(height: 18, child: VerticalDivider(color: Colors.white.withValues(alpha: 0.2), width: 1)),
+                ),
+                subTabs,
+              ],
+            ]),
           ],
         ),
       ),
@@ -942,20 +1078,23 @@ class TvPosterCard extends StatelessWidget {
       ensureVisibleOnFocus: true,
       onFocusChange: (f) => onFocusImage?.call(f ? ambient : null),
       builder: (context, focused) => AnimatedScale(
-        scale: focused ? 1.05 : 1.0,
-        duration: const Duration(milliseconds: 160),
+        scale: focused ? 1.08 : 1.0,
+        duration: const Duration(milliseconds: 150),
         curve: Curves.easeOutCubic,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
+                duration: const Duration(milliseconds: 150),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2.4 : 0),
+                  border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 3.5 : 0),
                   boxShadow: focused
-                      ? [BoxShadow(color: Colors.black.withValues(alpha: 0.65), blurRadius: 22, offset: const Offset(0, 8))]
+                      ? [
+                          BoxShadow(color: kTvBrandBright.withValues(alpha: 0.55), blurRadius: 26, spreadRadius: 2),
+                          BoxShadow(color: Colors.black.withValues(alpha: 0.65), blurRadius: 18, offset: const Offset(0, 8)),
+                        ]
                       : [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 5))],
                 ),
                 child: ClipRRect(
