@@ -250,7 +250,7 @@ test('UI 红线：来源胶囊菜单只列来源切换，不混入刷新首页/�
   assert.ok(accStart > 0 && syncStart > accStart && moreStart > syncStart, '应找到 account 与 sync 菜单分支')
   const accBlock = app.slice(accStart, syncStart)
   assert.ok(!accBlock.includes("label: '刷新首页'") && !accBlock.includes("label: '媒体管理'") && !accBlock.includes("switchTab('sources')") && !accBlock.includes('sep: true'), '来源胶囊菜单不应再混入刷新首页/媒体管理/跳转文件源页动作项')
-  assert.ok(accBlock.includes("label: '文件源'") && accBlock.includes('cfg.media_servers.map') && accBlock.includes("label: '全部来源'"), '来源菜单应为 文件源 + 所有影视服务器 + 全部来源')
+  assert.ok(accBlock.includes("label: '文件源'") && /cfg\.media_servers\.(filter\([\s\S]*?\)\.)?map/.test(accBlock) && accBlock.includes("label: '全部来源'"), '来源菜单应为 文件源 + 所有影视服务器（支持按隐藏隐私开关过滤） + 全部来源')
   assert.ok(!accBlock.includes('checked:') && !accBlock.includes('我的媒体库') && accBlock.includes('highlight:'), '来源菜单应为单选高亮（highlight）而不打勾（checked），且不保留有歧义的「我的媒体库」按钮')
   assert.ok(app.includes('d.preferences.sourceFilter = key'), '切源应写入独立的 sourceFilter 过滤而不是篡改服务器 enabled 开关')
   assert.ok(app.includes("if (sourceFilter === 'files') return !isServerItem(it)"), '文件源过滤应只显示非影视服务器来源的条目')
@@ -370,4 +370,19 @@ test('UI 红线：Hero 视口恒等变量在 Hero 首次由无到有时仍生效
   const block = app.slice(Math.max(0, s - 600), s + 1400)
   assert.ok(block.includes('}, [!!hero])'), '视口恒等 effect 必须依赖 hero 是否存在，避免首次导入后才渲染 Hero 时变量缺失')
   assert.ok(block.includes('el.parentElement) ro?.observe(el.parentElement)'), 'ResizeObserver 应同时观察父容器 .home 尺寸变化')
+})
+
+test('UI 红线：影视服务器三类卡片背景与右下角标识、···菜单开关（观看时间/隐私）与批量编辑排序功能齐备', () => {
+  const srv = readSrc('ServersPage.tsx')
+  const d = readSrc('desktop.css')
+  const app = readSrc('App.tsx')
+  assert.ok(srv.includes("cat = s.id === activeId ? 'active' : (s.privacy ? 'privacy' : 'other')"), '卡片应按当前启用/隐私/其他三类分类')
+  assert.ok(srv.includes('<i className="dot-live" title="当前启用" />') && srv.includes('srv-privacy-tag">隐私</span>'), '当前启用右下角小绿点、隐私右下角隐私文字标签')
+  assert.ok(srv.includes('cat-other') || srv.includes("cat === 'active' ? <i"), '其他类别右下角不显示标识')
+  for (const label of ['获取云端影视服务器', '刷新详情数据', '隐藏观看时间', '隐藏隐私服务器']) {
+    assert.ok(srv.includes(label), `右上角菜单应包含「${label}」`)
+  }
+  assert.ok(srv.includes('显示 - ${detailMode'), '菜单应支持显示详细/简洁切换')
+  assert.ok(srv.includes('srv-batch-bar') && srv.includes('sortOpen'), '应支持批量编辑与服务器排序')
+  assert.ok(app.includes('cfg.media_servers.filter((s) => !(cfg.preferences.srvHidePrivacy && s.privacy))'), '隐藏隐私服务器开启时来源菜单同步过滤隐私服务器')
 })

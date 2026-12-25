@@ -3150,3 +3150,79 @@
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
+
+/* ==========================================================================
+   影视服务器卡片三类背景与右下角标识（对齐 VidHub Android 参考图）：
+   - cat-active（当前启用，唯一）：蓝灰高亮渐变底，右下角复用启用小绿点 dot-live；
+   - cat-privacy（隐私服务器）：深墨绿底，右下角显示「隐私」文字标签；
+   - cat-other（其他）：普通深灰底，右下角不显示任何标识。
+   ========================================================================== */
+.vh-server-card.cat-active {
+  background: linear-gradient(150deg, #424f56 0%, #303b41 100%) !important;
+  border-color: rgba(130, 196, 182, .32) !important;
+}
+.vh-server-card.cat-privacy {
+  background: linear-gradient(150deg, #1d3526 0%, #14261b 100%) !important;
+  border-color: rgba(39, 200, 130, .18) !important;
+}
+.vh-server-card.cat-other {
+  background: #25272b !important;
+  border-color: rgba(255, 255, 255, .06) !important;
+}
+.vh-server-card .srv-corner-mark { display: inline-flex; align-items: center; min-height: 16px; min-width: 8px; justify-content: flex-end; }
+.vh-server-card .srv-corner-mark .dot-live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #19c37d; box-shadow: 0 0 8px rgba(25, 195, 125, .55); }
+.srv-privacy-tag { color: #8ce6b5; font-size: 12.5px; font-weight: 600; letter-spacing: .04em; }
+.vh-server-card .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vh-server-card .srv-type-time { font-size: 12.5px; color: rgba(255, 255, 255, .58); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vh-server-card.cat-other .srv-type-time, .vh-server-card.cat-privacy .srv-type-time, .vh-server-card.cat-active .srv-type-time { color: rgba(255, 255, 255, .62); }
+
+/* 头部 ··· 菜单按钮与开关滑块 */
+.srv-more-btn {
+  width: 38px; height: 38px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, .06); color: #fff; font-size: 20px; font-weight: 700; line-height: 1; cursor: pointer;
+  display: inline-grid; place-items: center; transition: background .16s ease;
+}
+.srv-more-btn:hover { background: rgba(255, 255, 255, .16); }
+.mi-switch {
+  position: relative; display: inline-block; width: 34px; height: 20px; border-radius: 999px; flex: none;
+  background: rgba(255, 255, 255, .18); transition: background .18s ease;
+}
+.mi-switch i {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .35); transition: transform .18s ease;
+}
+.mi-switch.on { background: var(--brand, #00b574); }
+.mi-switch.on i { transform: translateX(14px); }
+
+/* 编辑多选模式与底部批量操作栏 */
+.srv-check-circle {
+  position: absolute; top: 14px; right: 14px; width: 24px; height: 24px; border-radius: 50%; z-index: 2;
+  display: inline-grid; place-items: center; font-size: 14px; font-weight: 700;
+  border: 2px solid rgba(255, 255, 255, .55); background: rgba(0, 0, 0, .18); color: #fff;
+}
+.srv-check-circle.on { background: var(--brand, #00b574); border-color: var(--brand, #00b574); }
+.vh-server-card.is-selected { outline: 2px solid var(--brand, #00b574); outline-offset: 2px; }
+.srv-batch-bar {
+  display: flex; align-items: center; gap: 10px; margin: 18px 0 8px; padding: 12px 16px; border-radius: 12px;
+  background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); width: fit-content; flex-wrap: wrap;
+}
+.srv-batch-count { font-size: 13.5px; color: #fff; font-weight: 600; margin-right: 8px; }
+.d-btn.danger { background: rgba(217, 72, 72, .18); color: #ff8a80; border-color: rgba(217, 72, 72, .3); }
+.d-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 排序弹层 */
+.srv-sort-mask {
+  position: fixed; inset: 0; z-index: 120; background: rgba(0, 0, 0, .58); backdrop-filter: blur(8px);
+  display: grid; place-items: center; padding: 24px;
+}
+.srv-sort-panel {
+  width: min(560px, 92vw); max-height: 80vh; display: flex; flex-direction: column; border-radius: 16px;
+  background: #1e2024; border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 24px 64px rgba(0, 0, 0, .5); overflow: hidden;
+}
+.srv-sort-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid rgba(255, 255, 255, .08); color: #fff; font-size: 16px; }
+.srv-sort-list { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.srv-sort-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 10px; background: rgba(255, 255, 255, .05); }
+.srv-sort-name { color: #fff; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-sort-name small { color: #8ce6b5; font-size: 12px; }
+.srv-sort-btns { display: flex; gap: 6px; flex: none; }
+.srv-sort-btns .d-btn { padding: 5px 10px; font-size: 12px; }

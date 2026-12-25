@@ -1,6 +1,6 @@
 // 影视服务器页：查看 / 添加 / 编辑（与「添加存储」一致的两步流程：选类型 → 精简表单）
 import { useEffect, useState, type FormEvent } from 'react'
-import type { LibraryItem, MediaServer } from './config'
+import type { LibraryItem, MediaServer, Preferences } from './config'
 import {
   serverDisplayName, serverSpecOf, parseServerAddress, type ServerKind,
 } from './storageCatalog'
@@ -34,8 +34,24 @@ export default function ServersPage(props: {
   onRefreshKeep?: (ms: MediaServer) => void
   onToggleEnabled: (id: string) => void; onToggleSync: (id: string) => void
   onToggleAggregate: (id: string) => void; onDelete: (id: string) => void; onMoveTop: (id: string) => void
+  prefs?: Preferences
+  playback?: Record<string, { positionMs: number; durationMs: number; played: boolean; favorite: boolean; updatedAt?: number }>
+  sourceFilter?: string
+  onUpdatePrefs?: (patch: Partial<Preferences>) => void
+  onSetActiveSource?: (id: string) => void
+  onTogglePrivacy?: (ids: string[], val: boolean) => void
+  onDeleteMany?: (ids: string[]) => void
+  onReorderServers?: (fromIdx: number, toIdx: number) => void
+  onFetchCloud?: () => void
+  onRefreshAll?: () => void
 }) {
-  const { servers, items, addSignal, addKind, onGoSources, onSave, onRefresh, refreshMap = {}, onRefreshKeep, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete, onMoveTop } = props
+  const { servers, items, addSignal, addKind, onGoSources, onSave, onRefresh, refreshMap = {}, onRefreshKeep, onToggleEnabled, onToggleSync, onToggleAggregate, onDelete, onMoveTop,
+    prefs: prefsProp, playback = {}, sourceFilter = '', onUpdatePrefs, onSetActiveSource, onTogglePrivacy, onDeleteMany, onReorderServers, onFetchCloud, onRefreshAll } = props
+  const prefs: Partial<Preferences> = prefsProp || {}
+  const [pageMenuOpen, setPageMenuOpen] = useState(false)
+  const [editMode, setEditMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [sortOpen, setSortOpen] = useState(false)
   const [view, setView] = useState<'list' | 'pick' | 'form'>('list')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [kind, setKind] = useState<ServerKind>('emby')
@@ -116,16 +132,60 @@ export default function ServersPage(props: {
   const closeFlow = () => { setView('list'); setError(''); setOk('') }
 
   const cardOpts: MenuItem[] = cardMenu ? [
+    ...(onSetActiveSource ? [{ label: sourceFilter === `server:${cardMenu.id}` ? '当前启用的服务器' : '设为当前启用服务器', icon: '●', onClick: () => onSetActiveSource(cardMenu.id) }] : []),
     { label: '移至顶部', icon: '↑', onClick: () => onMoveTop(cardMenu.id) },
     { label: '编辑', icon: '✎', onClick: () => { const target = cardMenu; setCardMenu(null); startForm(target.kind, target) } },
     { label: '刷新详情数据', icon: '↻', onClick: () => onRefresh(cardMenu) },
     { label: cardMenu.enabled === false ? '在首页显示' : '从首页隐藏', icon: '◉', onClick: () => onToggleEnabled(cardMenu.id) },
     { label: `云端同步：${cardMenu.sync_enabled ? '开' : '关'}`, icon: '☁', onClick: () => onToggleSync(cardMenu.id) },
+    ...(onTogglePrivacy ? [{ label: cardMenu.privacy ? '取消隐私服务器标记' : '标记为隐私服务器', icon: '🙈', onClick: () => onTogglePrivacy([cardMenu.id], !cardMenu.privacy) }] : []),
     { label: '聚合搜索', icon: '⌕', onClick: () => onToggleAggregate(cardMenu.id) },
     { label: '删除', icon: '🗑', danger: true, onClick: () => {
       if (confirm(`删除「${serverDisplayName(cardMenu)}」？`)) onDelete(cardMenu.id)
     } },
   ] : []
+
+  // 右上角「···」菜单：对齐 VidHub 影视服务器菜单（编辑 / 排序 / 获取云端影视服务器 / 刷新详情数据 / 显示模式 / 隐藏观看时间 / 隐藏隐私服务器）
+  const detailMode = prefs.srvViewDetail !== false
+  const pageOpts: MenuItem[] = [
+    { label: editMode ? '退出编辑' : '编辑', icon: '✎', onClick: () => { setEditMode((v) => !v); setSelectedIds([]) } },
+    { label: '排序', icon: '≡', onClick: () => setSortOpen(true) },
+    { label: '获取云端影视服务器', icon: '☁', onClick: () => onFetchCloud?.() },
+    { label: '刷新详情数据', icon: '↻', onClick: () => onRefreshAll?.() },
+    { label: `显示 - ${detailMode ? '详细' : '简洁'}`, icon: '▤', onClick: () => onUpdatePrefs?.({ srvViewDetail: !detailMode }) },
+    { label: '隐藏观看时间', toggle: !!prefs.srvHideWatchTime, onClick: () => onUpdatePrefs?.({ srvHideWatchTime: !prefs.srvHideWatchTime }) },
+    { label: '隐藏隐私服务器', toggle: !!prefs.srvHidePrivacy, onClick: () => onUpdatePrefs?.({ srvHidePrivacy: !prefs.srvHidePrivacy }) },
+  ]
+
+  // 三类分类：当前启用（全页唯一）优先，其次隐私服务器，其余为「其他」
+  const visibleServers = servers.filter((s) => !(prefs.srvHidePrivacy && s.privacy))
+  const activeId = (() => {
+    const matched = visibleServers.find((s) => s.enabled !== false && sourceFilter === `server:${s.id}`)
+    if (matched) return matched.id
+    const firstEnabled = visibleServers.find((s) => s.enabled !== false)
+    return firstEnabled ? firstEnabled.id : (visibleServers[0]?.id || '')
+  })()
+
+  const watchLabelFor = (serverId: string): string => {
+    const pIds = new Set(items.filter((it) => it.sourceId === `server:${serverId}`).map((it) => it.id))
+    let latest = 0
+    for (const id of pIds) {
+      const pb = playback[id]
+      if (!pb || (!pb.positionMs && !pb.played)) continue
+      const t = pb.updatedAt || 0
+      if (t > latest) latest = t
+    }
+    if (!latest) return '未观看'
+    const diffMin = Math.floor((Date.now() - latest) / 60_000)
+    if (diffMin < 1) return '刚刚看过'
+    if (diffMin < 60) return `${diffMin}分钟前`
+    const diffH = Math.floor(diffMin / 60)
+    if (diffH < 24) return `${diffH}小时前`
+    const diffD = Math.floor(diffH / 24)
+    return `${diffD}天前`
+  }
+
+  const toggleSelect = (id: string) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
 
   // ---------- 第二步：精简配置表单 ----------
   if (view === 'form') {
@@ -330,12 +390,23 @@ export default function ServersPage(props: {
           <h1>影视服务器</h1>
           <p>连接 Emby、Jellyfin、Plex 或 NAS 影视中心，保存后自动读取媒体库并汇入首页海报墙。</p>
         </div>
-        {servers.length > 0 && (
-          <div className="d-page-actions">
-            <button className="d-btn primary" onClick={() => setView('pick')}>＋ 添加服务器</button>
-          </div>
-        )}
+        <div className="d-page-actions srv-head-actions">
+          {editMode ? (
+            <>
+              <button className="d-btn" onClick={() => setSelectedIds(selectedIds.length === visibleServers.length ? [] : visibleServers.map((s) => s.id))}>
+                {selectedIds.length === visibleServers.length && visibleServers.length > 0 ? '取消全选' : '全选'}
+              </button>
+              <button className="d-btn primary" onClick={() => { setEditMode(false); setSelectedIds([]) }}>完成</button>
+            </>
+          ) : (
+            <>
+              {servers.length > 0 && <button className="d-btn primary" onClick={() => setView('pick')}>＋ 添加服务器</button>}
+              <button type="button" className="srv-more-btn" aria-label="影视服务器更多选项" title="更多" onClick={() => setPageMenuOpen(true)}>···</button>
+            </>
+          )}
+        </div>
       </div>
+      {pageMenuOpen && <PopupMenu items={pageOpts} side="right" onClose={() => setPageMenuOpen(false)} />}
 
       {!servers.length ? (
         <div className="srv-empty">
@@ -348,42 +419,88 @@ export default function ServersPage(props: {
       ) : (
         <>
           <div className="vh-server-grid">
-            {servers.map((s) => {
+            {visibleServers.map((s) => {
               const own = items.filter((i) => i.sourceId === `server:${s.id}`)
               const movies = own.filter((i) => i.kind === 'movie').length
               const shows = own.filter((i) => i.kind === 'episode').length
               const st = refreshMap[`server:${s.id}`]
+              const cat = s.id === activeId ? 'active' : (s.privacy ? 'privacy' : 'other')
+              const selected = selectedIds.includes(s.id)
               return (
-                <button className={`vh-server-card ${s.kind === 'emby' || s.kind === 'jellyfin' ? '' : 'plain'} ${s.enabled === false ? 'disabled' : ''}${st ? ` is-refresh-${st.status}` : ''}`}
-                  key={s.id} onClick={() => { if (st?.status !== 'loading') onRefresh(s) }} onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
-                  <span className={`srv-refresh-btn${st?.status === 'loading' ? ' spinning' : ''}`} role="button" tabIndex={0}
-                    title="就地刷新该服务器（留在当前页查看进度）" aria-label={`刷新 ${serverDisplayName(s)}`}
-                    onClick={(e) => { e.stopPropagation(); if (st?.status !== 'loading') { if (onRefreshKeep) onRefreshKeep(s); else onRefresh(s) } }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); if (st?.status !== 'loading') (onRefreshKeep || onRefresh)(s) } }}>
-                    ↻
-                  </span>
+                <button className={`vh-server-card cat-${cat} ${s.enabled === false ? 'disabled' : ''}${st ? ` is-refresh-${st.status}` : ''}${selected ? ' is-selected' : ''}`}
+                  key={s.id}
+                  onClick={() => {
+                    if (editMode) { toggleSelect(s.id); return }
+                    if (st?.status !== 'loading') onRefresh(s)
+                  }}
+                  onContextMenu={(e) => { e.preventDefault(); setCardMenu(s) }}>
+                  {editMode ? (
+                    <span className={`srv-check-circle${selected ? ' on' : ''}`} aria-hidden="true">{selected ? '✓' : ''}</span>
+                  ) : (
+                    <span className={`srv-refresh-btn${st?.status === 'loading' ? ' spinning' : ''}`} role="button" tabIndex={0}
+                      title="就地刷新该服务器（留在当前页查看进度）" aria-label={`刷新 ${serverDisplayName(s)}`}
+                      onClick={(e) => { e.stopPropagation(); if (st?.status !== 'loading') { if (onRefreshKeep) onRefreshKeep(s); else onRefresh(s) } }}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); if (st?.status !== 'loading') (onRefreshKeep || onRefresh)(s) } }}>
+                      ↻
+                    </span>
+                  )}
                   <div className="vh-sicon srv-card-icon"><BrandTile kind={s.kind} icon={s.icon} /></div>
                   <h3>{serverDisplayName(s)}</h3>
-                  <div className="url">{serverBase(s)}</div>
-                  <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div>
+                  {detailMode ? <div className="url">{serverBase(s)}</div> : null}
+                  {detailMode ? <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div> : null}
                   {st ? (
                     <div className={`srv-refresh-status st-${st.status}`} role="status">
                       {st.status === 'loading' && <i className="inline-spinner" aria-hidden="true" />}{st.text}
                     </div>
                   ) : null}
-                  <div className="foot"><span>{serverSpecOf(s.kind).label}</span>
-                    <span>{s.enabled === false ? '已隐藏' : '已启用'}{s.enabled !== false && <i className="dot-live" />}</span></div>
+                  <div className="foot">
+                    <span className="srv-type-time">{serverSpecOf(s.kind).label}{!prefs.srvHideWatchTime ? ` · ${watchLabelFor(s.id)}` : ''}</span>
+                    <span className="srv-corner-mark">
+                      {cat === 'active' ? <i className="dot-live" title="当前启用" /> : cat === 'privacy' ? <span className="srv-privacy-tag">隐私</span> : null}
+                    </span>
+                  </div>
                 </button>
               )
             })}
           </div>
+          {editMode ? (
+            <div className="srv-batch-bar">
+              <span className="srv-batch-count">已选择 {selectedIds.length} 项</span>
+              <button className="d-btn" disabled={!selectedIds.length} onClick={() => onTogglePrivacy?.(selectedIds, true)}>设为隐私</button>
+              <button className="d-btn" disabled={!selectedIds.length} onClick={() => onTogglePrivacy?.(selectedIds, false)}>取消隐私</button>
+              <button className="d-btn danger" disabled={!selectedIds.length} onClick={() => {
+                if (confirm(`确定删除选中的 ${selectedIds.length} 台服务器及其导入的影片记录？`)) {
+                  onDeleteMany ? onDeleteMany(selectedIds) : selectedIds.forEach(onDelete)
+                  setSelectedIds([])
+                }
+              }}>删除</button>
+            </div>
+          ) : null}
           <div className="form-actions srv-list-actions">
             <button className="primary" onClick={() => setView('pick')}>＋ 添加服务器</button>
           </div>
-          <div className="hint">点击卡片刷新并回到首页媒体库；长按 / 右键卡片可编辑、置顶、隐藏或删除。</div>
+          <div className="hint">点击卡片刷新并回到首页媒体库；右上角 ↻ 就地刷新；右键卡片可设为当前启用、标记隐私或编辑；右上角 ··· 打开显示与隐藏开关。</div>
         </>
       )}
       {cardMenu && <PopupMenu items={cardOpts} side="center" onClose={() => setCardMenu(null)} />}
+      {sortOpen && (
+        <div className="srv-sort-mask" onClick={() => setSortOpen(false)}>
+          <div className="srv-sort-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="服务器排序">
+            <div className="srv-sort-head"><strong>服务器排序</strong><button className="d-btn primary" onClick={() => setSortOpen(false)}>完成</button></div>
+            <div className="srv-sort-list">
+              {servers.map((s, idx) => (
+                <div className="srv-sort-row" key={s.id}>
+                  <span className="srv-sort-name">{serverDisplayName(s)}<small>{s.privacy ? ' · 隐私' : ''}</small></span>
+                  <div className="srv-sort-btns">
+                    <button className="d-btn" disabled={idx === 0} onClick={() => onReorderServers?.(idx, idx - 1)}>↑ 上移</button>
+                    <button className="d-btn" disabled={idx === servers.length - 1} onClick={() => onReorderServers?.(idx, idx + 1)}>↓ 下移</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -809,7 +809,7 @@ export default function App() {
         const subOf = (st?: SourceRefreshItem) => st ? { subLabel: st.text, subTone: st.status } : {}
         return [
           { label: '文件源', highlight: sourceFilter === 'files', onClick: () => selectSource('files'), ...subOf(fileSourcesSt) },
-          ...cfg.media_servers.map((s) => ({
+          ...cfg.media_servers.filter((s) => !(cfg.preferences.srvHidePrivacy && s.privacy)).map((s) => ({
             label: serverDisplayName(s), highlight: sourceFilter === `server:${s.id}`,
             onClick: () => selectSource(`server:${s.id}`), ...subOf(refreshMap[`server:${s.id}`]),
           })),
@@ -1169,6 +1169,27 @@ export default function App() {
             }, ['media_servers'])}
             onToggleSync={(id) => update((d) => { const x = d.media_servers.find((m) => m.id === id); if (x) x.sync_enabled = !x.sync_enabled }, ['media_servers'])}
             onToggleAggregate={(id) => setExcludedServers((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id])}
+            prefs={cfg.preferences}
+            playback={playback}
+            sourceFilter={sourceFilter}
+            onUpdatePrefs={(patch) => update((d) => { Object.assign(d.preferences, patch) }, ['preferences'])}
+            onSetActiveSource={(id) => selectSource(`server:${id}`)}
+            onTogglePrivacy={(ids, val) => update((d) => {
+              d.media_servers = d.media_servers.map((m) => ids.includes(m.id) ? { ...m, privacy: val } : m)
+            }, ['media_servers'])}
+            onDeleteMany={(ids) => update((d) => {
+              d.media_servers = d.media_servers.filter((x) => !ids.includes(x.id))
+              d.library_index = d.library_index.filter((x) => !ids.includes(serverIdOf(x)))
+            }, ['media_servers', 'library_index'])}
+            onReorderServers={(fromIdx, toIdx) => update((d) => {
+              if (fromIdx < 0 || toIdx < 0 || fromIdx >= d.media_servers.length || toIdx >= d.media_servers.length) return
+              const arr = [...d.media_servers]
+              const [moved] = arr.splice(fromIdx, 1)
+              arr.splice(toIdx, 0, moved)
+              d.media_servers = arr
+            }, ['media_servers'])}
+            onFetchCloud={() => { void pullConfig().then(applyRemote); notify('正在从云端获取影视服务器配置…') }}
+            onRefreshAll={() => { void refreshAllServers() }}
             onDelete={(id) => update((d) => {
               d.media_servers = d.media_servers.filter((x) => x.id !== id)
               d.library_index = d.library_index.filter((x) => x.sourceId !== `server:${id}`)
@@ -1217,7 +1238,7 @@ export default function App() {
           }}
           onProgress={(pos, dur) => update((d) => {
             const cur = d.playback[player.itemId] || { positionMs: 0, durationMs: 0, played: false, favorite: false }
-            d.playback[player.itemId] = { ...cur, positionMs: pos, durationMs: dur, played: dur > 0 && pos / dur > 0.95 ? true : cur.played }
+            d.playback[player.itemId] = { ...cur, positionMs: pos, durationMs: dur, played: dur > 0 && pos / dur > 0.95 ? true : cur.played, updatedAt: Date.now() }
           }, ['playback'])} />
       )}
       {wizard && <AddStorageWizard cfg={cfg} onClose={() => setWizard(false)}
