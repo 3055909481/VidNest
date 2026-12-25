@@ -166,6 +166,11 @@ export function buildCategoryRows(items: LibraryItem[], maxRows = 24): GenreRow[
   return buildGenreRows(items, maxRows)
 }
 
+/** 首页顶部「媒体库 / 分类」磁贴行：只使用一级媒体库（library）或精选标签（tag），绝不混入剧情/动作/喜剧等 genres 二级类型 */
+export function buildCategoryTiles(rows: GenreRow[], limit = 18): GenreRow[] {
+  return rows.filter((r) => r.source === 'library' || r.source === 'tag').slice(0, Math.max(0, limit))
+}
+
 /** 分类全量页取数：按分类来源（媒体库 / 标签 / genres）筛选并去重 */
 export function categoryBrowseItems(items: LibraryItem[], name: string, source: CategorySource = 'genre'): LibraryItem[] {
   const target = (name || '').trim()

@@ -49,10 +49,10 @@ ScrollableState? _verticalScrollableOf(BuildContext ctx) {
   return found;
 }
 
-const _smoothCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+const _smoothCurve = Cubic(0.25, 0.8, 0.25, 1.0);
 
-/// 仅当焦点项超出安全可视边界时才对竖向容器做平滑减速滚动（最小必要位移，不把卡片居中猛拉）
-void _smoothVerticalReveal(BuildContext ctx, {double Function()? topInset, double bottomInset = 30}) {
+/// 仅当焦点项超出安全可视边界时才对竖向容器做平滑减速滚动（保留舒适边距避免每次只挪一点点造成碎步顿挫）
+void _smoothVerticalReveal(BuildContext ctx, {double Function()? topInset, double bottomInset = 84}) {
   final st = _verticalScrollableOf(ctx);
   final itemRO = ctx.findRenderObject();
   final vpRO = st?.context.findRenderObject();
@@ -76,7 +76,7 @@ void _smoothVerticalReveal(BuildContext ctx, {double Function()? topInset, doubl
   if (target == null) return;
   final clamped = target.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
   if ((clamped - pos.pixels).abs() > 1.5) {
-    pos.animateTo(clamped, duration: const Duration(milliseconds: 340), curve: _smoothCurve);
+    pos.animateTo(clamped, duration: const Duration(milliseconds: 260), curve: _smoothCurve);
   }
 }
 
@@ -111,7 +111,7 @@ void _smoothHorizontalReveal(BuildContext ctx) {
 /// 焦点移动后统一以缓动曲线平滑滚动到舒适可视区域，消除方向键一顿一顿的跳变。
 TraversalRequestFocusCallback _makeSmoothFocusRequest({
   double Function()? topInset,
-  double bottomInset = 30,
+  double bottomInset = 84,
 }) {
   return (node, {alignmentPolicy, alignment, duration, curve}) {
     node.requestFocus();
@@ -277,6 +277,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
   bool _topBarHidden = false; // 首页下滚后顶栏整组收起（对齐 VidHub TV / Windows），回顶才唤回
   double _lastScrollY = 0;
   double _scrollAccum = 0;
+  Timer? _ambientDebounceTimer;
   bool _focusRedirectGuard = false;
   FocusNode? _returnFocusBeforeSettings;
   final GlobalKey<_TvSettingsPanelState> _settingsKey = GlobalKey<_TvSettingsPanelState>();
@@ -311,6 +312,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_onGlobalFocusGuard);
+    _ambientDebounceTimer?.cancel();
     _toastTimer?.cancel();
     if (_toastEntry?.mounted ?? false) _toastEntry!.remove();
     _toastEntry = null;
@@ -587,15 +589,22 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     }
   }
 
+  /// 环境取色做 150ms 防抖：遥控器连续快速划过海报时不会每按一次键就触发一次整棵 TvShell 重建，
+  /// 只在焦点短暂停留时更新一次底色；底色未变化时不触发 setState。
   void _setAmbient(String? url) {
     if (url == _ambient) return;
     _ambient = url;
-    if (AmbientColor.hasCached(url)) {
-      setState(() => _ambientBase = AmbientColor.peek(url));
-      return;
-    }
-    AmbientColor.baseFor(url).then((base) {
-      if (mounted && _ambient == url) setState(() => _ambientBase = base);
+    _ambientDebounceTimer?.cancel();
+    _ambientDebounceTimer = Timer(const Duration(milliseconds: 150), () {
+      if (!mounted || _ambient != url) return;
+      if (url != null && AmbientColor.hasCached(url)) {
+        final next = AmbientColor.peek(url);
+        if (_ambientBase != next) setState(() => _ambientBase = next);
+        return;
+      }
+      AmbientColor.baseFor(url).then((base) {
+        if (mounted && _ambient == url && _ambientBase != base) setState(() => _ambientBase = base);
+      });
     });
   }
 
@@ -1069,7 +1078,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
                       curve: easeTb,
                       height: 28,
                       margin: const EdgeInsets.only(right: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: greenActive
@@ -1508,14 +1517,16 @@ class TvPosterCard extends StatelessWidget {
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
+                color: const Color(0xFF151A22),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 3),
+                // 仅聚焦卡保留紧凑绿光晕，未聚焦海报不带大半径模糊阴影，大幅降低 TV GPU 每帧开销
                 boxShadow: focused
                     ? [
-                        BoxShadow(color: kTvBrandBright.withValues(alpha: 0.55), blurRadius: 24, spreadRadius: 2),
-                        BoxShadow(color: Colors.black.withValues(alpha: 0.65), blurRadius: 18, offset: const Offset(0, 8)),
+                        BoxShadow(color: kTvBrandBright.withValues(alpha: 0.42), blurRadius: 16),
+                        BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 10, offset: const Offset(0, 4)),
                       ]
-                    : [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 5))],
+                    : null,
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(9),
@@ -1785,7 +1796,7 @@ class _TvHomeTabState extends State<_TvHomeTab> {
           SliverToBoxAdapter(child: _TvSectionTitle(row.name)),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 234,
+              height: 244,
               child: ListView.separated(
                 clipBehavior: Clip.none,
                 scrollDirection: Axis.horizontal,
@@ -1795,9 +1806,13 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                 separatorBuilder: (_, __) => const SizedBox(width: 16),
                 itemBuilder: (context, i) {
                   final it = row.items[i];
-                  return SizedBox(
-                    width: 128,
-                    child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge),
+                  // 上下各留 5dp 安全余量：聚焦描边与底部年份绝不贴边被相邻行/视口切到
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: SizedBox(
+                      width: 128,
+                      child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge),
+                    ),
                   );
                 },
               ),

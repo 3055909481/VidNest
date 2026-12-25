@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildCategoryRows, buildGenreRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes, primaryGenre } from '../src/homeMix.ts'
+import { buildCategoryRows, buildCategoryTiles, buildGenreRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes, primaryGenre } from '../src/homeMix.ts'
 import type { LibraryItem } from '../src/config.ts'
 
 function mk(id: string, genres: string[] | undefined, opts: Partial<LibraryItem> = {}): LibraryItem {
@@ -177,4 +177,22 @@ test('categoryBrowseItems：按来源区分同名分类（媒体库 / 标签 / �
   assert.deepEqual(categoryBrowseItems(items, '动画', 'tag').map((x) => x.id).sort(), ['a', 'b'])
   assert.deepEqual(categoryBrowseItems(items, '动画', 'genre').map((x) => x.id).sort(), ['a', 'b'])
   assert.deepEqual(categoryBrowseItems(items, '不存在', 'library'), [])
+})
+
+test('buildCategoryTiles：磁贴区只保留媒体库/标签一级分类，绝不混入剧情/动作/喜剧等 genres', () => {
+  const items = [
+    mk('m1', ['剧情', '动作'], { libraryName: '华语电影', libraryOrder: 0 }),
+    mk('m2', ['动作'], { libraryName: '动画电影', libraryOrder: 1 }),
+    mk('s1', ['悬疑'], { kind: 'episode', libraryName: '国产剧', libraryOrder: 2, title: '剧A', showId: 'show1' }),
+  ]
+  const rows = buildCategoryRows(items)
+  const tiles = buildCategoryTiles(rows)
+  assert.ok(tiles.length >= 3)
+  assert.ok(tiles.every((t) => t.source === 'library' || t.source === 'tag'))
+  assert.deepEqual(tiles.map((t) => t.name), ['华语电影', '动画电影', '国产剧'])
+  assert.ok(!tiles.some((t) => t.name === '剧情' || t.name === '动作'), '磁贴区不能出现剧情/动作等类型二级分类')
+  // 纯 genres 回退场景下磁贴为空（界面不渲染磁贴区），下方 genres 海报行仍保留
+  const pureGenreRows = buildGenreRows(items)
+  assert.deepEqual(buildCategoryTiles(pureGenreRows), [])
+  assert.ok(pureGenreRows.some((r) => r.name === '动作' || r.name === '剧情'))
 })
