@@ -2169,7 +2169,7 @@
    Web 端「发现新版本，点击刷新」提示条（不打断播放、不自动 reload）
    ========================================================================== */
 .vn-update-banner {
-  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 460;
+  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: var(--z-banner, 600);
   display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px);
   padding: 8px 10px 8px 14px; border-radius: 999px;
   background: rgba(16, 22, 30, .84); color: #eef4fb; font-size: 12.5px; font-weight: 550;

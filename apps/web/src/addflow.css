@@ -203,7 +203,7 @@
 .icon-mini-btn.primary { background: var(--accent, #12b9b0); border-color: transparent; color: #fff; }
 .icon-mini-btn.danger { color: #ff8178; border-color: rgba(255, 120, 110, .32); }
 .icon-picker-mask {
-  position: fixed; inset: 0; z-index: 260; display: grid; place-items: center; padding: 24px;
+  position: fixed; inset: 0; z-index: var(--z-modal, 260); display: grid; place-items: center; padding: 24px;
   background: rgba(0, 0, 0, .64); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 .icon-picker {

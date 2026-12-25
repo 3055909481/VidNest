@@ -122,8 +122,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (completed && !_completedHandled) {
       _completedHandled = true;
       widget.state.updatePlayback(widget.item.id, v.duration.inMilliseconds, v.duration.inMilliseconds, played: true);
-      _saveProgress();
       if (mounted) setState(() {});
+      if (widget.onNextEpisode != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onNextEpisode?.call();
+        });
+      }
     } else if (!completed && _completedHandled) {
       _completedHandled = false;
     }

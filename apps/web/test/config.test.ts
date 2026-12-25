@@ -222,3 +222,21 @@ test('pickRicherItem：同一条目合并时保留更完整的 libraryName / bac
   const t2 = { ...base, addedAt: 9, overview: '更新' }
   assert.equal(pickRicherItem(t1, t2)?.addedAt, 9)
 })
+
+test('dirtyKeys 不含 library_index 时仅保存主配置，不重写媒体库分片', () => {
+  reset()
+  const cfg = { ...emptyConfig(), library_index: makeItems(50, 'skip') }
+  saveConfig(cfg)
+  const beforeChunk = store.get(PREFIX + '0')
+  assert.ok(beforeChunk, '首次全量保存应写入媒体库分片')
+
+  const next = {
+    ...cfg,
+    library_index: makeItems(50, 'mutated-should-not-write'),
+    playback: { 'item-skip-0': { positionMs: 12000, durationMs: 60000, updatedAt: 100 } },
+  }
+  const res = saveConfig(next, ['playback'])
+  assert.equal(res.ok, true)
+  assert.equal(store.get(PREFIX + '0'), beforeChunk, '仅更新 playback 时不应重写媒体库分片')
+  assert.equal(loadConfig().playback['item-skip-0']?.positionMs, 12000)
+})

@@ -229,13 +229,18 @@ func (s *Server) Router() *http.Server {
 		downloads.DELETE("/:id", s.deleteDownload)
 	}
 
-	// 浏览器连接桥：未登录也要能连自己的 NAS/网盘，故不挂在 authRequired 分组下。
+	// 浏览器连接桥：局域网默认允许未登录直连 NAS/网盘；公网部署可设置 bridge.require_auth=true 强制 JWT 鉴权。
 	// 安全性由 SSRF 校验（含 dial 层/重定向）、方法/请求头白名单、大小与超时上限保证；
 	// 桥不触碰用户配置/数据库，只做按需转发；桌面与移动端原生直连不经过此桥。
 	bridge := r.Group("/api/bridge")
 	{
-		bridge.POST("/http", s.bridgeHTTP)
-		bridge.POST("/sign", s.bridgeSign)
+		if s.cfg.Bridge.RequireAuth {
+			bridge.POST("/http", s.authRequired(), s.bridgeHTTP)
+			bridge.POST("/sign", s.authRequired(), s.bridgeSign)
+		} else {
+			bridge.POST("/http", s.bridgeHTTP)
+			bridge.POST("/sign", s.bridgeSign)
+		}
 		bridge.GET("/stream", s.bridgeStream) // 自包含短时令牌，供 <video src> 使用
 	}
 

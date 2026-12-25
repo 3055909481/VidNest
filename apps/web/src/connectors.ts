@@ -953,7 +953,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
   for (let page = 0, start = 0; page < 2000; page++) {
     const q = new URLSearchParams({
       Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-      Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters', Limit: String(PAGE_SIZE), StartIndex: String(start),
+      Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags', Limit: String(PAGE_SIZE), StartIndex: String(start),
     })
     if (folderId) q.set('ParentId', folderId)
     const data = await fetchPage(q)
@@ -1005,6 +1005,9 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     const backdrop = backdropId
       ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}`
       : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90${tag}`
+    // 若服务端明确返回了 ImageTags 但没有 Primary 图（海报本身不存在），不再拼必 404 的 Images/Primary 地址，直接用宽图兜底
+    const explicitNoPoster = !!x.ImageTags && !x.ImageTags.Primary && !(isEp && x.SeriesPrimaryImageTag)
+    const primaryPoster = `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=780&quality=90${tag}`
     return {
       path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
       size: x.MediaSources?.[0]?.Size ?? 0,
@@ -1012,7 +1015,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       genres,
       tags: normalizeTags(x.Tags),
       backdrop,
-      poster: `${serverBase(ms)}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=780&quality=90${tag}`,
+      poster: explicitNoPoster ? backdrop : primaryPoster,
       chapters: embyChapters(x),
       subtitles: embySubtitles(x),
       mediaSourceId: x.MediaSources?.[0]?.Id,

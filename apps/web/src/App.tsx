@@ -22,7 +22,8 @@ import { applyServerName, serverDisplayName, serverNameApplied } from './storage
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
 import { buildCategoryRows, buildCategoryTiles, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
-import { upgradeBackdropUrl, upgradePosterUrl } from './imageUrl'
+import { upgradeBackdropUrl } from './imageUrl'
+import { PosterImg, CardCoverImg, cardBackdropOf } from './PosterImg'
 import {
   chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
   episodesInSeason, playlistItemLabel, qualityTagOf, seasonListOf, seriesTitleOf,
@@ -36,8 +37,8 @@ import PopupMenu, { type MenuItem } from './PopupMenu'
 import ServersPage from './ServersPage'
 import PlayerView, { type PlayerState } from './PlayerView'
 import {
-  IconChevronDown, IconDiscover, IconFolder, IconHome, IconMore,
-  IconPanelLeft, IconSearch, IconServer, IconSettings, IconUser,
+  IconDiscover, IconFolder, IconHome, IconMore,
+  IconSearch, IconServer, IconSettings, IconUser,
 } from './uiIcons'
 import {
   APP_VERSION, RELEASES_URL, checkDesktopUpdate, fetchUpdateManifest, installDesktopUpdate, isNewerVersion, openExternal,
@@ -59,11 +60,6 @@ function fmtSize(n: number): string {
   if (!n) return '—'
   if (n > 1 << 30) return (n / (1 << 30)).toFixed(1) + ' GB'
   return (n / (1 << 20)).toFixed(0) + ' MB'
-}
-
-function posterOf(it: LibraryItem): string {
-  // 竖版海报优先（卡片 / 列表缩略图），统一升级为高清海报 URL（兼容存量低清缓存）
-  return upgradePosterUrl(it.poster || it.backdrop)
 }
 
 function backdropOf(it: LibraryItem): string {
@@ -133,9 +129,6 @@ export default function App() {
   const [serverError, setServerError] = useState('')
   const [importState, setImportState] = useState<ImportState>({ phase: 'idle', step: '', text: '' })
   const [diag, setDiag] = useState<DiagEntry[]>(() => readDiag())
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try { return localStorage.getItem('vidnest-sidebar-collapsed') === '1' } catch { return false }
-  })
   const [scrolled, setScrolled] = useState(false)
   const [topHidden, setTopHidden] = useState(false)
   const topbarRef = useRef<HTMLElement | null>(null)
@@ -162,12 +155,23 @@ export default function App() {
   }, [])
 
   const update = useCallback((mutate: (draft: ClientConfig) => void, keys: string[]) => {
-    // 内存态是唯一事实来源：localStorage 配额满/写失败时界面依然完整可用
-    const next: ClientConfig = JSON.parse(JSON.stringify(cfgRef.current)) as ClientConfig
+    // 内存态是唯一事实来源。只做结构化浅拷贝，绝不用 JSON.stringify/parse 深克隆整个 2 万+ 媒体库
+    // （深克隆每次会产生数十 MB 字符串与全新对象树，播放进度/批次刷新时触发 GC 风暴导致巨卡与 Out of Memory）。
+    const cur = cfgRef.current
+    const touchLib = !keys.length || keys.includes('library_index')
+    const next: ClientConfig = {
+      ...cur,
+      library_index: touchLib ? [...cur.library_index] : cur.library_index,
+      media_servers: cur.media_servers.map((m) => ({ ...m })),
+      file_sources: cur.file_sources.map((s) => ({ ...s, config: s.config ? { ...s.config } : s.config })),
+      preferences: { ...cur.preferences, sections: (cur.preferences.sections || []).map((x) => ({ ...x })) },
+      playback: { ...cur.playback },
+      versions: { ...cur.versions },
+    }
     mutate(next)
     cfgRef.current = next
     setCfg(next)
-    const saved = saveConfig(next)
+    const saved = saveConfig(next, keys)
     if (!saved.ok) notify('本地存储空间不足，配置仅保留在本次会话中；可在设置里清理缓存')
     for (const k of keys) void pushConfig(k, next)
   }, [notify])
@@ -225,10 +229,6 @@ export default function App() {
     }
   }, [tab])
 
-  useEffect(() => {
-    document.documentElement.dataset.sidebar = sidebarCollapsed ? 'collapsed' : 'expanded'
-    try { localStorage.setItem('vidnest-sidebar-collapsed', sidebarCollapsed ? '1' : '0') } catch { /* 忽略 */ }
-  }, [sidebarCollapsed])
 
   /** 云端/落盘降级后的配置不能覆盖内存里已导入的完整媒体库 */
   const applyRemote = useCallback((remote: ClientConfig) => {
@@ -883,11 +883,15 @@ export default function App() {
     homeKickAt.current = Date.now()
     window.setTimeout(() => { void refreshServer(target, { silent: true, force: true, quiet: true }) }, 120)
   }
-  const switchTab = (t: Tab) => {
+  const switchTab = (t: Tab, opts?: { replace?: boolean }) => {
     if (t !== 'settings') lastMainTabRef.current = t
     setTab(t); setSection(null); setSearchOpen(false)
     if (t === 'home') ensureHomeData()
-    try { window.history.replaceState(null, '', t === 'home' ? location.pathname + location.search : '#' + t) } catch { /* 忽略 */ }
+    const nextUrl = t === 'home' ? location.pathname + location.search : '#' + t
+    try {
+      if (opts?.replace) window.history.replaceState({ tab: t }, '', nextUrl)
+      else window.history.pushState({ tab: t }, '', nextUrl)
+    } catch { /* 忽略 */ }
   }
   // 复刻 VidHub 的「···」/长按菜单，菜单项映射到真实动作
   const menuItems = (): MenuItem[] => {
@@ -960,8 +964,10 @@ export default function App() {
       if (e.key === '/' && !mod && !searchOpen) { e.preventDefault(); setSearchOpen(true); return }
       if (e.key === 'Escape') {
         if (searchOpen) setSearchOpen(false)
+        else if (localOpen) setLocalOpen(false)
         else if (linkOpen) setLinkOpen(false)
         else if (loginOpen) setLoginOpen(false)
+        else if (wizard) setWizard(false)
         else if (detail) setDetail(null)
         else if (menu) setMenu(null)
         else if (section) setSection(null)
@@ -970,7 +976,28 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [player, searchOpen, linkOpen, loginOpen, detail, menu, section, tab])
+  }, [player, searchOpen, localOpen, linkOpen, loginOpen, wizard, detail, menu, section, tab])
+
+  // 浏览器返回键（popstate）：优先逐层关闭当前浮层，其次按 hash 恢复对应标签页
+  useEffect(() => {
+    const onPop = () => {
+      if (player) { setPlayer(null); return }
+      if (localOpen) { setLocalOpen(false); return }
+      if (linkOpen) { setLinkOpen(false); return }
+      if (loginOpen) { setLoginOpen(false); return }
+      if (wizard) { setWizard(false); return }
+      if (detail) { setDetail(null); return }
+      if (searchOpen) { setSearchOpen(false); return }
+      if (menu) { setMenu(null); return }
+      if (section) { setSection(null); return }
+      const h = location.hash.replace(/^#/, '')
+      const target: Tab = (h === 'discover' || h === 'sources' || h === 'servers' || h === 'settings') ? h : 'home'
+      setTab(target)
+      if (target !== 'settings') lastMainTabRef.current = target
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [player, localOpen, linkOpen, loginOpen, wizard, detail, searchOpen, menu, section])
 
 
   // Web 端检测服务端新前端构建：提示刷新，不打断播放
@@ -1017,19 +1044,6 @@ export default function App() {
       <header ref={topbarRef} className={topHidden && tab === 'home' && !searchOpen && !menu ? 'topbar is-top-hidden' : 'topbar'}
         data-tab={tab} data-scrolled={scrolled ? '1' : '0'}
         onFocusCapture={() => { if (topHidden) setTopHidden(false) }}>
-        <button className="d-brand-pill" onClick={() => setMenu('account')} aria-label="媒体库与账号" title="切换媒体库 / 账号">
-          <span className="side-mark">V</span>
-          <span className="d-brand-name">VidRidge</span>
-          <span className="d-brand-sep" aria-hidden="true" />
-          <span className="d-lib-badge" aria-hidden="true">{activeLibrary
-            ? <BrandLogo brand={activeLibrary.kind} src={activeLibrary.icon} className="d-lib-logo" />
-            : <IconFolder size={14} />}</span>
-          <span className="d-lib-name">{activeName}</span>
-          <span className="d-lib-caret" aria-hidden="true"><IconChevronDown size={14} /></span>
-        </button>
-        <button className="d-search-pill" onClick={() => setSearchOpen(true)} aria-label="搜索媒体库">
-          <IconSearch size={16} /><span>搜索影片、剧集、演员…</span><kbd>Ctrl K</kbd>
-        </button>
         {tab === 'home' ? (
           <>
             <button className="vh-account" onClick={() => setMenu('account')}>
@@ -1164,8 +1178,6 @@ export default function App() {
           <div className="vh-side-cache">缓存已启用 · 6 小时内启动直接显示</div>
         </div>
       </nav>
-      <button className="vh-side-toggle" title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
-        onClick={() => setSidebarCollapsed((v) => !v)}><IconPanelLeft size={16} /></button>
 
       <main className={`content tab-${tab}${tab === 'home' && !searchOpen && !section ? ' is-fullbleed' : ''}`}>
         {searchOpen ? (
@@ -1559,7 +1571,7 @@ const HomePage = memo(function HomePage(props: {
       const node = heroRef.current
       if (!node) return
       const r = node.getBoundingClientRect()
-      const w = window.innerWidth || document.documentElement.clientWidth
+      const w = document.documentElement.clientWidth || window.innerWidth
       node.style.setProperty('--vh-hero-left', `${(-r.left).toFixed(2)}px`)
       node.style.setProperty('--vh-hero-vw', `${Math.ceil(w).toFixed(2)}px`)
     }
@@ -1669,7 +1681,7 @@ const HomePage = memo(function HomePage(props: {
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
-        {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" decoding="async" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+        <PosterImg it={it} />
         {it.rating ? <span className="poster-rating"><i className="pr-star">★ </i>{Number(it.rating).toFixed(1)}</span> : null}
       </div>
       <div className="poster-title">{it.title}</div>
@@ -1766,7 +1778,7 @@ const HomePage = memo(function HomePage(props: {
             const sub = it.kind === 'episode' ? `S${episodeSeasonOf(it)} E${episodeNoOf(it)} · ${left}` : left
             return (
               <button className="vh-continue" key={it.id} onClick={() => onPlay(it)}>
-                <div className="vh-continue-box" style={{ backgroundImage: `url(${backdropOf(it)})` }}>
+                <div className="vh-continue-box" style={{ backgroundImage: `url(${cardBackdropOf(it)})` }}>
                   <span className="vh-play-badge">▶</span>
                   {pos > 0 && dur > 0 && <span className="vh-time">{fmtClock(pos)} / {fmtClock(dur)}</span>}
                   <div className="vh-continue-bar"><i style={{ width: `${Math.min(95, dur ? pos / dur * 100 : 0)}%` }} /></div>
@@ -1787,14 +1799,13 @@ const HomePage = memo(function HomePage(props: {
           </div>
           <ScrollRow className="vh-cat-tiles">
             {categoryTiles.map((row) => {
-              const cover = row.items.find((i) => backdropOf(i)) || row.items[0]
-              const coverUrl = cover ? (backdropOf(cover) || posterOf(cover)) : ''
+              const cover = row.items.find((i) => cardBackdropOf(i)) || row.items[0]
               return (
                 <button type="button" className="vh-cat-tile" key={`tile-${row.source}-${row.name}`}
                   title={`${row.name} · ${row.items.length} 部`}
                   onClick={() => onSection(`cat:${row.source}:${row.name}`)}>
                   <span className="vh-cat-cover">
-                    {coverUrl ? <img src={coverUrl} alt="" loading="lazy" decoding="async" /> : null}
+                    {cover ? <CardCoverImg it={cover} /> : null}
                     <span className="vh-cat-label"><strong>{row.name}</strong><small>{row.items.length} 部</small></span>
                   </span>
                 </button>
@@ -1837,7 +1848,7 @@ function SectionGrid(props: {
         {items.map((it) => (
           <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
             <div className="poster-box">
-              {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+              <PosterImg it={it} />
               {playback[it.id]?.played ? <span className="badge-played">已看</span> : null}
             </div>
             <div className="poster-title">{it.title}</div><div className="poster-sub">{it.year || ''}</div>
@@ -1875,7 +1886,7 @@ function SearchPage(props: {
           <div className="block"><h3>推荐观看</h3><div className="row-scroll">
             {items.slice(0, 8).map((it) => (
               <button className="poster-card small" key={it.id} onClick={() => onOpen(it)}>
-                <div className="poster-box">{posterOf(it) ? <img src={posterOf(it)} alt="" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}</div>
+                <div className="poster-box"><PosterImg it={it} /></div>
                 <div className="poster-title">{it.title}</div>
               </button>
             ))}
@@ -1891,7 +1902,7 @@ function SearchPage(props: {
         <><div className="count">找到 {results.length} 个结果</div>
           <div className="grid">{results.map((it) => (
             <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
-              <div className="poster-box">{posterOf(it) ? <img src={posterOf(it)} alt="" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}</div>
+              <div className="poster-box"><PosterImg it={it} /></div>
               <div className="poster-title">{it.title}</div><div className="poster-sub">{it.year || ''}</div>
             </button>
           ))}</div>
@@ -2127,7 +2138,7 @@ function DetailView(props: {
               {related.map((it) => (
                 <button type="button" className="poster-card" key={it.id} onClick={() => onOpen(it)}>
                   <div className="poster-box">
-                    {posterOf(it) ? <img src={posterOf(it)} alt={it.title} loading="lazy" /> : <div className="poster-fallback">{it.title.slice(0, 2)}</div>}
+                    <PosterImg it={it} />
                   </div>
                   <div className="poster-title">{it.title}</div>
                 </button>
@@ -2287,7 +2298,27 @@ function SettingsPage(props: {
   const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdate | null>(null)
   const [installing, setInstalling] = useState(false)
   const [installProgress, setInstallProgress] = useState('')
+  const [tmdbInput, setTmdbInput] = useState(() => p.tmdbApiKey || '')
+  const tmdbTimer = useRef<number | null>(null)
+  useEffect(() => { setTmdbInput(p.tmdbApiKey || '') }, [p.tmdbApiKey])
+  useEffect(() => () => { if (tmdbTimer.current !== null) window.clearTimeout(tmdbTimer.current) }, [])
+  const onTmdbChange = (val: string) => {
+    setTmdbInput(val)
+    if (tmdbTimer.current !== null) window.clearTimeout(tmdbTimer.current)
+    tmdbTimer.current = window.setTimeout(() => {
+      tmdbTimer.current = null
+      update((d) => { d.preferences.tmdbApiKey = val.trim() }, ['preferences'])
+    }, 500)
+  }
   const say = (s: string) => () => notify(s)
+  const shareApp = () => {
+    const url = location.origin
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(url).then(() => notify(`已复制访问地址：${url}`)).catch(() => notify(`分享地址：${url}`))
+    } else {
+      notify(`分享地址：${url}`)
+    }
+  }
   const nowLabel = APP_VERSION === 'dev' ? '开发版' : APP_VERSION
   const checkUpdate = async () => {
     setUpdating(true); setUpdateNote('')
@@ -2357,13 +2388,22 @@ function SettingsPage(props: {
       </div>
       <div className="settings-grid">
         <div className="settings-col">
-      <div className="vh-pro"><h2>VidRidge <span className="pro-tag">Pro</span></h2><small>查看详情 ›</small></div>
+      <button type="button" className="vh-pro" style={{ width: '100%', textAlign: 'left', border: 'none' }}
+        onClick={() => { document.querySelector('.vh-about')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}>
+        <h2>VidRidge <span className="pro-tag">Pro</span></h2><small>当前 {nowLabel} ›</small>
+      </button>
       {isNative && <>
         <div className="vh-toggle-row" style={{ marginBottom: 8 }}>
-          <span>2.0 播放核心</span>
-          <button className="vh-switch on" onClick={say('已启用 2.0 播放核心')} />
+          <span>2.0 播放核心（mpv 硬解）</span>
+          <button type="button" role="switch" aria-checked={p.playerEngine !== 'html5'}
+            className={`vh-switch ${p.playerEngine !== 'html5' ? 'on' : ''}`}
+            onClick={() => {
+              const next = p.playerEngine === 'html5' ? 'auto' : 'html5'
+              update((d) => { d.preferences.playerEngine = next }, ['preferences'])
+              notify(next === 'auto' ? '已启用 2.0 播放核心（mpv 硬解）' : '已切换为 HTML5 浏览器播放内核')
+            }} />
         </div>
-        <div className="hint" style={{ margin: '0 4px 18px' }}>更强的解码能力，支持 ISO、杜比视界…（由客户端播放器实现）</div>
+        <div className="hint" style={{ margin: '0 4px 18px' }}>更强的解码能力，支持 MKV、HEVC、杜比视界等原生硬解</div>
       </>}
 
       <div className="vh-group">
@@ -2374,7 +2414,7 @@ function SettingsPage(props: {
       </div>
       <div className="vh-group">
         {row('隐私与安全', '◉')}{row('更多VidRidge产品', '···')}{row('使用教程', '▤', say('教程：添加存储 → 选文件夹 → 自动入库 → 首页海报墙'))}
-        {row('分享给朋友', '↥', say(`分享：${location.origin}`))}{row('检查更新', '↑', () => { void checkUpdate() }, updating ? '…' : '›')}
+        {row('分享给朋友', '↥', shareApp)}{row('检查更新', '↑', () => { void checkUpdate() }, updating ? '…' : '›')}
         {row('未成年人模式', '❀')}{row('关于', 'ⓘ', () => { document.querySelector('.vh-about')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) })}
         <button className="vh-row-item" onClick={user
           ? () => { logout(); notify('已退出登录，配置仅保留在本机') }
@@ -2406,7 +2446,7 @@ function SettingsPage(props: {
           <div className="setting-line"><span>{user ? '已登录：跨设备同步已启用' : '未登录：仅本机使用'}</span><span className="pill">{user ? '已启用' : '仅本机'}</span></div>
           <div className="setting-line"><span>设备 ID</span><code>{deviceId()}</code></div>
           <div className="form-actions">
-            {user ? <button onClick={async () => { await pullConfig(); notify('已从云端拉取最新配置') }}>立即同步</button> : <button onClick={onLogin}>登录 / 注册</button>}
+            {user ? <button onClick={onPull}>立即同步</button> : <button onClick={onLogin}>登录 / 注册</button>}
           </div>
         </div>
         <div className="block"><h3>服务端地址（可选，仅用于连接桥与登录）</h3>
@@ -2423,8 +2463,8 @@ function SettingsPage(props: {
           {serverNote && <div className={serverNote.startsWith('✓') ? 'server-ok' : 'form-error'}>{serverNote}</div>}
         </div>
         <div className="block"><h3>影片识别</h3>
-          <label className="setting-line">TMDB API Key<input type="password" value={p.tmdbApiKey}
-            onChange={(e) => update((d) => { d.preferences.tmdbApiKey = e.target.value }, ['preferences'])} placeholder="留空则只按文件名整理" /></label>
+          <label className="setting-line">TMDB API Key<input type="password" value={tmdbInput}
+            onChange={(e) => onTmdbChange(e.target.value)} placeholder="留空则只按文件名整理" /></label>
         </div>
         <div className="block"><h3>外观与播放</h3>
           <label className="setting-line">主题<select value={p.theme} onChange={(e) => update((d) => { d.preferences.theme = e.target.value as typeof d.preferences.theme }, ['preferences'])}>

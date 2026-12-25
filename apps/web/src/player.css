@@ -2,7 +2,7 @@
    仅作用于 .vp-root 内部；弹层沿用 .vh-player-popup / .vh-player-panel 的列表项样式并在此覆盖外观。 */
 
 .vp-root {
-  position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #000; color: #fff;
+  position: fixed; inset: 0; z-index: var(--z-player, 500); overflow: hidden; background: #000; color: #fff;
   user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
   font-family: var(--apple-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
 }

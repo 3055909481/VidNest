@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import type { ClientConfig } from './config'
 import DownloadsPanel from './DownloadsPanel'
@@ -36,6 +37,17 @@ export default function SettingsSubPage(props: {
   onPull: () => void; onPushAll: () => void; onRescanAll: () => void; onRefreshServers?: () => void
 }) {
   const { name, onClose, cfg, update, notify, onPull, onPushAll, onRescanAll, onRefreshServers } = props
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
   const p = cfg.preferences
   const say = (s: string) => () => notify(s)
   const pref = (fn: (d: ClientConfig) => void) => () => update(fn, ['preferences'])

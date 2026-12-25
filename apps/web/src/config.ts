@@ -270,9 +270,20 @@ function chunkJson(items: LibraryItem[]): string[] {
 
 interface LibraryWrite { ok: boolean; stored: number; bytes: number; trimmed: boolean; reason: string }
 
+/** localStorage 首屏快照用瘦身版：不含字幕轨与章节大数组（这些由 IndexedDB 全量缓存与在线拉取提供），避免分片 JSON 过大 */
+function snapshotCompactIndex(items: LibraryItem[]): LibraryItem[] {
+  return items.slice(0, MAX_INDEX_ITEMS).map((x) => ({
+    ...x,
+    overview: (x.overview || '').slice(0, 200) || undefined,
+    cast: undefined,
+    subtitles: undefined,
+    chapters: undefined,
+  }))
+}
+
 /** 分片写入媒体库索引；配额不足时逐级减半重试，绝不抛错 */
 function writeLibrary(items: LibraryItem[]): LibraryWrite {
-  const light = compactIndex(items)
+  const light = snapshotCompactIndex(items)
   let keep = light.length
   let reason = ''
   for (let attempt = 0; attempt < 7; attempt++) {
@@ -309,10 +320,13 @@ function emitTrim(level: number, message: string, raw: string): void {
  * 写不进去也要让内存态的媒体库正常可用（配额满不是功能失败）。
  * 提示事件只带友好中文文案，原始异常放 raw 字段供诊断，不直接弹给用户。
  */
-export function saveConfig(cfg: ClientConfig): SaveResult {
+export function saveConfig(cfg: ClientConfig, dirtyKeys?: string[]): SaveResult {
   const total = cfg.library_index.length
+  const libraryDirty = !dirtyKeys || dirtyKeys.includes('library_index')
   const fullCache = idbCacheAvailable()
-  scheduleLibraryCache(cfg.library_index)
+  if (libraryDirty) {
+    scheduleLibraryCache(cfg.library_index)
+  }
   // 旧版本主配置内嵌了完整索引，会挤占配额；先只清掉主键里的索引释放空间（保留源/服务器/偏好）
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -323,7 +337,12 @@ export function saveConfig(cfg: ClientConfig): SaveResult {
       }
     }
   } catch { /* 释放失败则交给后面的分级写入兜底 */ }
-  const lib = writeLibrary(cfg.library_index)
+  // 仅当媒体库本身变更时才更新分片；播放进度/偏好等高频更新跳过整库序列化与重写
+  const lib = !libraryDirty
+    ? { ok: true, stored: total, bytes: 0, trimmed: false, reason: '' }
+    : fullCache
+      ? scheduleLocalSnapshot(cfg.library_index)
+      : writeLibrary(cfg.library_index)
   const base: ClientConfig = { ...cfg, library_index: [] }
   const variants: ClientConfig[] = [base, { ...base, playback: {} }]
   let reason = lib.reason
@@ -465,6 +484,30 @@ export async function clearLibraryCache(): Promise<void> {
 let pendingLibrary: LibraryItem[] | null = null
 let pendingTimer: ReturnType<typeof setTimeout> | null = null
 let lastLibraryFp = ''
+let pendingLocalItems: LibraryItem[] | null = null
+let pendingLocalTimer: ReturnType<typeof setTimeout> | null = null
+let lastLocalWrittenFp = ''
+
+function scheduleLocalSnapshot(items: LibraryItem[]): LibraryWrite {
+  const fp = libraryFingerprint(items)
+  if (fp === lastLocalWrittenFp && !pendingLocalItems && !pendingLocalTimer) {
+    return { ok: true, stored: items.length, bytes: 0, trimmed: false, reason: '' }
+  }
+  pendingLocalItems = items
+  if (pendingLocalTimer) clearTimeout(pendingLocalTimer)
+  pendingLocalTimer = setTimeout(() => { flushLocalSnapshot() }, 600)
+  return { ok: true, stored: items.length, bytes: 0, trimmed: false, reason: '' }
+}
+
+/** 同步把待写的 localStorage 首屏快照写出（pagehide 等同步生命周期事件中调用） */
+export function flushLocalSnapshot(): void {
+  if (pendingLocalTimer) { clearTimeout(pendingLocalTimer); pendingLocalTimer = null }
+  const items = pendingLocalItems
+  pendingLocalItems = null
+  if (!items) return
+  lastLocalWrittenFp = libraryFingerprint(items)
+  writeLibrary(items)
+}
 
 /** 内容指纹：只有媒体库本身变化才写 IDB，避免播放进度等无关配置更新导致反复整库写入 */
 function libraryFingerprint(items: LibraryItem[]): string {
@@ -480,7 +523,9 @@ function libraryFingerprint(items: LibraryItem[]): string {
     mix(it.title || '')
     mix(it.libraryName || '')
     mix(String(it.libraryOrder ?? ''))
-    mix((it.poster ? 'p' : '') + (it.backdrop ? 'b' : ''))
+    const p = it.poster || ''
+    const b = it.backdrop || ''
+    mix(`${p.length}:${p.slice(-12)}|${b.length}:${b.slice(-12)}`)
     mix((it.genres || []).join(','))
     mix((it.tags || []).join(','))
     mix(String(it.addedAt || ''))
@@ -508,8 +553,10 @@ export async function flushLibraryCache(): Promise<void> {
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   try {
-    window.addEventListener('pagehide', () => { void flushLibraryCache() })
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void flushLibraryCache() })
+    window.addEventListener('pagehide', () => { flushLocalSnapshot(); void flushLibraryCache() })
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { flushLocalSnapshot(); void flushLibraryCache() }
+    })
   } catch { /* 忽略 */ }
 }
 

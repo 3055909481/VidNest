@@ -223,7 +223,7 @@ body { background: var(--vh-bg); }
 .empty-hero { padding-top: 22vh; }
 .empty-hero h1 { font-size: 22px; }
 .center-note { color: var(--vh-muted); font-size: 13px; text-align: center; padding: 40px 16px; }
-.toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: 90; background: var(--vh-card-2); color: #fff; border-radius: 999px; padding: 12px 20px; font-size: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); max-width: 90vw; text-align: center; }
+.toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: var(--z-toast, 700); background: var(--vh-card-2); color: #fff; border-radius: 999px; padding: 12px 20px; font-size: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); max-width: 90vw; text-align: center; pointer-events: none; }
 .primary { background: var(--brand, #14c4ba); border-color: transparent; color: var(--on-brand, #04201f); }
 .ghost { background: var(--vh-card-2); border: none; border-radius: 999px; }
 .detail-overlay { padding: 0; }

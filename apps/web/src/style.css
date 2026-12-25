@@ -24,6 +24,12 @@
   --text: #f2f4f8;
   --muted: #9aa3b2;
   --glass: rgba(18, 22, 30, .74);
+  --z-topbar: 56;
+  --z-dropdown: 70;
+  --z-modal: 260;
+  --z-player: 500;
+  --z-banner: 600;
+  --z-toast: 700;
 }
 /* 拖动轮播时关闭 CSS 过渡：底色由 JS 每帧直接写入插值结果，保证跟手 */
 :root[data-amb-drag="1"] { transition: none !important; }
@@ -261,7 +267,7 @@ a { color: var(--accent); }
 .player-top { display: flex; justify-content: space-between; align-items: center; font-size: 15px; padding-bottom: 14px; }
 .player-video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 12px; }
 .player-bottom { text-align: center; color: var(--muted); font-size: 12px; padding-top: 14px; }
-.toast { position: fixed; z-index: 90; bottom: 96px; left: 50%; transform: translateX(-50%); background: var(--bg-soft); border: 1px solid var(--border); border-radius: 999px; padding: 10px 20px; font-size: 13px; box-shadow: 0 12px 30px rgba(0, 0, 0, .35); }
+.toast { position: fixed; z-index: var(--z-toast, 700); bottom: 96px; left: 50%; transform: translateX(-50%); background: var(--bg-soft); border: 1px solid var(--border); border-radius: 999px; padding: 10px 20px; font-size: 13px; box-shadow: 0 12px 30px rgba(0, 0, 0, .35); pointer-events: none; }
 
 /* 登录（沿用旧组件类名） */
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); }

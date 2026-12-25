@@ -206,3 +206,24 @@ func TestBridgeSignAndStreamRange(t *testing.T) {
 		}
 	}
 }
+
+func TestBridgeRequireAuth(t *testing.T) {
+	_, h, token := newTestApp(t, func(cfg *config.Config) {
+		cfg.Bridge.AllowLoopback = true
+		cfg.Bridge.RequireAuth = true
+	})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer up.Close()
+
+	body, _ := json.Marshal(bridgeHTTPRequest{URL: up.URL, Method: "GET"})
+	code, _ := doJSONAuth(t, h, "POST", "/api/bridge/http", string(body), "")
+	if code != http.StatusUnauthorized {
+		t.Fatalf("anonymous bridge/http with require_auth = %d, want 401", code)
+	}
+	code, res := doJSONAuth(t, h, "POST", "/api/bridge/http", string(body), token)
+	if code != http.StatusOK || res["status"] != float64(http.StatusOK) {
+		t.Fatalf("authenticated bridge/http = %d %v, want 200", code, res)
+	}
+}

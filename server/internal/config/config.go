@@ -61,6 +61,7 @@ type Config struct {
 	// Bridge 浏览器连接桥：Web 客户端受 CORS 限制时的同源按需转发（不代理/存储媒体库内容）
 	Bridge struct {
 		AllowLoopback bool `mapstructure:"allow_loopback"` // 与服务端同机的 AList/Emby 才需要开启
+		RequireAuth   bool `mapstructure:"require_auth"`   // 公网部署时开启：要求 /api/bridge/http 与 /sign 携带 JWT 登录态
 	} `mapstructure:"bridge"`
 	JWT struct {
 		Secret         string `mapstructure:"secret"`
@@ -115,7 +116,7 @@ func Load(path string) (*Config, error) {
 		"opensubtitles.api_key", "opensubtitles.username", "opensubtitles.password", "opensubtitles.base_url",
 		"identity.client", "identity.version", "identity.user_agent", "identity.device", "identity.device_id",
 		"storage.transcode_dir", "storage.image_dir", "storage.trickplay_dir", "storage.download_dir",
-		"bridge.allow_loopback",
+		"bridge.allow_loopback", "bridge.require_auth",
 		"jwt.secret", "jwt.access_ttl_min", "jwt.refresh_ttl_days",
 		"auth.required", "auth.allow_register",
 		"discovery.enabled", "discovery.port", "discovery.http_port", "discovery.name",

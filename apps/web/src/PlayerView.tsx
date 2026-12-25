@@ -106,6 +106,7 @@ export default function PlayerView(props: Props) {
 
   const engineRef = useRef<PlayerEngine | null>(null)
   const durRef = useRef(0)
+  const pendingSeekMsRef = useRef(0)
   const volRef = useRef(volume)
   const mutedRef = useRef(muted)
   const subUrlRef = useRef('')
@@ -160,6 +161,11 @@ export default function PlayerView(props: Props) {
           if (st.durationMs !== undefined) {
             durRef.current = st.durationMs
             setDur(st.durationMs)
+            if (st.durationMs > 0 && pendingSeekMsRef.current > 0) {
+              const target = Math.min(pendingSeekMsRef.current, Math.max(0, st.durationMs - 1000))
+              pendingSeekMsRef.current = 0
+              if (target > 0) engine?.seek(target)
+            }
           }
           if (st.positionMs !== undefined) {
             const ms = st.positionMs
@@ -199,14 +205,22 @@ export default function PlayerView(props: Props) {
           note(ev.message)
         }
       })
+      pendingSeekMsRef.current = startMs > 0 ? startMs : 0
       try {
         await engine.load({
           url: state.url, filePath: state.filePath, headers: state.headers, title: state.title,
           rate: rate || 1, volume: volRef.current,
         })
         if (!cancelled && engine.kind === 'mpv') setMpvShown(true)
-        if (!cancelled && startMs > 0) {
-          window.setTimeout(() => { if (!cancelled) engineRef.current?.seek(startMs) }, 280)
+        if (!cancelled && pendingSeekMsRef.current > 0) {
+          // 优先由 status.durationMs>0 驱动精确续播；兜底定时器处理元数据先于 load 返回的场景
+          window.setTimeout(() => {
+            if (!cancelled && pendingSeekMsRef.current > 0) {
+              const target = pendingSeekMsRef.current
+              pendingSeekMsRef.current = 0
+              engineRef.current?.seek(target)
+            }
+          }, 400)
         }
       } catch (e) {
         if (!cancelled) note(String(e).replace(/^Error:\s*/, '').trim())
