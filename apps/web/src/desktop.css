@@ -3040,7 +3040,6 @@
   height: 0 !important;
   display: none !important;
 }
-:root[data-platform="desktop"] html,
 :root[data-platform="desktop"] body {
   background-color: var(--d-bg, #0a0a0b);
 }

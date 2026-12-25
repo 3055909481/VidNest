@@ -346,3 +346,12 @@ test('UI 红线：来源下拉菜单对应来源项展示刷新详细副文案�
   assert.ok(pm.includes('subLabel?: string') && pm.includes('mi-sub'), 'PopupMenu 应支持副文案 subLabel')
   assert.ok(app.includes('subOf(refreshMap[`server:${s.id}`])') && app.includes('...subOf(refreshMap.all)'), '来源菜单各服务器项与全部来源项应传入刷新详细副文案')
 })
+
+test('UI 红线：全部刷新与单卡刷新不并发覆盖 importing 锁，媒体库进度分母取真实总数，文件源状态同步到来源胶囊', () => {
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('if (importing.current) { notify("正在读取中，请稍候…"); return }'), '全部刷新入口应检查 importing 锁，避免 force 覆盖锁并发导入')
+  assert.ok(/refreshingAllRef\.current = true[\s\S]{0,120}try\s*\{[\s\S]*finally\s*\{\s*refreshingAllRef\.current = false/.test(app), '全部刷新应以 try/finally 复位防重入标记')
+  assert.ok(app.includes('if (importing.current) { notify(\'正在刷新中，请稍候…\'); return }'), '服务器卡片就地刷新应在有导入进行时拒绝并发')
+  assert.ok(app.includes('const denom = Math.max(totalFolders, b.total || 0, 1)'), '媒体库进度分母应取 onBatch 真实总数')
+  assert.ok(app.includes('const fileSourcesSt') && app.includes("sourceFilter === 'files' ? fileSourcesSt"), '文件源选中时来源胶囊应显示扫描状态')
+})

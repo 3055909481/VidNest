@@ -493,17 +493,25 @@ export default function App() {
     const list = cfgRef.current.media_servers.filter((m) => m.enabled !== false)
     if (!list.length) { notify("还没有启用的影视服务器"); return }
     if (refreshingAllRef.current) { notify("正在刷新中，请稍候…"); return }
+    // 单服务器刷新（非 silent）已持有 importing 锁时不能再开跑：循环里的 force 会覆盖锁导致两路导入并发写库
+    if (importing.current) { notify("正在读取中，请稍候…"); return }
     refreshingAllRef.current = true
-    setRefreshSt('all', { status: 'loading', progress: 0, text: "全部来源刷新中：0/" + list.length + " 个服务器", updatedAt: Date.now() })
     let okCount = 0
-    for (let i = 0; i < list.length; i++) {
-      const r = await refreshServer(list[i], { force: true, silent: true, keepTab: true, quiet: true })
-      if (r.ok) okCount++
-      setRefreshSt('all', { status: 'loading', progress: Math.round(((i + 1) / list.length) * 100), text: "全部来源刷新中：" + (i + 1) + "/" + list.length + " 个服务器", updatedAt: Date.now() })
+    try {
+      setRefreshSt('all', { status: 'loading', progress: 0, text: "全部来源刷新中：0/" + list.length + " 个服务器", updatedAt: Date.now() })
+      for (let i = 0; i < list.length; i++) {
+        const r = await refreshServer(list[i], { force: true, silent: true, keepTab: true, quiet: true })
+        if (r.ok) okCount++
+        setRefreshSt('all', { status: 'loading', progress: Math.round(((i + 1) / list.length) * 100), text: "全部来源刷新中：" + (i + 1) + "/" + list.length + " 个服务器", updatedAt: Date.now() })
+      }
+      setRefreshSt('all', { status: okCount ? "done" : "error", progress: 100, text: okCount ? ("全部刷新完成（" + okCount + "/" + list.length + " 个服务器）") : "刷新失败", updatedAt: Date.now() })
+      notify("刷新完成：" + okCount + "/" + list.length + " 个服务器")
+    } catch (e) {
+      setRefreshSt('all', { status: 'error', progress: 100, text: "刷新失败：" + String(e).slice(0, 50), updatedAt: Date.now() })
+      notify("刷新失败：" + String(e).slice(0, 120))
+    } finally {
+      refreshingAllRef.current = false
     }
-    refreshingAllRef.current = false
-    setRefreshSt('all', { status: okCount ? "done" : "error", progress: 100, text: okCount ? ("全部刷新完成（" + okCount + "/" + list.length + " 个服务器）") : "刷新失败", updatedAt: Date.now() })
-    notify("刷新完成：" + okCount + "/" + list.length + " 个服务器")
   }
 
   // 资源页「刷新在线影视数据」：强制重读全部启用服务器的媒体库（重新拉取分类/海报/章节，不受 6 小时缓存限制）
@@ -580,8 +588,10 @@ export default function App() {
             mergeBatch(b.items)
           }
           if (!silent) {
-            const pct = Math.min(96, Math.round((doneFolders / Math.max(1, totalFolders || b.total || 1)) * 100))
-            const txt = `刷新中 ${pct}% · ${doneFolders}/${totalFolders || b.total} 个媒体库 · 已读 ${received} 部`
+            // info.folders 可能为 0（未返回统计），取 onBatch 携带的真实总数，避免分母恒为 1 让进度虚高
+            const denom = Math.max(totalFolders, b.total || 0, 1)
+            const pct = Math.min(96, Math.round((doneFolders / denom) * 100))
+            const txt = `刷新中 ${pct}% · ${doneFolders}/${denom} 个媒体库 · 已读 ${received} 部`
             setRefreshSt(rKey, { status: 'loading', progress: pct, text: txt, updatedAt: Date.now() })
             setImportState((p) => ({ ...p, phase: 'loading', step: `已显示 ${received} 部 · ${b.folder}` }))
           }
@@ -696,9 +706,23 @@ export default function App() {
     : undefined
   const activeLibrary = selectedServer
   const activeName = sourceFilter === 'files' ? '文件源' : selectedServer ? serverDisplayName(selectedServer) : '全部来源'
+  // 文件源刷新汇总：任一文件源扫描中显示 loading，否则显示最近一次完成/失败（来源胶囊与菜单副文案共用）
+  const fileSourcesSt: SourceRefreshItem | undefined = (() => {
+    const entries = Object.entries(refreshMap).filter(([k]) => k.startsWith('source:'))
+    const loading = entries.filter(([, v]) => v.status === 'loading')
+    if (loading.length) {
+      return { status: 'loading', text: `正在扫描文件源（${loading.length} 项进行中）…`, updatedAt: Date.now() }
+    }
+    return entries.find(([, v]) => v.status !== 'loading')?.[1]
+  })()
   // 顶栏来源胶囊状态：优先当前选中来源本身，其次全局刷新，或全部来源视图下任意进行中的单源刷新
   const activeSourceSt = (() => {
-    if (sourceFilter.startsWith('server:') && refreshMap[sourceFilter]) return refreshMap[sourceFilter]
+    const cur = sourceFilter.startsWith('server:')
+      ? refreshMap[sourceFilter]
+      : sourceFilter === 'files' ? fileSourcesSt : undefined
+    // 全局刷新 loading 时优先展示全局进度（除非当前选中来源自身也在 loading）
+    if (refreshMap.all?.status === 'loading' && cur?.status !== 'loading') return refreshMap.all
+    if (cur) return cur
     if (refreshMap.all) return refreshMap.all
     if (!sourceFilter) {
       // 全部来源视图下显示进行中的圆环进度或刚完成的绿勾/失败标记（源名不变）
@@ -783,13 +807,8 @@ export default function App() {
       case 'account': {
         // 单选来源过滤（文件源 + 各影视服务器 + 全部来源）；选中项绿底高亮不打勾；刷新详细文案显示在对应来源菜单项副行
         const subOf = (st?: SourceRefreshItem) => st ? { subLabel: st.text, subTone: st.status } : {}
-        const fileLoading = Object.entries(refreshMap).filter(([k, v]) => k.startsWith('source:') && v.status === 'loading')
-        const fileLast = Object.entries(refreshMap).find(([k, v]) => k.startsWith('source:') && v.status !== 'loading')?.[1]
-        const filesSt: SourceRefreshItem | undefined = fileLoading.length
-          ? { status: 'loading', text: `正在扫描文件源（${fileLoading.length} 项进行中）…`, updatedAt: Date.now() }
-          : fileLast
         return [
-          { label: '文件源', highlight: sourceFilter === 'files', onClick: () => selectSource('files'), ...subOf(filesSt) },
+          { label: '文件源', highlight: sourceFilter === 'files', onClick: () => selectSource('files'), ...subOf(fileSourcesSt) },
           ...cfg.media_servers.map((s) => ({
             label: serverDisplayName(s), highlight: sourceFilter === `server:${s.id}`,
             onClick: () => selectSource(`server:${s.id}`), ...subOf(refreshMap[`server:${s.id}`]),
@@ -979,9 +998,9 @@ export default function App() {
               {activeSourceSt?.status === 'loading' ? (
                 <RingProgress value={activeSourceSt.progress} />
               ) : activeSourceSt?.status === 'done' ? (
-                <span className="tv-refresh-badge is-done" aria-label="刷新完成" aria-hidden="true">✓</span>
+                <span className="tv-refresh-badge is-done" aria-hidden="true">✓</span>
               ) : activeSourceSt?.status === 'error' ? (
-                <span className="tv-refresh-badge is-error" aria-label="刷新失败" aria-hidden="true">!</span>
+                <span className="tv-refresh-badge is-error" aria-hidden="true">!</span>
               ) : null}
               <span className="tv-caret">▾</span>
             </button>
@@ -1140,7 +1159,10 @@ export default function App() {
             }}
             onRefresh={(ms) => void refreshServer(ms)}
             refreshMap={refreshMap}
-            onRefreshKeep={(ms) => void refreshServer(ms, { force: true, keepTab: true })}
+            onRefreshKeep={(ms) => {
+              if (importing.current) { notify('正在刷新中，请稍候…'); return }
+              void refreshServer(ms, { force: true, keepTab: true })
+            }}
             onToggleEnabled={(id) => update((d) => {
               const x = d.media_servers.find((m) => m.id === id)
               if (x) x.enabled = x.enabled === false
