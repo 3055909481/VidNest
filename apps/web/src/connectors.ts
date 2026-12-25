@@ -566,6 +566,54 @@ export function serverHeaders(ms: MediaServer, token = ''): Record<string, strin
   }
 }
 
+// ---------------- 分页并发信号量：多台服务器同时同步时既不挤爆单机、也不让全局请求失控 ----------------
+export const GLOBAL_PAGE_CONCURRENCY = 6 // 全应用同时最多 6 个 /Items 分页请求在飞
+export const SERVER_PAGE_CONCURRENCY = 4 // 每台服务器内部最多同时 4 个分页请求
+
+class Semaphore {
+  private count: number
+  private queue: Array<() => void> = []
+  constructor(n: number) { this.count = n }
+  acquire(): Promise<() => void> {
+    return new Promise((resolve) => {
+      const give = () => {
+        let released = false
+        resolve(() => {
+          if (released) return
+          released = true
+          this.count++
+          const next = this.queue.shift()
+          if (next) next()
+        })
+      }
+      if (this.count > 0) { this.count--; give() }
+      else this.queue.push(() => { this.count--; give() })
+    })
+  }
+}
+
+const globalPageSemaphore = new Semaphore(GLOBAL_PAGE_CONCURRENCY)
+const serverPageSemaphores = new Map<string, Semaphore>()
+function serverPageSemaphore(ms: MediaServer): Semaphore {
+  const key = `${ms.id}|${serverBase(ms)}`
+  let sem = serverPageSemaphores.get(key)
+  if (!sem) { sem = new Semaphore(SERVER_PAGE_CONCURRENCY); serverPageSemaphores.set(key, sem) }
+  return sem
+}
+
+/** 固定顺序先取全局信号量再取单台信号量（无死锁），统一释放 */
+async function withPagePermits<T>(ms: MediaServer, fn: () => Promise<T>): Promise<T> {
+  const releaseGlobal = await globalPageSemaphore.acquire()
+  let releaseServer: (() => void) | undefined
+  try {
+    releaseServer = await serverPageSemaphore(ms).acquire()
+    return await fn()
+  } finally {
+    releaseServer?.()
+    releaseGlobal()
+  }
+}
+
 // 限流冷却：按服务器记录 429 后的冷却截止时间，期间直接提示剩余秒数，避免继续打服务器触发风控
 const cooldowns = new Map<string, number>()
 const cooldownKey = (ms: MediaServer) => `${ms.id}|${serverBase(ms)}`
@@ -885,7 +933,8 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     let lastErr: unknown
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const r = await serverCall(ms, '/Items?' + q.toString(), token, { timeoutMs: 30_000 })
+        // 单次请求在全局+单机信号量内执行；退避 sleep 在循环中不持有信号量许可，避免重试等待阻塞其他并发
+        const r = await withPagePermits(ms, () => serverCall(ms, '/Items?' + q.toString(), token, { timeoutMs: 30_000 }))
         return r.json() as { Items?: EmbyItem[]; TotalRecordCount?: number }
       } catch (e) {
         lastErr = e
@@ -897,12 +946,14 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     }
     throw lastErr
   }
-  const PAGE_SIZE = 150
+  // 兼顾速度与稳定：Limit=500（单页约 4MB / 1.6s，总页数比 150 减少 3.3 倍），
+  // Fields 去掉列表中不使用的重型 Chapters（保留 MediaSources 保证字幕轨与 mediaSourceId 完整可用）。
+  const PAGE_SIZE = 500
   const rawItems: EmbyItem[] = []
   for (let page = 0, start = 0; page < 2000; page++) {
     const q = new URLSearchParams({
       Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-      Fields: 'Path,MediaSources,Overview,Genres,Chapters', Limit: String(PAGE_SIZE), StartIndex: String(start),
+      Fields: 'Path,MediaSources,Overview,Genres,Tags', Limit: String(PAGE_SIZE), StartIndex: String(start),
     })
     if (folderId) q.set('ParentId', folderId)
     const data = await fetchPage(q)

@@ -48,10 +48,10 @@ test('导入分页可靠性：503 不触发整台服务器冷却，第 2 页瞬�
       const limit = Number(u.searchParams.get('Limit') || 0)
       const start = Number(u.searchParams.get('StartIndex') || 0)
       limits.push(String(limit))
-      const total = pid === 'A' ? 360 : pid === 'B' ? 80 : 0
+      const total = pid === 'A' ? 1200 : pid === 'B' ? 80 : 0
       const sliceStart = Math.min(start, total)
       const count = Math.max(0, Math.min(limit, total - sliceStart))
-      if (pid === 'A' && start === 150) {
+      if (pid === 'A' && start === 500) {
         p2Calls++
         if (p2Calls === 1) return send(503, { error: 'gateway busy' }, { 'Retry-After': '30' })
       }
@@ -72,9 +72,9 @@ test('导入分页可靠性：503 不触发整台服务器冷却，第 2 页瞬�
     }
     const r = await importServerLibrary(ms)
     assert.equal(r.errors.length, 0, '两个库都不应失败：' + r.errors.join(';'))
-    assert.equal(r.items.length, 440, 'A 库 360 条 + B 库 80 条应全部拉齐（第 2 页 503 后重试恢复且不被冷却拦截）')
+    assert.equal(r.items.length, 1280, 'A 库 1200 条 + B 库 80 条应全部拉齐（第 2 页 503 后重试恢复且不被冷却拦截）')
     assert.ok(p2Calls === 2, '第 2 页应请求 2 次（首次 503 + 重试成功）')
-    assert.ok(limits.every((l) => Number(l) === 150 || Number(l) === 300), '分页大小应使用小页 150（Series 补全 300）')
+    assert.ok(limits.every((l) => Number(l) === 500 || Number(l) === 300), '媒体分页大小为 500、Series 补全为 300')
     // 再次拉取 B 库应依然正常返回（证明 503 没有把服务器写入冷却黑名单）
     const again = await serverItems(ms, 'tok-test', 'B')
     assert.equal(again.length, 80)
@@ -125,4 +125,46 @@ test('serverItems 导入过滤：合集 BoxSet 非影视实体不计入电影列
     assert.equal(list.length, 2)
     assert.ok(list.every((v) => v.name !== '合集盒'))
   } finally { await close(srv) }
+})
+
+test('多服务器同时并行同步不挤爆：3 台同时拉取时全局在飞峰值 ≤6、单机在飞峰值 ≤4，且全部数据完整拉齐', async (t) => {
+  t.after(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} })
+  let globalInFlight = 0, maxGlobal = 0
+  const perServerMax = [0, 0, 0]
+  const localInFlight = [0, 0, 0]
+  const servers = []
+  for (let si = 0; si < 3; si++) {
+    const srv = http.createServer((req, res) => {
+      const u = new URL(req.url || '/', 'http://localhost')
+      res.setHeader('Content-Type', 'application/json')
+      if (u.pathname !== '/Items') { res.end('{"Items":[]}'); return }
+      const total = 1000
+      const limit = Number(u.searchParams.get('Limit') || 500)
+      const start = Number(u.searchParams.get('StartIndex') || 0)
+      globalInFlight++; localInFlight[si]++
+      maxGlobal = Math.max(maxGlobal, globalInFlight)
+      perServerMax[si] = Math.max(perServerMax[si], localInFlight[si])
+      const count = Math.max(0, Math.min(limit, total - start))
+      const items = Array.from({ length: count }, (_, i) => ({ Id: `s${si}-${start + i}`, Type: 'Movie', Name: `片${start + i}`, Path: `/m/${si}-${start + i}.mp4` }))
+      setTimeout(() => {
+        globalInFlight--; localInFlight[si]--
+        res.end(JSON.stringify({ Items: items, TotalRecordCount: total }))
+      }, 25)
+    })
+    const port = await listen(srv)
+    servers.push({ srv, ms: { id: `srv-conc-${si}`, name: `并发${si}`, kind: 'emby', host: '127.0.0.1', port, scheme: 'http', token: 'tok', sync_enabled: true, addedAt: 1 } as MediaServer })
+  }
+  try {
+    // 3 台服务器并发同时调用 serverItems（模拟多台同时同步时的分页并发争抢）
+    const out = await Promise.all(servers.map(({ ms }) => Promise.all([
+      serverItems(ms, 'tok', 'libA'),
+      serverItems(ms, 'tok', 'libB'),
+    ])))
+    // 上面每台 2 个库并发拉，每台两库共 2000 条
+    out.forEach((pair, idx) => assert.equal(pair[0].length + pair[1].length, 2000, `第 ${idx} 台服务器数据完整`))
+    assert.ok(maxGlobal <= 6, `全局并发分页峰值应 ≤6（实测 ${maxGlobal}）`)
+    perServerMax.forEach((m, idx) => assert.ok(m <= 4, `第 ${idx} 台单机并发峰值应 ≤4（实测 ${m}）`))
+  } finally {
+    await Promise.all(servers.map(({ srv }) => close(srv)))
+  }
 })
