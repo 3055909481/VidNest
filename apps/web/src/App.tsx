@@ -1410,6 +1410,31 @@ function HomePage(props: {
 
   // 拖拽/滑动轮播：底色按位移比例在相邻两张海报主色之间连续插值（类似 Pager 偏移驱动）
   const heroRef = useRef<HTMLElement | null>(null)
+  // 视口恒等铺满：用 CSS 变量抵消任何父容器水平偏移并把背景宽精确设为 innerWidth 像素值（不随滚动重算，零延迟）
+  useEffect(() => {
+    const el = heroRef.current
+    if (!el) return
+    const sync = () => {
+      const node = heroRef.current
+      if (!node) return
+      const r = node.getBoundingClientRect()
+      const w = window.innerWidth || document.documentElement.clientWidth
+      node.style.setProperty('--vh-hero-left', `${(-r.left).toFixed(2)}px`)
+      node.style.setProperty('--vh-hero-vw', `${Math.ceil(w).toFixed(2)}px`)
+    }
+    sync()
+    const t1 = window.setTimeout(sync, 60)
+    const t2 = window.setTimeout(sync, 300)
+    window.addEventListener('resize', sync)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    ro?.observe(document.documentElement)
+    return () => {
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
+      window.removeEventListener('resize', sync)
+      ro?.disconnect()
+    }
+  }, [])
   const heroDrag = useRef<{ id: number; startX: number; dx: number; dir: number; moved: boolean } | null>(null)
   const skipHeroClick = useRef(false)
   const [dragDir, setDragDir] = useState(0)
