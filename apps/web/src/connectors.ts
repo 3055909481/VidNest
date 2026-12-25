@@ -876,39 +876,44 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       }]
     })
   }
-  // 分页读取（每页 500，最多 4 页 / 2000 条），避免大库只拿到第一页
+  // 完整分页读取：按服务器 TotalRecordCount 拉完所有页（单页 1000），不再限制最多 2000 条导致大库/长剧集漏集
+  const PAGE_SIZE = 1000
   const rawItems: EmbyItem[] = []
-  for (let page = 0, start = 0; page < 4; page++) {
+  for (let page = 0, start = 0; page < 1000; page++) {
     const q = new URLSearchParams({
       Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-      Fields: 'Path,MediaSources,Overview,Genres,Chapters', Limit: '500', StartIndex: String(start),
+      Fields: 'Path,MediaSources,Overview,Genres,Chapters', Limit: String(PAGE_SIZE), StartIndex: String(start),
     })
     if (folderId) q.set('ParentId', folderId)
     const r = await serverCall(ms, '/Items?' + q.toString(), token)
-    const pageItems = (r.json().Items ?? []) as EmbyItem[]
+    const data = r.json() as { Items?: EmbyItem[]; TotalRecordCount?: number }
+    const pageItems = data.Items ?? []
     rawItems.push(...pageItems)
-    if (pageItems.length < 500) break
+    if (!pageItems.length) break
     start += pageItems.length
+    if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : pageItems.length < PAGE_SIZE) break
   }
   // Emby 的 Episode 往往不自带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填
   const needSeries = rawItems.some((x) => x.Type === 'Episode' && !embyGenres(x).length)
   const seriesGenres = new Map<string, string[]>()
   if (needSeries) {
     try {
-      for (let page = 0, start = 0; page < 4; page++) {
+      for (let page = 0, start = 0; page < 500; page++) {
         const q = new URLSearchParams({
           Recursive: 'true', IncludeItemTypes: 'Series', Fields: 'Genres',
-          Limit: '500', StartIndex: String(start),
+          Limit: String(PAGE_SIZE), StartIndex: String(start),
         })
         if (folderId) q.set('ParentId', folderId)
         const r = await serverCall(ms, '/Items?' + q.toString(), token)
-        const list = (r.json().Items ?? []) as EmbyItem[]
+        const data = r.json() as { Items?: EmbyItem[]; TotalRecordCount?: number }
+        const list = data.Items ?? []
         for (const s of list) {
           const gs = embyGenres(s)
           if (s.Id && gs.length) seriesGenres.set(s.Id, gs)
         }
-        if (list.length < 500) break
+        if (!list.length) break
         start += list.length
+        if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : list.length < PAGE_SIZE) break
       }
     } catch { /* 分类补全失败不影响剧集导入 */ }
   }

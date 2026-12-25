@@ -3003,3 +3003,24 @@
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
+
+/* ==========================================================================
+   Hero 两侧贴满规范版（配合 Tauri transparent:false 消除 WebView2 透明合成右缘竖条）：
+   - .vh-hero 不再用 overflow-x: clip 裁掉背景（横向防滚动由 html overflow-x:clip 负责）；
+   - 背景与遮罩统一 left:0; right:0; width:auto（严格等于 Hero 宽度，不偏左不右缩），
+     bottom 保留原向下延伸量 --hero-ext，遮罩渐变过渡保持原样不变。
+   ========================================================================== */
+:root[data-platform="desktop"] .home > .vh-hero {
+  overflow: visible !important;
+}
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  top: 0 !important;
+  bottom: calc(-1 * var(--hero-ext)) !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: auto !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
