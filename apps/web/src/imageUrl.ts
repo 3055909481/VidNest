@@ -26,11 +26,27 @@ export function upgradePosterUrl(url: string | undefined | null): string {
   return u
 }
 
+/** Emby / Jellyfin 横幅原图直出：去掉 maxWidth / maxHeight / quality 等重编码参数，服务器直接返回未压缩原始图片 */
+export function rawServerBackdropUrl(url: string): string {
+  try {
+    const u = new URL(url)
+    u.searchParams.delete('maxWidth')
+    u.searchParams.delete('maxHeight')
+    u.searchParams.delete('width')
+    u.searchParams.delete('height')
+    u.searchParams.delete('quality')
+    return u.toString()
+  } catch {
+    return url
+  }
+}
+
 export function upgradeBackdropUrl(url: string | undefined | null): string {
   const u = (url || '').trim()
   if (!u) return ''
   const tm = u.match(TMDB_SIZE_RE)
   if (tm) return `${tm[1]}original${tm[2]}${tm[3] || ''}`
-  if (/^https?:\/\//i.test(u) && u.includes('/Images/Primary')) return upgradeServerPrimary(u, 3840)
+  if (/^https?:\/\//i.test(u) && u.includes('/Images/Backdrop')) return rawServerBackdropUrl(u)
+  if (/^https?:\/\//i.test(u) && u.includes('/Images/Primary')) return rawServerBackdropUrl(u)
   return u
 }

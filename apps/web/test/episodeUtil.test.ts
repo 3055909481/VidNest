@@ -85,6 +85,18 @@ test('剧集收集：跨来源不同 showId 与 episode 缺失的大批量剧集
 test('剧集编号：有集号显示编号，无集号直接显示名字不强行编号', () => {
   const a = ep('noep', 1, 0, { episode: undefined, name: '仙逆 入门.mp4', episodeTitle: '入门' })
   assert.equal(episodeCaption(a, 4), '入门')
-  const b = ep('withep', 1, 3, { episodeTitle: '拜师' })
+  const b = ep('withep', 1, 3, { episodeTitle: '拜师', name: 'XianNi.S01E03.mkv' })
   assert.equal(episodeCaption(b, 0), '3. 拜师')
+})
+
+test('剧集归集：被误判为 kind=movie 的「第N集」剧集也能按剧名全部收齐', () => {
+  const items: LibraryItem[] = []
+  for (let n = 1; n <= 80; n++) {
+    // 模拟文件名「仙逆 第N集.mkv」被 parseName 误判为 movie 且 episode 为空
+    items.push({ id: 'e-' + n, sourceId: 'nas1', path: 'p' + n, name: '仙逆 第' + n + '集.mkv', size: 1e9, kind: 'movie', title: '仙逆', addedAt: n })
+  }
+  const cur = { ...items[2], kind: 'episode', episode: 3, showId: 'nas1:仙逆' }
+  const all = collectSeriesEpisodes(items, cur)
+  assert.equal(all.length, 80, '误判为 movie 的 80 集应全部归入同一剧选集')
+  assert.ok(episodeCaption(all[0], 0).startsWith('1.'), '首集应带集号 1')
 })

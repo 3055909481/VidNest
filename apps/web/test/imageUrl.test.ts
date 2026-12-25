@@ -21,13 +21,23 @@ test('Emby/Jellyfin Primary 移除 maxHeight=440 小图限制并给高清宽度�
   assert.equal(u.searchParams.get('quality'), '90')
   assert.equal(u.searchParams.get('api_key'), 'tok')
 
-  const b = new URL(upgradeBackdropUrl('http://nas.local:8096/Items/123/Images/Primary?api_key=tok&maxWidth=2560'))
-  assert.equal(b.searchParams.get('maxWidth'), '3840')
-  assert.equal(b.searchParams.get('quality'), '90')
+  const b = new URL(upgradeBackdropUrl('http://nas.local:8096/Items/123/Images/Primary?api_key=tok&maxWidth=2560&quality=90'))
+  assert.equal(b.searchParams.get('maxWidth'), null)
+  assert.equal(b.searchParams.get('quality'), null)
+  assert.equal(b.searchParams.get('api_key'), 'tok')
 })
 
 test('Plex 原图路径与空值保持原样安全返回', () => {
   assert.equal(upgradeBackdropUrl('http://plex:32400/library/metadata/1/art/2?X-Plex-Token=t'), 'http://plex:32400/library/metadata/1/art/2?X-Plex-Token=t')
   assert.equal(upgradePosterUrl(''), '')
   assert.equal(upgradeBackdropUrl(undefined), '')
+})
+
+test('Emby/Jellyfin Backdrop 横幅去掉 maxWidth/quality 重编码参数直接返回原图（含存量缓存）', () => {
+  const b = new URL(upgradeBackdropUrl('http://nas.local:8096/Items/abc/Images/Backdrop?api_key=tok&maxWidth=3840&quality=90&tag=t1'))
+  assert.equal(b.searchParams.get('maxWidth'), null)
+  assert.equal(b.searchParams.get('maxHeight'), null)
+  assert.equal(b.searchParams.get('quality'), null)
+  assert.equal(b.searchParams.get('api_key'), 'tok')
+  assert.equal(b.searchParams.get('tag'), 't1')
 })

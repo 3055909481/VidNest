@@ -927,7 +927,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     const backdropId = ownBd ? x.Id : (parentBd ? (x.ParentBackdropItemId || seriesId) : '')
     const baseUrl = serverBase(ms)
     const backdrop = backdropId
-      ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}&maxWidth=3840&quality=90`
+      ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}`
       : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90${tag}`
     return {
       path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
