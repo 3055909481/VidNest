@@ -512,25 +512,42 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     return false;
   }
 
+  bool _hasContentLeafAbove(FocusNode current, double currentTop) {
+    final leaves = <FocusNode>[];
+    _collectLeafFocus(_contentScope, leaves);
+    for (final leaf in leaves) {
+      if (identical(leaf, current)) continue;
+      final ro = leaf.context?.findRenderObject();
+      if (ro is RenderBox && ro.hasSize) {
+        final leafBottom = ro.localToGlobal(Offset.zero).dy + ro.size.height;
+        if (leafBottom <= currentTop + 4) return true;
+      }
+    }
+    return false;
+  }
+
   KeyEventResult _onContentKey(KeyEvent e) {
     if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowUp && _tab != 4) {
       final node = FocusManager.instance.primaryFocus;
       final ctx = node?.context;
       final ro = ctx?.findRenderObject();
-      if (ro is RenderBox && ro.hasSize) {
+      if (node != null && ro is RenderBox && ro.hasSize) {
         final top = ro.localToGlobal(Offset.zero).dy;
         final scroll = ctx == null ? null : _verticalScrollOf(ctx);
         final atTop = scroll == null || scroll.position.pixels <= 24;
-        // 只有内容真正回到顶部（<=24dp）且焦点在首屏顶部时，按上键才进入顶栏；
-        // 未回顶时绝不把焦点抢到按钮上，保证遥控器上键持续往上滚动海报列表
-        if (atTop && top <= 200) {
+        // 已到顶且位于顶部区域，或内容区上方已无其他可聚焦控件（例如空态引导页/无 Hero 首行）时，按上键切回顶栏
+        if (atTop && (top <= 200 || !_hasContentLeafAbove(node, top))) {
           if (_topBarHidden && _tab == 0) {
             setState(() {
               _topBarHidden = false;
               _scrollAccum = 0;
             });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _focusTopBar();
+            });
+          } else {
+            _focusTopBar();
           }
-          _focusTopBar();
           return KeyEventResult.handled;
         }
         // 焦点在大 Hero 上但列表尚未回顶：先把 Hero 平滑滚回顶部，顶栏随回顶自动唤回

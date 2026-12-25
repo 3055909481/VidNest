@@ -14,14 +14,17 @@ class GenreRow {
   const GenreRow(this.name, this.items, {this.source = 'genre'});
 }
 
-/// 浏览用去重键：同一部剧（多个 Episode）合并为一张卡；电影按自身 id
+String _normTitle(String? raw) => (raw ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+/// 浏览用去重键：同一部剧（含跨服务器/多季）按归一化剧名合并为一卡；同片同年电影合并为一卡
 String browseKeyOf(LibraryItem it) {
+  final t = _normTitle(it.title);
   if (it.kind == 'episode') {
+    if (t.isNotEmpty) return 'show:$t';
     final show = (it.showId ?? '').trim();
     if (show.isNotEmpty) return 'show:$show';
-    final t = it.title.trim();
-    if (t.isNotEmpty) return 'show:$t';
   }
+  if (t.isNotEmpty) return 'movie:$t|${it.year ?? ''}';
   return 'item:${it.id}';
 }
 

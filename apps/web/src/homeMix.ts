@@ -20,14 +20,20 @@ const byQuality = (a: LibraryItem, b: LibraryItem): number =>
   || ((b.rating || 0) - (a.rating || 0))
   || (b.addedAt || 0) - (a.addedAt || 0)
 
-/** 浏览用去重键：同一部剧（多个 Episode）合并为一张卡；电影按自身 id */
+/** 标题归一化：用于跨服务器/多版本/多季去重（忽略大小写与多余空白） */
+function normTitle(raw: string | undefined): string {
+  return (raw || '').trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+/** 浏览用去重键：同一部剧（含跨服务器/多季）按归一化剧名合并为一卡；同片同年电影合并为一卡 */
 export function browseKeyOf(it: LibraryItem): string {
+  const t = normTitle(it.title)
   if (it.kind === 'episode') {
+    if (t) return `show:${t}`
     const show = (it.showId || '').trim()
     if (show) return `show:${show}`
-    const t = (it.title || '').trim()
-    if (t) return `show:${t}`
   }
+  if (t) return `movie:${t}|${it.year || ''}`
   return `item:${it.id}`
 }
 

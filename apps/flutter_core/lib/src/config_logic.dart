@@ -1,4 +1,5 @@
 // 客户端配置逻辑：裁剪、同步载荷、云端合并、统计（与 Web config.ts 对齐）
+import 'home_sections.dart';
 import 'models.dart';
 
 const syncKeys = ['file_sources', 'media_servers', 'library_index', 'preferences', 'playback'];
@@ -106,8 +107,15 @@ List<LibraryItem> favoriteItems(ClientConfig cfg) =>
 int countBySource(ClientConfig cfg, String sourceId) =>
     cfg.libraryIndex.where((x) => x.sourceId == sourceId).length;
 
-int countKindBySource(ClientConfig cfg, String sourceId, String kind) =>
-    cfg.libraryIndex.where((x) => x.sourceId == sourceId && x.kind == kind).length;
+int countKindBySource(ClientConfig cfg, String sourceId, String kind) {
+  final keys = <String>{};
+  for (final x in cfg.libraryIndex) {
+    if (x.sourceId == sourceId && x.kind == kind) {
+      keys.add(browseKeyOf(x));
+    }
+  }
+  return keys.length;
+}
 
 /// 本地持久化存储的键
 const cfgStorageKey = 'vidnest_client_config';

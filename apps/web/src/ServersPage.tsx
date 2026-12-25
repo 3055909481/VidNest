@@ -13,6 +13,7 @@ import PopupMenu, { type MenuItem } from './PopupMenu'
 import { IconChevronLeft, IconClose } from './uiIcons'
 import BrandLogo from './BrandLogo'
 import IconPicker from './IconPicker'
+import { browseKeyOf } from './homeMix'
 
 const PICK_GROUPS: { title: string; kinds: ServerKind[] }[] = [
   { title: '主流媒体服务器', kinds: ['emby', 'jellyfin', 'plex'] },
@@ -422,8 +423,8 @@ export default function ServersPage(props: {
           <div className="vh-server-grid">
             {visibleServers.map((s) => {
               const own = items.filter((i) => i.sourceId === `server:${s.id}`)
-              const movies = own.filter((i) => i.kind === 'movie').length
-              const shows = own.filter((i) => i.kind === 'episode').length
+              const movies = new Set(own.filter((i) => i.kind === 'movie').map(browseKeyOf)).size
+              const shows = new Set(own.filter((i) => i.kind === 'episode').map(browseKeyOf)).size
               const st = refreshMap[`server:${s.id}`]
               const cat = s.id === activeId ? 'active' : (s.privacy ? 'privacy' : 'other')
               const selected = selectedIds.includes(s.id)

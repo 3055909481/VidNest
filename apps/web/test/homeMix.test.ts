@@ -90,6 +90,23 @@ test('dedupeBrowseItems：剧集按 showId 合并为一剧一卡，优先有海�
   assert.deepEqual(dedupeBrowseItems([]), [])
 })
 
+test('dedupeBrowseItems：跨服务器同名剧集与同片同年电影自动去重', () => {
+  const dup = [
+    mk('s1-e1', ['综艺'], { sourceId: 'server:ms1', kind: 'episode', showId: 'server:ms1:a', title: '新西游记', year: 2015, rating: 9 }),
+    mk('s2-e1', ['综艺'], { sourceId: 'server:ms2', kind: 'episode', showId: 'server:ms2:b', title: '新西游记', year: 2015, rating: 8 }),
+    mk('doc-23', ['纪录片'], { sourceId: 'server:ms1', kind: 'episode', showId: 'server:ms1:c', title: '食贫道充电专享', year: 2023, rating: 10 }),
+    mk('doc-24', ['纪录片'], { sourceId: 'server:ms1', kind: 'episode', showId: 'server:ms1:d', title: '食贫道充电专享', year: 2024, rating: 10 }),
+    mk('mov-1', ['电影'], { sourceId: 'server:ms1', kind: 'movie', title: '沙丘', year: 2021, rating: 8.5 }),
+    mk('mov-2', ['电影'], { sourceId: 'server:ms2', kind: 'movie', title: '沙丘', year: 2021, rating: 8.0 }),
+    mk('mov-old', ['电影'], { sourceId: 'server:ms1', kind: 'movie', title: '沙丘', year: 1984, rating: 7.0 }),
+  ]
+  const out = dedupeBrowseItems(dup)
+  assert.equal(out.length, 4)
+  assert.equal(out.filter((x) => x.title === '新西游记').length, 1)
+  assert.equal(out.filter((x) => x.title === '食贫道充电专享').length, 1)
+  assert.equal(out.filter((x) => x.title === '沙丘').length, 2, '不同年份翻拍电影应保留')
+})
+
 test('buildGenreRows：按真实 genres 聚合，剧集跨集合并分类，普通类型也识别', () => {
   const items = [
     mk('m1', ['华语电影', '剧情'], { rating: 8.5 }),
