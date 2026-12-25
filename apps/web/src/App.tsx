@@ -21,7 +21,7 @@ import { appendDiag, clearDiag, formatDiag, mapLimit, readDiag, syncIsFresh, wri
 import { applyServerName, serverDisplayName, serverNameApplied } from './storageCatalog'
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
-import { buildCategoryRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
+import { buildCategoryRows, buildCategoryTiles, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
 import { upgradeBackdropUrl, upgradePosterUrl } from './imageUrl'
 import {
   chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
@@ -1511,11 +1511,12 @@ const HomePage = memo(function HomePage(props: {
     playback, backgroundStyle, servers = [], onRefreshServers, serverError, importState, diag = [], onCopyDiag, onClearCache } = props
   // 全库重计算全部 memo 化：轮播切图、悬停暂停、顶栏状态变化不再对两万条库反复 sort / dedupe / 分桶
   const all = useMemo(() => sectionItems('recent'), [sectionItems])
-  const { resume, categoryRows, hasLibraryRows, visibleExtraRows } = useMemo(() => {
+  const { resume, categoryRows, categoryTiles, visibleExtraRows } = useMemo(() => {
     const cont = [...all].filter((i) => playback[i.id]?.positionMs).sort((a, b) =>
       (playback[b.id]?.positionMs || 0) - (playback[a.id]?.positionMs || 0)).slice(0, 8)
     const vis = sections.filter((s) => s.visible)
     const cats = buildCategoryRows(all)
+    const tiles = buildCategoryTiles(cats)
     const gNames = new Set(cats.map((r) => r.name))
     const extra: Array<{ sec: { id: string; label: string }; list: LibraryItem[] }> = []
     for (const sec of vis) {
@@ -1523,7 +1524,7 @@ const HomePage = memo(function HomePage(props: {
       const list = homeRowItems(sectionItems(sec.id), 14)
       if (list.length) extra.push({ sec, list })
     }
-    return { continuing: cont, resume: cont.length ? cont : all.slice(0, 4), categoryRows: cats, genreNames: gNames, hasLibraryRows: cats.some((r) => r.source === 'library'), visibleExtraRows: extra }
+    return { continuing: cont, resume: cont.length ? cont : all.slice(0, 4), categoryRows: cats, categoryTiles: tiles, genreNames: gNames, visibleExtraRows: extra }
   }, [all, playback, sections, sectionItems])
   // 交叉溶解只挂载「当前张 + 上一张」，淡入结束后卸载上一张（常驻仅 1 张大图，切换瞬间最多 2 张）
   const [heroPair, setHeroPair] = useState<[number, number | null]>([heroIndex, null])
@@ -1774,14 +1775,14 @@ const HomePage = memo(function HomePage(props: {
       </section>}
 
 
-      {categoryRows.length >= 2 && (
+      {categoryTiles.length >= 2 && (
         <section className="vh-row vh-cat-section">
           <div className="vh-row-head">
-            <h2>{hasLibraryRows ? '媒体库' : '分类'}</h2>
+            <h2>{categoryTiles.some((r) => r.source === 'library') ? '媒体库' : '分类'}</h2>
             <span className="vh-row-note">点击分类卡片，快速查看该分类的全部影片</span>
           </div>
           <ScrollRow className="vh-cat-tiles">
-            {categoryRows.slice(0, 18).map((row) => {
+            {categoryTiles.map((row) => {
               const cover = row.items.find((i) => backdropOf(i)) || row.items[0]
               const coverUrl = cover ? (backdropOf(cover) || posterOf(cover)) : ''
               return (

@@ -235,6 +235,10 @@ test('UI 红线：Windows 首页下滚隐藏顶栏并释放焦点，保留鼠标
   assert.ok(app.includes('topbarRef.current?.contains(active)) active.blur()'), '顶栏隐藏时必须 blur 掉内部残留焦点')
   assert.ok(d.includes('.topbar.is-top-hidden { transform: translateY(-112%) !important; pointer-events: none; }'), 'is-top-hidden 应平滑移出屏幕并禁指针事件')
   assert.ok(d.includes('button:focus:not(:focus-visible)'), '鼠标点击不出粗焦点框的修复必须保留')
+  assert.ok(d.includes(':root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="1"]'), '首页顶栏 scrolled=1 也须命中统一透明渐变规则')
+  assert.ok(d.includes('border-bottom: 0 !important; border-bottom-width: 0 !important;'), '首页顶栏各滚动状态都不得出现 1px 下边框细线')
+  assert.ok(app.includes('categoryTiles.map((row) =>'), '媒体库磁贴区必须渲染过滤后的 categoryTiles 而非混入 genres 的 categoryRows')
+  assert.ok(!app.includes('categoryRows.slice(0, 18).map'), '磁贴区不得直接切 categoryRows 前 18 条导致剧情/动作类型混入')
 })
 
 test('UI 红线：Android/移动端首页顶部不堆冗余按钮，仅保留搜索与 ··· 圆钮', () => {

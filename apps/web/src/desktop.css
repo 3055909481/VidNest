@@ -1931,6 +1931,19 @@
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
   border-bottom-color: transparent; border-bottom-width: 0 !important;
 }
+/* 首页顶栏统一终态（同时覆盖 data-scrolled=0 与 1，特异度一致且位置靠后）：
+   - background 数值完全相同，消除上/下滑跨过 y=16 时 CSS 渐变不可插值导致的离散跳变与细横线；
+   - border-bottom: none 彻底去掉 1px 边框宽度（仅改颜色为 transparent 仍保留 1px 槽位）；
+   - min-height: 0 避免顶栏盒高大于内容行高留下底部渐变边条。 */
+:root[data-platform="desktop"] .topbar[data-tab="home"],
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="0"],
+:root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="1"] {
+  min-height: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .56) 0%, rgba(0, 0, 0, .42) 24%, rgba(0, 0, 0, .28) 48%, rgba(0, 0, 0, .15) 70%, rgba(0, 0, 0, .05) 88%, rgba(0, 0, 0, 0) 100%) !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  border-bottom: 0 !important; border-bottom-width: 0 !important; border-bottom-color: transparent !important;
+  box-shadow: none !important;
+}
 :root[data-platform="desktop"][data-theme="light"] .topbar,
 :root[data-platform="desktop"][data-theme="light"] .topbar[data-tab="home"][data-scrolled="0"] {
   background: rgba(250, 251, 253, .94) !important;
