@@ -113,6 +113,10 @@ export interface Preferences {
   sourceFilter?: string
   /** 左右镜像布局：导航/动作靠右、时钟品牌靠左 */
   mirrorLayout?: boolean
+  /** 影视服务器页开关：详细/简洁卡片模式（默认详细）、隐藏观看时间、隐藏隐私服务器 */
+  srvViewDetail?: boolean
+  srvHideWatchTime?: boolean
+  srvHidePrivacy?: boolean
 }
 
 export const DEFAULT_SECTIONS: SectionPref[] = [
@@ -140,7 +144,7 @@ export interface ClientConfig {
   media_servers: MediaServer[]
   library_index: LibraryItem[]
   preferences: Preferences
-  playback: Record<string, { positionMs: number; durationMs: number; played: boolean; favorite: boolean }>
+  playback: Record<string, { positionMs: number; durationMs: number; played: boolean; favorite: boolean; updatedAt?: number }>
   versions: Record<string, number>
 }
 
