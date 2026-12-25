@@ -371,3 +371,13 @@ test('UI 红线：Hero 视口恒等变量在 Hero 首次由无到有时仍生效
   assert.ok(block.includes('}, [!!hero])'), '视口恒等 effect 必须依赖 hero 是否存在，避免首次导入后才渲染 Hero 时变量缺失')
   assert.ok(block.includes('el.parentElement) ro?.observe(el.parentElement)'), 'ResizeObserver 应同时观察父容器 .home 尺寸变化')
 })
+
+test('UI 红线：切换服务器来源走轻量库指纹变更检测而非无条件全量刷新，文件源走增量 diff 复用刮削', () => {
+  const app = readSrc('App.tsx')
+  const conn = readSrc('connectors.ts')
+  const selIdx = app.indexOf('const selectSource = (key: string) => {')
+  const selBlock = app.slice(selIdx, selIdx + 400)
+  assert.ok(selIdx > 0 && selBlock.includes('checkSourceChanges(ms)'), 'selectSource 应调用轻量变更检查 checkSourceChanges')
+  assert.ok(conn.includes('export async function probeServerFingerprint') && conn.includes("Limit: '1'"), '应提供 Limit=1 的轻量库指纹探测接口')
+  assert.ok(app.includes('mergeServerItemsDelta(d.library_index, r.items') && app.includes('runSourceDelta(s)'), '服务器与文件源合并应走增量 diff 复用未变条目')
+})
