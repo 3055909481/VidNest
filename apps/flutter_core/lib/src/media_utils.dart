@@ -92,3 +92,114 @@ String formatClock(num ms) {
   String two(int n) => n.toString().padLeft(2, '0');
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
 }
+
+/// 季标签：第 0 季显示为「特别篇」
+String seasonLabelOf(int season) => season == 0 ? '特别篇' : '第 $season 季';
+
+/// 季排序权重：正片第 1, 2... 季排在前，特别篇（0）置后
+int seasonSortWeight(int season) => season == 0 ? 1000000 : season;
+
+/// 码率格式化（bps → Mbps / kbps）
+String formatBitrate(int? bps) {
+  if (bps == null || bps <= 0) return '';
+  if (bps >= 1000000) return '${(bps / 1000000).toStringAsFixed(1)} Mbps';
+  return '${(bps / 1000).round()} kbps';
+}
+
+class MediaSpecBadge {
+  final String label;
+  final String kind; // res | hdr | audio | codec | meta
+  const MediaSpecBadge(this.label, this.kind);
+}
+
+/// 提取 VidHub 风格媒体规格徽章（优先真实 MediaInfo，回退文件名正则）
+List<MediaSpecBadge> mediaSpecBadgesOf({
+  required String name,
+  required String path,
+  String? resolution,
+  String? videoRange,
+  String? audioCodec,
+  String? audioChannels,
+  String? videoCodec,
+  int? bitDepth,
+}) {
+  final n = '$name $path';
+  final out = <MediaSpecBadge>[];
+
+  final res = (resolution ?? '').isNotEmpty
+      ? resolution!
+      : RegExp(r'(4320p|8k)', caseSensitive: false).hasMatch(n)
+          ? '8K'
+          : RegExp(r'(2160p|4k|uhd)', caseSensitive: false).hasMatch(n)
+              ? '4K'
+              : RegExp(r'1080p', caseSensitive: false).hasMatch(n)
+                  ? '1080p'
+                  : RegExp(r'720p', caseSensitive: false).hasMatch(n)
+                      ? '720p'
+                      : '';
+  if (res.isNotEmpty) out.add(MediaSpecBadge(res, 'res'));
+
+  final hdr = (videoRange ?? '').isNotEmpty
+      ? videoRange!
+      : RegExp(r'(dolby[\s._-]*vision|\bdovi\b|\bdv\b)', caseSensitive: false).hasMatch(n)
+          ? 'Dolby Vision'
+          : RegExp(r'hdr10\+|hdr10plus', caseSensitive: false).hasMatch(n)
+              ? 'HDR10+'
+              : RegExp(r'hdr10', caseSensitive: false).hasMatch(n)
+                  ? 'HDR10'
+                  : RegExp(r'\bhlg\b', caseSensitive: false).hasMatch(n)
+                      ? 'HLG'
+                      : RegExp(r'\bhdr\b', caseSensitive: false).hasMatch(n)
+                          ? 'HDR'
+                          : '';
+  if (hdr.isNotEmpty && hdr != 'SDR') out.add(MediaSpecBadge(hdr, 'hdr'));
+
+  final audio = (audioCodec ?? '').isNotEmpty
+      ? audioCodec!
+      : RegExp(r'atmos', caseSensitive: false).hasMatch(n)
+          ? 'Dolby Atmos'
+          : RegExp(r'dts[:._-]*x', caseSensitive: false).hasMatch(n)
+              ? 'DTS:X'
+              : RegExp(r'truehd', caseSensitive: false).hasMatch(n)
+                  ? 'TrueHD'
+                  : RegExp(r'dts[\s._-]*hd', caseSensitive: false).hasMatch(n)
+                      ? 'DTS-HD MA'
+                      : RegExp(r'\bdts\b', caseSensitive: false).hasMatch(n)
+                          ? 'DTS'
+                          : RegExp(r'(eac3|ddp|dd\+)', caseSensitive: false).hasMatch(n)
+                              ? 'DD+'
+                              : RegExp(r'\bac3\b', caseSensitive: false).hasMatch(n)
+                                  ? 'AC3'
+                                  : RegExp(r'\bflac\b', caseSensitive: false).hasMatch(n)
+                                      ? 'FLAC'
+                                      : '';
+  if (audio.isNotEmpty) out.add(MediaSpecBadge(audio, 'audio'));
+
+  final ch = (audioChannels ?? '').isNotEmpty
+      ? audioChannels!
+      : RegExp(r'\b7\.1\b').hasMatch(n)
+          ? '7.1'
+          : RegExp(r'\b5\.1\b').hasMatch(n)
+              ? '5.1'
+              : '';
+  if (ch.isNotEmpty) out.add(MediaSpecBadge(ch, 'meta'));
+
+  final codec = (videoCodec ?? '').isNotEmpty
+      ? videoCodec!
+      : RegExp(r'(h\.?265|x265|hevc)', caseSensitive: false).hasMatch(n)
+          ? 'HEVC'
+          : RegExp(r'(h\.?264|x264|avc)', caseSensitive: false).hasMatch(n)
+              ? 'H.264'
+              : RegExp(r'\bav1\b', caseSensitive: false).hasMatch(n)
+                  ? 'AV1'
+                  : '';
+  if (codec.isNotEmpty) out.add(MediaSpecBadge(codec, 'codec'));
+
+  if (bitDepth != null && bitDepth >= 10) {
+    out.add(MediaSpecBadge('${bitDepth}bit', 'meta'));
+  } else if (RegExp(r'10bit', caseSensitive: false).hasMatch(n)) {
+    out.add(MediaSpecBadge('10bit', 'meta'));
+  }
+
+  return out;
+}

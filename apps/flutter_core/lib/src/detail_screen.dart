@@ -1,4 +1,5 @@
-// 影片详情页：大图氛围头图 + 简介 + 播放 / 收藏 / 已看
+// 影片详情页：大图氛围头图 + VidHub 风格媒体规格徽章 + 演职人员 + 简介 + 播放 / 收藏 / 已看
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
@@ -13,7 +14,7 @@ import 'theme.dart';
 import 'tv_detail_screen.dart';
 import 'widgets.dart';
 
-class DetailScreen extends StatelessWidget {
+class DetailScreen extends StatefulWidget {
   final VidNestAppState state;
   final LibraryItem item;
   final bool tvMode;
@@ -21,15 +22,69 @@ class DetailScreen extends StatelessWidget {
 
   const DetailScreen({super.key, required this.state, required this.item, this.tvMode = false, this.useHero = true});
 
-  Future<void> _openPlayer(BuildContext context) async {
+  @override
+  State<DetailScreen> createState() => _DetailScreenState();
+}
+
+class _DetailScreenState extends State<DetailScreen> {
+  VidNestAppState get state => widget.state;
+  LibraryItem get item => widget.item;
+  bool get tvMode => widget.tvMode;
+  bool get useHero => widget.useHero;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!tvMode) unawaited(state.enrichItemDetail(item));
+  }
+
+  @override
+  void didUpdateWidget(covariant DetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!tvMode && oldWidget.item.id != widget.item.id) {
+      unawaited(state.enrichItemDetail(widget.item));
+    }
+  }
+
+  Future<void> _openPlayer(BuildContext context, LibraryItem target) async {
     await Navigator.of(context).push(
       PageRouteBuilder(
         opaque: true,
         transitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, __, ___) => PlayerScreen(state: state, item: item, tvMode: tvMode),
+        pageBuilder: (_, __, ___) => PlayerScreen(state: state, item: target, tvMode: tvMode),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
+  }
+
+  Color _badgeBg(String kind) {
+    switch (kind) {
+      case 'res':
+        return const Color(0x3D00B574);
+      case 'hdr':
+        return const Color(0x38F59E0B);
+      case 'audio':
+        return const Color(0x3D8B5CF6);
+      case 'codec':
+        return const Color(0x3038BDF8);
+      default:
+        return Colors.white.withValues(alpha: 0.14);
+    }
+  }
+
+  Color _badgeFg(String kind) {
+    switch (kind) {
+      case 'res':
+        return const Color(0xFF5EF2B6);
+      case 'hdr':
+        return const Color(0xFFFCD34D);
+      case 'audio':
+        return const Color(0xFFD8B4FE);
+      case 'codec':
+        return const Color(0xFF7DD3FC);
+      default:
+        return Colors.white;
+    }
   }
 
   @override
@@ -51,6 +106,21 @@ class DetailScreen extends StatelessWidget {
           final fs = state.cfg.fileSources.where((s) => s.id == live.sourceId);
           if (fs.isNotEmpty) sourceLabel = fs.first.name;
         }
+        final mi = live.mediaInfo;
+        final specBadges = mediaSpecBadgesOf(
+          name: live.name,
+          path: live.path,
+          resolution: mi?.resolution,
+          videoRange: mi?.videoRange,
+          audioCodec: mi?.audioCodec,
+          audioChannels: mi?.audioChannels,
+          videoCodec: mi?.videoCodec,
+          bitDepth: mi?.bitDepth,
+        );
+        final bitrateText = formatBitrate(mi?.bitrate);
+        final castMembers = (live.castMembers != null && live.castMembers!.isNotEmpty)
+            ? live.castMembers!
+            : (live.cast ?? const <String>[]).where((c) => c.trim().isNotEmpty).map((c) => CastMember(name: c)).toList();
         final maxW = tvMode ? 1100.0 : 720.0;
 
         return Scaffold(
@@ -145,12 +215,38 @@ class DetailScreen extends StatelessWidget {
                                     if (live.year != null) VinMetaTag('${live.year}', color: Colors.white),
                                     VinMetaTag(live.kind == 'episode' ? '剧集' : '电影', color: Colors.white),
                                     if (live.season != null && live.episode != null)
-                                      VinMetaTag('S${live.season} E${live.episode}', color: Colors.white),
+                                      VinMetaTag(
+                                        live.season == 0 ? '特别篇 E${live.episode}' : 'S${live.season} E${live.episode}',
+                                        color: Colors.white,
+                                      ),
                                     if (live.rating != null && live.rating! > 0)
                                       VinMetaTag('★ ${live.rating!.toStringAsFixed(1)}', color: VidColors.gold),
+                                    if (live.size > 0) VinMetaTag(_fmtSize(live.size), color: Colors.white70),
                                     VinMetaTag(sourceLabel, color: VidColors.accentBright),
                                   ],
                                 ),
+                                if (specBadges.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final b in specBadges)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: _badgeBg(b.kind),
+                                            borderRadius: BorderRadius.circular(5),
+                                            border: Border.all(color: _badgeFg(b.kind).withValues(alpha: 0.35), width: 0.8),
+                                          ),
+                                          child: Text(
+                                            b.label,
+                                            style: TextStyle(color: _badgeFg(b.kind), fontSize: 11, fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
                                 const SizedBox(height: 20),
                                 Row(
                                   children: [
@@ -161,7 +257,7 @@ class DetailScreen extends StatelessWidget {
                                         autofocus: true,
                                         onTap: () async {
                                           state.saveNow();
-                                          await _openPlayer(context);
+                                          await _openPlayer(context, live);
                                         },
                                         child: Container(
                                           height: tvMode ? 56 : 52,
@@ -234,6 +330,59 @@ class DetailScreen extends StatelessWidget {
                                     ),
                                   const SizedBox(height: 20),
                                 ],
+                                if (castMembers.isNotEmpty) ...[
+                                  Text('演职人员', style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 10),
+                                  SizedBox(
+                                    height: 112,
+                                    child: ListView.separated(
+                                      scrollDirection: Axis.horizontal,
+                                      itemCount: castMembers.length,
+                                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                                      itemBuilder: (_, i) {
+                                        final c = castMembers[i];
+                                        return SizedBox(
+                                          width: 72,
+                                          child: Column(
+                                            children: [
+                                              Container(
+                                                width: 62,
+                                                height: 62,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: p.card,
+                                                  border: Border.all(color: p.stroke, width: 0.8),
+                                                ),
+                                                clipBehavior: Clip.antiAlias,
+                                                child: (c.image ?? '').isNotEmpty
+                                                    ? Image.network(
+                                                        c.image!,
+                                                        fit: BoxFit.cover,
+                                                        alignment: const Alignment(0, -0.4),
+                                                        errorBuilder: (_, __, ___) => Center(
+                                                          child: Text(c.name.substring(0, 1),
+                                                              style: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
+                                                        ),
+                                                      )
+                                                    : Center(
+                                                        child: Text(c.name.substring(0, 1),
+                                                            style: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
+                                                      ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(color: p.text, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                              if ((c.role ?? '').isNotEmpty)
+                                                Text(c.role!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(color: p.muted, fontSize: 10.5)),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(height: 18),
+                                ],
                                 Container(
                                   padding: const EdgeInsets.all(14),
                                   decoration: BoxDecoration(
@@ -246,8 +395,31 @@ class DetailScreen extends StatelessWidget {
                                       if ((live.genres ?? []).isNotEmpty)
                                         _infoRow(context, '类型', live.genres!.join(' / ')),
                                       _infoRow(context, '来源', sourceLabel),
-                                      _infoRow(context, '文件名', live.name),
+                                      if (mi?.width != null && mi?.height != null)
+                                        _infoRow(context, '分辨率', '${mi!.width} × ${mi.height}${mi.resolution != null ? '（${mi.resolution}）' : ''}'),
+                                      if ((mi?.videoCodec ?? '').isNotEmpty || (mi?.videoRange ?? '').isNotEmpty)
+                                        _infoRow(
+                                          context,
+                                          '视频',
+                                          [
+                                            if ((mi?.videoCodec ?? '').isNotEmpty) mi!.videoCodec!,
+                                            if ((mi?.videoRange ?? '').isNotEmpty) mi!.videoRange!,
+                                            if (mi?.bitDepth != null) '${mi!.bitDepth}bit',
+                                          ].join(' · '),
+                                        ),
+                                      if ((mi?.audioCodec ?? '').isNotEmpty || (mi?.audioChannels ?? '').isNotEmpty)
+                                        _infoRow(
+                                          context,
+                                          '音频',
+                                          [
+                                            if ((mi?.audioCodec ?? '').isNotEmpty) mi!.audioCodec!,
+                                            if ((mi?.audioChannels ?? '').isNotEmpty) mi!.audioChannels!,
+                                          ].join(' · '),
+                                        ),
+                                      if (bitrateText.isNotEmpty) _infoRow(context, '码率', bitrateText),
+                                      if ((mi?.container ?? '').isNotEmpty) _infoRow(context, '封装', mi!.container!),
                                       if (live.size > 0) _infoRow(context, '大小', _fmtSize(live.size)),
+                                      _infoRow(context, '文件名', live.name),
                                     ],
                                   ),
                                 ),

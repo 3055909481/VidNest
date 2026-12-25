@@ -8,12 +8,18 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'media_utils.dart';
 import 'models.dart';
 import 'player_screen.dart';
 import 'server_gateway.dart';
 
-/// 清洗单集展示标题：去掉扩展名、分辨率/编码/音频参数与重复剧名前缀
+/// 清洗单集展示标题：优先服务器官方单集标题，否则去掉扩展名、分辨率/编码/音频参数与重复剧名前缀
 String _cleanEpisodeCaption(LibraryItem ep) {
+  final official = (ep.episodeTitle ?? '').trim();
+  if (official.isNotEmpty && official != ep.title.trim() && official != (ep.seriesTitle ?? '').trim()) {
+    if (ep.episode != null && ep.episode! > 0) return '${ep.episode}. $official';
+    return official;
+  }
   var raw = ep.name.trim();
   if (raw.isEmpty) raw = ep.title.trim();
   raw = raw.replaceFirst(RegExp(r'\.(mkv|mp4|avi|mov|ts|m2ts|wmv|flv|webm|iso|strm)$', caseSensitive: false), '');
@@ -35,13 +41,34 @@ String _cleanEpisodeCaption(LibraryItem ep) {
   return raw.isNotEmpty ? raw : (ep.title.isNotEmpty ? ep.title : '未命名');
 }
 
-/// 从文件名提取简明画质标签
-String? _qualityBadgeOf(LibraryItem item) {
-  final s = '${item.name} ${item.path}'.toLowerCase();
-  if (s.contains('2160p') || s.contains('4k') || s.contains('uhd')) return '4K';
-  if (s.contains('1080p')) return '1080P';
-  if (s.contains('720p')) return '720P';
-  return null;
+Color _tvBadgeBg(String kind) {
+  switch (kind) {
+    case 'res':
+      return const Color(0x3D00B574);
+    case 'hdr':
+      return const Color(0x38F59E0B);
+    case 'audio':
+      return const Color(0x3D8B5CF6);
+    case 'codec':
+      return const Color(0x3038BDF8);
+    default:
+      return Colors.white.withValues(alpha: 0.14);
+  }
+}
+
+Color _tvBadgeFg(String kind) {
+  switch (kind) {
+    case 'res':
+      return const Color(0xFF5EF2B6);
+    case 'hdr':
+      return const Color(0xFFFCD34D);
+    case 'audio':
+      return const Color(0xFFD8B4FE);
+    case 'codec':
+      return const Color(0xFF7DD3FC);
+    default:
+      return Colors.white;
+  }
 }
 
 const _kBrandGreen = Color(0xFF00B574);
@@ -204,6 +231,20 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
   VidNestAppState get state => widget.state;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(state.enrichItemDetail(widget.item));
+  }
+
+  @override
+  void didUpdateWidget(covariant TvDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id) {
+      unawaited(state.enrichItemDetail(widget.item));
+    }
+  }
+
+  @override
   void dispose() {
     _vScroll.dispose();
     _epScroll.dispose();
@@ -336,7 +377,7 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 1.8 : 1),
                                     ),
-                                    child: Text('第 $s 季', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500)),
+                                    child: Text(seasonLabelOf(s), style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500)),
                                   );
                                 },
                               ),
@@ -371,7 +412,7 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
         reverseTransitionDuration: const Duration(milliseconds: 160),
         pageBuilder: (_, __, ___) => _TvEpisodeGridPage(
           state: state,
-          title: '${live.title} 第 $season 季',
+          title: '${live.title} ${seasonLabelOf(season)}',
           episodes: seasonEps,
           currentId: live.id,
           thumbUrlOf: _episodeThumbUrl,
@@ -383,6 +424,30 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
       ),
     );
     if (mounted) setState(() {});
+  }
+
+  List<LibraryItem> _dedupSeasonEps(List<LibraryItem> raw, String preferredId) {
+    int rank(LibraryItem it) => (it.mediaInfo?.height ?? 0) * 1000000000000 + it.size;
+    final byEp = <int, int>{};
+    final out = <LibraryItem>[];
+    for (final ep in raw) {
+      final no = ep.episode;
+      if (no == null || no <= 0) {
+        out.add(ep);
+        continue;
+      }
+      final prevIdx = byEp[no];
+      if (prevIdx == null) {
+        byEp[no] = out.length;
+        out.add(ep);
+      } else {
+        final prev = out[prevIdx];
+        if (ep.id == preferredId || (prev.id != preferredId && rank(ep) > rank(prev))) {
+          out[prevIdx] = ep;
+        }
+      }
+    }
+    return out;
   }
 
   @override
@@ -398,10 +463,10 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
         for (final e in eps) {
           bySeason.putIfAbsent(e.season ?? 1, () => []).add(e);
         }
-        final seasons = bySeason.keys.toList()..sort();
+        final seasons = bySeason.keys.toList()..sort((a, b) => seasonSortWeight(a).compareTo(seasonSortWeight(b)));
         int seasonSel = _season ?? live.season ?? (seasons.isNotEmpty ? seasons.first : 1);
         if (seasons.isNotEmpty && !seasons.contains(seasonSel)) seasonSel = seasons.first;
-        final seasonEps = bySeason[seasonSel] ?? const <LibraryItem>[];
+        final seasonEps = _dedupSeasonEps(bySeason[seasonSel] ?? const <LibraryItem>[], live.id);
 
         // 按每 10 集分段（1-10 / 11-20 … 末段标签用实际集号如 11-16），默认定位当前集所在段
         final ranges = <List<LibraryItem>>[];
@@ -432,16 +497,30 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
 
         final bgUrl = (live.backdrop ?? '').isNotEmpty ? live.backdrop! : (live.poster ?? '');
         final sizeText = _fmtSize(live.size);
+        final mi = live.mediaInfo;
+        final bitrateText = formatBitrate(mi?.bitrate);
         final summaryBits = <String>[
           if (seasons.isNotEmpty) '共${seasons.length}季',
           if (eps.isNotEmpty) '共${eps.length}集',
           if (sizeText.isNotEmpty) sizeText,
+          if (bitrateText.isNotEmpty) bitrateText,
           if (live.libraryName?.isNotEmpty == true) live.libraryName!,
         ];
 
-        final qualityBadge = _qualityBadgeOf(live);
+        final specBadges = mediaSpecBadgesOf(
+          name: live.name,
+          path: live.path,
+          resolution: mi?.resolution,
+          videoRange: mi?.videoRange,
+          audioCodec: mi?.audioCodec,
+          audioChannels: mi?.audioChannels,
+          videoCodec: mi?.videoCodec,
+          bitDepth: mi?.bitDepth,
+        );
         final hideSpoiler = state.cfg.preferences.hideSpoiler && !_spoilerRevealed;
-        final castList = (live.cast ?? const <String>[]).where((c) => c.trim().isNotEmpty).take(12).toList();
+        final castMembers = (live.castMembers != null && live.castMembers!.isNotEmpty)
+            ? live.castMembers!.take(16).toList()
+            : (live.cast ?? const <String>[]).where((c) => c.trim().isNotEmpty).take(16).map((c) => CastMember(name: c)).toList();
         return Scaffold(
           backgroundColor: const Color(0xFF0B0D12),
           body: Stack(
@@ -546,16 +625,19 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                       if (live.year != null) Text('${live.year}', style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 13.5, fontWeight: FontWeight.w500)),
                                       Text(live.kind == 'episode' ? '剧集' : '电影', style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 13.5)),
                                       if (live.season != null && live.episode != null)
-                                        Text('S${live.season} E${live.episode}', style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 13.5)),
-                                      if (qualityBadge != null)
+                                        Text(
+                                          live.season == 0 ? '特别篇 E${live.episode}' : 'S${live.season} E${live.episode}',
+                                          style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 13.5),
+                                        ),
+                                      for (final b in specBadges)
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: Colors.white.withValues(alpha: 0.14),
+                                            color: _tvBadgeBg(b.kind),
                                             borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                                            border: Border.all(color: _tvBadgeFg(b.kind).withValues(alpha: 0.38), width: 0.8),
                                           ),
-                                          child: Text(qualityBadge, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                                          child: Text(b.label, style: TextStyle(color: _tvBadgeFg(b.kind), fontSize: 11, fontWeight: FontWeight.w700)),
                                         ),
                                       Text(sourceLabel, style: const TextStyle(color: _kPillFocus, fontSize: 13.5, fontWeight: FontWeight.w600)),
                                     ],
@@ -663,7 +745,7 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                     border: Border.all(color: focused ? Colors.white : Colors.transparent),
                                   ),
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    Text('第 $seasonSel 季', style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                                    Text(seasonLabelOf(seasonSel), style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
                                     const SizedBox(width: 4),
                                     const Icon(Icons.arrow_drop_down_rounded, color: Colors.white, size: 18),
                                   ]),
@@ -795,38 +877,68 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                             ),
                           ),
                         ],
-                        if (castList.isNotEmpty) ...[
+                        if (castMembers.isNotEmpty) ...[
                           const SizedBox(height: 22),
                           const Text('演职人员', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 10),
                           SizedBox(
-                            height: 44,
+                            height: 124,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               clipBehavior: Clip.none,
-                              itemCount: castList.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 10),
+                              itemCount: castMembers.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: 12),
                               itemBuilder: (_, i) {
-                                final name = castList[i];
-                                return _TvFocusRing(
-                                  onTap: () {},
-                                  borderRadius: 22,
-                                  builder: (_, focused) => Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: focused ? Colors.white.withValues(alpha: 0.22) : const Color(0x991B1E26),
-                                      borderRadius: BorderRadius.circular(22),
-                                      border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.1), width: focused ? 1.8 : 1),
-                                    ),
-                                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                      CircleAvatar(
-                                        radius: 11,
-                                        backgroundColor: _kPillGreen.withValues(alpha: 0.65),
-                                        child: Text(name.substring(0, 1), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                                final c = castMembers[i];
+                                return SizedBox(
+                                  width: 86,
+                                  child: _TvFocusRing(
+                                    onTap: () {},
+                                    borderRadius: 12,
+                                    builder: (_, focused) => Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: focused ? Colors.white.withValues(alpha: 0.16) : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 1.6),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Text(name, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
-                                    ]),
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Container(
+                                            width: 60,
+                                            height: 60,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: _kPillGreen.withValues(alpha: 0.55),
+                                              border: Border.all(color: Colors.white.withValues(alpha: focused ? 0.8 : 0.16), width: 1.2),
+                                            ),
+                                            clipBehavior: Clip.antiAlias,
+                                            child: (c.image ?? '').isNotEmpty
+                                                ? Image.network(
+                                                    c.image!,
+                                                    fit: BoxFit.cover,
+                                                    alignment: const Alignment(0, -0.4),
+                                                    cacheWidth: 160,
+                                                    errorBuilder: (_, __, ___) => Center(
+                                                      child: Text(c.name.substring(0, 1),
+                                                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                                                    ),
+                                                  )
+                                                : Center(
+                                                    child: Text(c.name.substring(0, 1),
+                                                        style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                                                  ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                                          if ((c.role ?? '').isNotEmpty)
+                                            Text(c.role!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(color: Colors.white.withValues(alpha: 0.58), fontSize: 10.5)),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 );
                               },
@@ -854,6 +966,27 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                               children: [
                                 if ((live.genres ?? []).isNotEmpty) _InfoPair('类型', live.genres!.join(' / ')),
                                 _InfoPair('来源', sourceLabel),
+                                if (mi?.width != null && mi?.height != null)
+                                  _InfoPair('分辨率', '${mi!.width} × ${mi.height}${mi.resolution != null ? '（${mi.resolution}）' : ''}'),
+                                if ((mi?.videoCodec ?? '').isNotEmpty || (mi?.videoRange ?? '').isNotEmpty)
+                                  _InfoPair(
+                                    '视频',
+                                    [
+                                      if ((mi?.videoCodec ?? '').isNotEmpty) mi!.videoCodec!,
+                                      if ((mi?.videoRange ?? '').isNotEmpty) mi!.videoRange!,
+                                      if (mi?.bitDepth != null) '${mi!.bitDepth}bit',
+                                    ].join(' · '),
+                                  ),
+                                if ((mi?.audioCodec ?? '').isNotEmpty || (mi?.audioChannels ?? '').isNotEmpty)
+                                  _InfoPair(
+                                    '音频',
+                                    [
+                                      if ((mi?.audioCodec ?? '').isNotEmpty) mi!.audioCodec!,
+                                      if ((mi?.audioChannels ?? '').isNotEmpty) mi!.audioChannels!,
+                                    ].join(' · '),
+                                  ),
+                                if (bitrateText.isNotEmpty) _InfoPair('码率', bitrateText),
+                                if ((mi?.container ?? '').isNotEmpty) _InfoPair('封装', mi!.container!),
                                 if (sizeText.isNotEmpty) _InfoPair('大小', sizeText),
                                 if (live.libraryName?.isNotEmpty == true) _InfoPair('媒体库', live.libraryName!),
                                 _InfoPair('文件名', live.name.isNotEmpty ? live.name : live.title),

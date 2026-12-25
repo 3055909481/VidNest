@@ -259,6 +259,94 @@ class SubtitleTrack {
       };
 }
 
+class CastMember {
+  final String name;
+  final String? role;
+  final String? image;
+  const CastMember({required this.name, this.role, this.image});
+
+  factory CastMember.fromJson(Map<String, dynamic> j) => CastMember(
+        name: str(j['name']),
+        role: j['role'] == null ? null : str(j['role']),
+        image: j['image'] == null ? null : str(j['image']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        if (role != null && role!.isNotEmpty) 'role': role,
+        if (image != null && image!.isNotEmpty) 'image': image,
+      };
+}
+
+class MediaInfo {
+  final int? width;
+  final int? height;
+  final String? resolution;
+  final String? videoCodec;
+  final String? videoRange;
+  final int? bitDepth;
+  final String? audioCodec;
+  final String? audioChannels;
+  final int? bitrate;
+  final String? container;
+  final int? durationMs;
+
+  const MediaInfo({
+    this.width,
+    this.height,
+    this.resolution,
+    this.videoCodec,
+    this.videoRange,
+    this.bitDepth,
+    this.audioCodec,
+    this.audioChannels,
+    this.bitrate,
+    this.container,
+    this.durationMs,
+  });
+
+  bool get isEmpty =>
+      width == null &&
+      height == null &&
+      (resolution ?? '').isEmpty &&
+      (videoCodec ?? '').isEmpty &&
+      (videoRange ?? '').isEmpty &&
+      bitDepth == null &&
+      (audioCodec ?? '').isEmpty &&
+      (audioChannels ?? '').isEmpty &&
+      bitrate == null &&
+      (container ?? '').isEmpty &&
+      durationMs == null;
+
+  factory MediaInfo.fromJson(Map<String, dynamic> j) => MediaInfo(
+        width: j['width'] == null ? null : asInt(j['width']),
+        height: j['height'] == null ? null : asInt(j['height']),
+        resolution: j['resolution'] == null ? null : str(j['resolution']),
+        videoCodec: j['videoCodec'] == null ? null : str(j['videoCodec']),
+        videoRange: j['videoRange'] == null ? null : str(j['videoRange']),
+        bitDepth: j['bitDepth'] == null ? null : asInt(j['bitDepth']),
+        audioCodec: j['audioCodec'] == null ? null : str(j['audioCodec']),
+        audioChannels: j['audioChannels'] == null ? null : str(j['audioChannels']),
+        bitrate: j['bitrate'] == null ? null : asInt(j['bitrate']),
+        container: j['container'] == null ? null : str(j['container']),
+        durationMs: j['durationMs'] == null ? null : asInt(j['durationMs']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        if (width != null) 'width': width,
+        if (height != null) 'height': height,
+        if (resolution != null && resolution!.isNotEmpty) 'resolution': resolution,
+        if (videoCodec != null && videoCodec!.isNotEmpty) 'videoCodec': videoCodec,
+        if (videoRange != null && videoRange!.isNotEmpty) 'videoRange': videoRange,
+        if (bitDepth != null) 'bitDepth': bitDepth,
+        if (audioCodec != null && audioCodec!.isNotEmpty) 'audioCodec': audioCodec,
+        if (audioChannels != null && audioChannels!.isNotEmpty) 'audioChannels': audioChannels,
+        if (bitrate != null) 'bitrate': bitrate,
+        if (container != null && container!.isNotEmpty) 'container': container,
+        if (durationMs != null) 'durationMs': durationMs,
+      };
+}
+
 class LibraryItem {
   String id;
   String sourceId;
@@ -270,6 +358,8 @@ class LibraryItem {
   int? year;
   int? season;
   int? episode;
+  String? seriesTitle;
+  String? episodeTitle;
   String? showId;
   String? poster;
   String? backdrop;
@@ -282,6 +372,8 @@ class LibraryItem {
   /// 服务器标签（Emby Tags / Plex Label），媒体库不足时用于补充分类行
   List<String>? tags;
   List<String>? cast;
+  List<CastMember>? castMembers;
+  MediaInfo? mediaInfo;
   int addedAt;
   List<MediaChapter>? chapters;
   List<SubtitleTrack>? subtitles;
@@ -298,6 +390,8 @@ class LibraryItem {
     this.year,
     this.season,
     this.episode,
+    this.seriesTitle,
+    this.episodeTitle,
     this.showId,
     this.poster,
     this.backdrop,
@@ -308,6 +402,8 @@ class LibraryItem {
     this.libraryOrder,
     this.tags,
     this.cast,
+    this.castMembers,
+    this.mediaInfo,
     int? addedAt,
     this.chapters,
     this.subtitles,
@@ -325,6 +421,8 @@ class LibraryItem {
         year: j['year'] == null ? null : asInt(j['year']),
         season: j['season'] == null ? null : asInt(j['season']),
         episode: j['episode'] == null ? null : asInt(j['episode']),
+        seriesTitle: j['seriesTitle'] == null ? null : str(j['seriesTitle']),
+        episodeTitle: j['episodeTitle'] == null ? null : str(j['episodeTitle']),
         showId: j['showId'] == null ? null : str(j['showId']),
         poster: j['poster'] == null ? null : str(j['poster']),
         backdrop: j['backdrop'] == null ? null : str(j['backdrop']),
@@ -335,6 +433,16 @@ class LibraryItem {
         libraryOrder: j['libraryOrder'] == null ? null : asInt(j['libraryOrder']),
         tags: j['tags'] == null ? null : stringList(j['tags']),
         cast: j['cast'] == null ? null : stringList(j['cast']),
+        castMembers: j['castMembers'] is List
+            ? (j['castMembers'] as List)
+                .whereType<Map>()
+                .map((e) => CastMember.fromJson(Map<String, dynamic>.from(e)))
+                .where((c) => c.name.isNotEmpty)
+                .toList()
+            : null,
+        mediaInfo: j['mediaInfo'] is Map
+            ? MediaInfo.fromJson(Map<String, dynamic>.from(j['mediaInfo'] as Map))
+            : null,
         addedAt: asInt(j['addedAt']),
         chapters: j['chapters'] is List
             ? (j['chapters'] as List)
@@ -362,6 +470,8 @@ class LibraryItem {
         if (year != null) 'year': year,
         if (season != null) 'season': season,
         if (episode != null) 'episode': episode,
+        if (seriesTitle != null && seriesTitle!.isNotEmpty) 'seriesTitle': seriesTitle,
+        if (episodeTitle != null && episodeTitle!.isNotEmpty) 'episodeTitle': episodeTitle,
         if (showId != null) 'showId': showId,
         if (poster != null && poster!.isNotEmpty) 'poster': poster,
         if (backdrop != null && backdrop!.isNotEmpty) 'backdrop': backdrop,
@@ -372,6 +482,9 @@ class LibraryItem {
         if (libraryOrder != null) 'libraryOrder': libraryOrder,
         if (tags != null && tags!.isNotEmpty) 'tags': tags,
         if (cast != null) 'cast': cast,
+        if (castMembers != null && castMembers!.isNotEmpty)
+          'castMembers': castMembers!.map((e) => e.toJson()).toList(),
+        if (mediaInfo != null && !mediaInfo!.isEmpty) 'mediaInfo': mediaInfo!.toJson(),
         'addedAt': addedAt,
         if (chapters != null && chapters!.isNotEmpty) 'chapters': chapters!.map((e) => e.toJson()).toList(),
         if (subtitles != null && subtitles!.isNotEmpty)

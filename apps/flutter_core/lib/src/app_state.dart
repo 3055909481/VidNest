@@ -8,6 +8,7 @@ import 'app_storage.dart';
 import 'catalog.dart';
 import 'config_logic.dart';
 import 'home_sections.dart';
+import 'media_utils.dart';
 import 'models.dart';
 import 'server_gateway.dart';
 import 'storage_gateway.dart';
@@ -73,7 +74,7 @@ class VidNestAppState extends ChangeNotifier {
     for (final eps in epsByShow.values) {
       eps.sort((a, b) {
         final sa = a.season ?? 1, sb = b.season ?? 1;
-        if (sa != sb) return sa.compareTo(sb);
+        if (sa != sb) return seasonSortWeight(sa).compareTo(seasonSortWeight(sb));
         final ea = a.episode ?? 0, eb = b.episode ?? 0;
         if (ea != eb) return ea.compareTo(eb);
         return a.name.compareTo(b.name);
@@ -440,10 +441,25 @@ class VidNestAppState extends ChangeNotifier {
         if (libFailed && !freshLibs.contains(lib)) keptFailedOld.add(old);
       }
     }
+    final oldById = <String, LibraryItem>{};
+    for (final old in cfg.libraryIndex) {
+      if (old.sourceId == sourceId) oldById[old.id] = old;
+    }
     final freshSeen = <String>{};
     final dedupFresh = <LibraryItem>[];
     for (final it in imported.items) {
-      if (it.id.isNotEmpty && freshSeen.add(it.id)) dedupFresh.add(it);
+      if (it.id.isNotEmpty && freshSeen.add(it.id)) {
+        final prev = oldById[it.id];
+        if (prev != null) {
+          if ((it.castMembers == null || it.castMembers!.isEmpty) && (prev.castMembers?.isNotEmpty ?? false)) {
+            it.castMembers = prev.castMembers;
+          }
+          if ((it.cast == null || it.cast!.isEmpty) && (prev.cast?.isNotEmpty ?? false)) {
+            it.cast = prev.cast;
+          }
+        }
+        dedupFresh.add(it);
+      }
     }
     final others = <LibraryItem>[for (final x in cfg.libraryIndex) if (x.sourceId != sourceId) x];
     return [...others, ...keptFailedOld, ...dedupFresh];
@@ -524,11 +540,21 @@ class VidNestAppState extends ChangeNotifier {
 
   Future<void> deleteServer(String id) async {
     cfg.mediaServers.removeWhere((m) => m.id == id);
-    cfg.libraryIndex.removeWhere((x) => x.sourceId == 'server:$id');
+    final removedIds = <String>{};
+    cfg.libraryIndex.removeWhere((x) {
+      if (x.sourceId == 'server:$id') {
+        removedIds.add(x.id);
+        return true;
+      }
+      return false;
+    });
+    for (final rid in removedIds) {
+      cfg.playback.remove(rid);
+    }
     if (cfg.preferences.srvActiveServer == id) cfg.preferences.srvActiveServer = '';
     await _persist(libraryChanged: true);
     notifyListeners();
-    unawaited(_syncQuietly(['media_servers', 'library_index']));
+    unawaited(_syncQuietly(['media_servers', 'library_index', if (removedIds.isNotEmpty) 'playback']));
   }
 
   Future<void> toggleServerEnabled(String id) async {
@@ -564,18 +590,28 @@ class VidNestAppState extends ChangeNotifier {
     unawaited(_syncQuietly(['media_servers']));
   }
 
-  /// 批量删除服务器及其导入的影片条目
+  /// 批量删除服务器及其导入的影片条目（同步清理孤立播放进度）
   Future<void> deleteServers(List<String> ids) async {
     final set = ids.toSet();
     if (set.isEmpty) return;
     cfg.mediaServers.removeWhere((m) => set.contains(m.id));
-    cfg.libraryIndex.removeWhere((x) => x.sourceId.startsWith('server:') && set.contains(x.sourceId.substring(7)));
+    final removedIds = <String>{};
+    cfg.libraryIndex.removeWhere((x) {
+      if (x.sourceId.startsWith('server:') && set.contains(x.sourceId.substring(7))) {
+        removedIds.add(x.id);
+        return true;
+      }
+      return false;
+    });
+    for (final rid in removedIds) {
+      cfg.playback.remove(rid);
+    }
     if (set.contains(cfg.preferences.srvActiveServer)) {
       cfg.preferences.srvActiveServer = '';
     }
     await _persist(libraryChanged: true);
     notifyListeners();
-    unawaited(_syncQuietly(['media_servers', 'library_index', 'preferences']));
+    unawaited(_syncQuietly(['media_servers', 'library_index', 'preferences', if (removedIds.isNotEmpty) 'playback']));
   }
 
   /// 按目标下标移动服务器顺序（from 移至 to，范围越界忽略）
@@ -663,10 +699,20 @@ class VidNestAppState extends ChangeNotifier {
 
   Future<void> deleteSource(String id) async {
     cfg.fileSources.removeWhere((s) => s.id == id);
-    cfg.libraryIndex.removeWhere((x) => x.sourceId == id);
+    final removedIds = <String>{};
+    cfg.libraryIndex.removeWhere((x) {
+      if (x.sourceId == id) {
+        removedIds.add(x.id);
+        return true;
+      }
+      return false;
+    });
+    for (final rid in removedIds) {
+      cfg.playback.remove(rid);
+    }
     await _persist(libraryChanged: true);
     notifyListeners();
-    unawaited(_syncQuietly(['file_sources', 'library_index']));
+    unawaited(_syncQuietly(['file_sources', 'library_index', if (removedIds.isNotEmpty) 'playback']));
   }
 
   Future<void> toggleSourceEnabled(String id) async {
@@ -761,6 +807,42 @@ class VidNestAppState extends ChangeNotifier {
   LibraryItem? itemById(String id) {
     _ensureLibraryCache();
     return _byIdCache[id];
+  }
+
+  /// 打开影片详情页时按需补全 Emby/Jellyfin 演职人员与完整音视频流规格
+  Future<void> enrichItemDetail(LibraryItem item) async {
+    if (!item.sourceId.startsWith('server:')) return;
+    final needCast = item.castMembers == null || item.castMembers!.isEmpty;
+    final needSpec = item.mediaInfo == null || item.size <= 0;
+    if (!needCast && !needSpec) return;
+    final sid = item.sourceId.substring('server:'.length);
+    MediaServer? ms;
+    for (final m in cfg.mediaServers) {
+      if (m.id == sid) { ms = m; break; }
+    }
+    if (ms == null) return;
+    final detail = await servers.fetchItemDetail(ms, item);
+    if (detail == null || _disposed) return;
+    final target = itemById(item.id) ?? item;
+    var changed = false;
+    if (detail.castMembers.isNotEmpty) {
+      target.castMembers = detail.castMembers;
+      target.cast = detail.castMembers.map((c) => c.name).toList();
+      changed = true;
+    }
+    if (detail.mediaInfo != null && !detail.mediaInfo!.isEmpty) {
+      target.mediaInfo = detail.mediaInfo;
+      changed = true;
+    }
+    if (detail.size != null && detail.size! > 0 && target.size <= 0) {
+      target.size = detail.size!;
+      changed = true;
+    }
+    if (detail.overview != null && detail.overview!.isNotEmpty && (target.overview ?? '').isEmpty) {
+      target.overview = detail.overview;
+      changed = true;
+    }
+    if (changed) notifyListeners();
   }
 
   /// 去重后的全库剧集/电影列表（每部剧只保留 1 条代表项），已缓存

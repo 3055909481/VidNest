@@ -115,10 +115,19 @@ abstract class QuickConnectGateway {
   Future<({String token, String userId})> quickConnectAuthenticate(MediaServer draft, String secret);
 }
 
+class EmbyItemDetail {
+  final List<CastMember> castMembers;
+  final MediaInfo? mediaInfo;
+  final int? size;
+  final String? overview;
+  const EmbyItemDetail({this.castMembers = const [], this.mediaInfo, this.size, this.overview});
+}
+
 abstract class MediaServerGateway {
   Future<ServerProbeInfo> test(MediaServer ms);
   Future<LibraryImport> importLibrary(MediaServer ms);
   Future<StreamTicket> streamTicket(MediaServer ms, LibraryItem item);
+  Future<EmbyItemDetail?> fetchItemDetail(MediaServer ms, LibraryItem item) async => null;
 }
 
 /// 纯函数 URL/请求头构造（方便单测）
@@ -201,6 +210,144 @@ class MediaServerUrls {
     return '/Items?${q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
   }
 
+  static String? _normVideoCodec(String raw) {
+    final s = raw.trim().toLowerCase();
+    if (s.isEmpty) return null;
+    if (s == 'hevc' || s == 'h265' || s == 'h.265' || s == 'x265') return 'HEVC';
+    if (s == 'h264' || s == 'h.264' || s == 'avc' || s == 'x264') return 'H.264';
+    if (s == 'av1') return 'AV1';
+    if (s == 'vp9') return 'VP9';
+    if (s == 'mpeg4') return 'MPEG-4';
+    if (s == 'mpeg2video') return 'MPEG-2';
+    return s.toUpperCase();
+  }
+
+  static String? _normVideoRange(Map v) {
+    final combined = '${str(v['VideoRangeType'])} ${str(v['VideoRange'])} ${str(v['DisplayTitle'])} ${str(v['Title'])}'.toLowerCase();
+    if (RegExp(r'dovi|dolby\s*vision|\bdv\b').hasMatch(combined)) return 'Dolby Vision';
+    if (RegExp(r'hdr10\+|hdr10plus').hasMatch(combined)) return 'HDR10+';
+    if (RegExp(r'hdr10').hasMatch(combined)) return 'HDR10';
+    if (RegExp(r'\bhlg\b').hasMatch(combined)) return 'HLG';
+    if (RegExp(r'\bhdr\b').hasMatch(combined)) return 'HDR';
+    return null;
+  }
+
+  static String? _normAudioCodec(Map a) {
+    final combined = '${str(a['DisplayTitle'])} ${str(a['Title'])} ${str(a['Profile'])} ${str(a['Codec'])}'.toLowerCase();
+    if (combined.contains('atmos')) return 'Dolby Atmos';
+    if (RegExp(r'dts[:\s-]*x').hasMatch(combined)) return 'DTS:X';
+    if (combined.contains('truehd')) return 'TrueHD';
+    if (RegExp(r'dts[-\s]?hd|dtshd').hasMatch(combined)) return 'DTS-HD MA';
+    if (RegExp(r'\bdts\b').hasMatch(combined)) return 'DTS';
+    if (RegExp(r'eac3|ec-3|ddp|dd\+|dolby\s*digital\s*\+|dolby\s*digital\s*plus').hasMatch(combined)) return 'DD+';
+    if (RegExp(r'\bac3\b|dolby\s*digital').hasMatch(combined)) return 'AC3';
+    if (combined.contains('flac')) return 'FLAC';
+    if (combined.contains('opus')) return 'Opus';
+    if (combined.contains('aac')) return 'AAC';
+    if (RegExp(r'pcm|lpcm').hasMatch(combined)) return 'PCM';
+    if (combined.contains('mp3')) return 'MP3';
+    final c = str(a['Codec']).trim().toUpperCase();
+    return c.isEmpty ? null : c;
+  }
+
+  static String? _normAudioChannels(Map a) {
+    final layout = str(a['ChannelLayout']).trim();
+    if (RegExp(r'^\d+\.\d+$').hasMatch(layout)) return layout;
+    final ch = asInt(a['Channels']);
+    if (ch <= 0) return null;
+    if (ch >= 8) return '7.1';
+    if (ch >= 6) return '5.1';
+    if (ch == 2) return '2.0';
+    if (ch == 1) return '1.0';
+    return '${ch}ch';
+  }
+
+  static String? _resolutionFromDims(int? width, int? height) {
+    final w = width ?? 0;
+    final h = height ?? 0;
+    if (w == 0 && h == 0) return null;
+    if (h >= 4000 || w >= 7000) return '8K';
+    if (h >= 1800 || w >= 3500) return '4K';
+    if (h >= 1000 || w >= 1800) return '1080p';
+    if (h >= 680 || w >= 1200) return '720p';
+    if (h >= 400 || w >= 640) return '480p';
+    return '${h > 0 ? h : w}p';
+  }
+
+  /// 从 Emby/Jellyfin Item 提取音视频流规格（清晰度/HDR/杜比视界/杜比全景声/编码/声道/码率/封装）
+  static MediaInfo? embyMediaInfo(Map<String, dynamic> x) {
+    final mediaSources = x['MediaSources'] ?? x['MediaSource'];
+    Map? ms0;
+    if (mediaSources is List && mediaSources.isNotEmpty && mediaSources.first is Map) {
+      ms0 = mediaSources.first as Map;
+    }
+    final rawStreams = ms0?['MediaStreams'] ?? x['MediaStreams'];
+    final streams = rawStreams is List ? rawStreams.whereType<Map>().toList() : const <Map>[];
+    Map? video;
+    Map? audio;
+    for (final s in streams) {
+      final t = str(s['Type']);
+      if (t == 'Video' && video == null) video = s;
+      if (t == 'Audio') {
+        if (audio == null || asBool(s['IsDefault'])) {
+          if (audio == null || !asBool(audio['IsDefault'])) audio = s;
+        }
+      }
+    }
+    final width = video != null && video['Width'] != null ? asInt(video['Width']) : null;
+    final height = video != null && video['Height'] != null ? asInt(video['Height']) : null;
+    final bitDepthRaw = video != null && video['BitDepth'] != null ? asInt(video['BitDepth']) : 0;
+    final bitDepth = bitDepthRaw >= 10 ? bitDepthRaw : null;
+    final bitrateRaw = asInt(ms0?['Bitrate']) > 0 ? asInt(ms0?['Bitrate']) : asInt(video?['BitRate']);
+    final bitrate = bitrateRaw > 0 ? bitrateRaw : null;
+    final rawContainer = str(ms0?['Container']).trim();
+    final container = rawContainer.isEmpty ? null : rawContainer.split(',').first.trim().toUpperCase();
+    final ticks = asInt(ms0?['RunTimeTicks']) > 0 ? asInt(ms0?['RunTimeTicks']) : asInt(x['RunTimeTicks']);
+    final durationMs = ticks > 0 ? (ticks / 10000).round() : null;
+    final info = MediaInfo(
+      width: (width != null && width > 0) ? width : null,
+      height: (height != null && height > 0) ? height : null,
+      resolution: _resolutionFromDims(width, height),
+      videoCodec: video != null ? _normVideoCodec(str(video['Codec'])) : null,
+      videoRange: video != null ? _normVideoRange(video) : null,
+      bitDepth: bitDepth,
+      audioCodec: audio != null ? _normAudioCodec(audio) : null,
+      audioChannels: audio != null ? _normAudioChannels(audio) : null,
+      bitrate: bitrate,
+      container: (container != null && container.isNotEmpty) ? container : null,
+      durationMs: durationMs,
+    );
+    return info.isEmpty ? null : info;
+  }
+
+  /// 映射 Emby People 为结构化演职人员（含头像 URL 与角色）
+  static List<CastMember> embyCastMembers(dynamic people, String root, String token) {
+    if (people is! List || people.isEmpty) return const [];
+    final seen = <String>{};
+    final out = <CastMember>[];
+    for (final raw in people.whereType<Map>()) {
+      final name = str(raw['Name']).trim();
+      if (name.isEmpty || !seen.add(name)) continue;
+      final type = str(raw['Type']);
+      var role = str(raw['Role']).trim();
+      if (role.isEmpty) {
+        if (type == 'Director') {
+          role = '导演';
+        } else if (type == 'Writer') {
+          role = '编剧';
+        }
+      }
+      final pid = str(raw['Id']).trim();
+      final imgTag = str(raw['PrimaryImageTag']).trim();
+      final image = (pid.isNotEmpty && imgTag.isNotEmpty)
+          ? '$root/Items/${Uri.encodeComponent(pid)}/Images/Primary?tag=${Uri.encodeQueryComponent(imgTag)}&maxWidth=300&quality=85&api_key=${Uri.encodeQueryComponent(token)}'
+          : null;
+      out.add(CastMember(name: name, role: role.isEmpty ? null : role, image: image));
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+
   /// 从 Emby/Jellyfin Item JSON 映射为统一 LibraryItem（纯函数，可单测）
   /// [seriesGenres]：Episode 自身未带 Genres 时，用所属 Series 的分类补全（Emby 常见行为）
   static LibraryItem? embyItemToLibraryItem(MediaServer ms, String token, Map<String, dynamic> x,
@@ -214,12 +361,15 @@ class MediaServerUrls {
     final seriesId = str(x['SeriesId'] ?? x['seriesId']);
     final seriesTag = str(x['SeriesPrimaryImageTag'] ?? x['seriesPrimaryImageTag']);
     final episodeNo = isEpisode ? asInt(x['IndexNumber']) : 0;
-    final int? seasonNo = isEpisode ? asInt(x['ParentIndexNumber'], 1) : null;
+    final int? seasonNo = isEpisode && x['ParentIndexNumber'] != null ? asInt(x['ParentIndexNumber']) : null;
     final mediaSources = x['MediaSources'] ?? x['MediaSource'];
+    Map? firstMs;
     String? mediaSourceId;
     if (mediaSources is List && mediaSources.isNotEmpty && mediaSources.first is Map) {
-      mediaSourceId = str((mediaSources.first as Map)['Id']);
+      firstMs = mediaSources.first as Map;
+      mediaSourceId = str(firstMs['Id']);
     }
+    final fileSize = asInt(firstMs?['Size']) > 0 ? asInt(firstMs?['Size']) : asInt(x['Size']);
     final backdropTags = x['BackdropImageTags'];
     final hasBackdrop = backdropTags is List && backdropTags.isNotEmpty;
     final parentBackdropTags = x['ParentBackdropImageTags'];
@@ -232,8 +382,8 @@ class MediaServerUrls {
         ? '&tag=${Uri.encodeQueryComponent(seriesTag)}'
         : '';
     final primaryPoster = '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
-        '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=440$posterTag';
-    // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop；都没有则回退高清竖版海报（避免 440 小图放大发糊）
+        '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=780&quality=90$posterTag';
+    // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop；都没有则回退高清竖版海报
     final backdropId = hasBackdrop
         ? id
         : (hasParentBackdrop ? (parentBackdropId.isNotEmpty ? parentBackdropId : seriesId) : '');
@@ -260,19 +410,22 @@ class MediaServerUrls {
     final tags = _normalizeTagList(x['Tags'] ?? x['tags']);
     final title = isEpisode && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
     final kind = isEpisode ? 'episode' : 'movie';
-    final parsed = parseVideoName(name.isEmpty ? title : name);
+    final rawPathName = str(x['Path'] ?? x['path']).split(RegExp(r'[/\\]')).last;
+    final parsed = parseVideoName(rawPathName.isNotEmpty ? rawPathName : (name.isEmpty ? title : name));
     final showKey = seriesId.isNotEmpty ? seriesId : seriesName;
     return LibraryItem(
       id: 'server:${ms.id}:$id',
       sourceId: 'server:${ms.id}',
       path: id,
-      name: name.isEmpty ? title : name,
-      size: mediaSourceId == null ? 0 : asInt(x['Size']),
+      name: rawPathName.isNotEmpty ? rawPathName : (name.isEmpty ? title : name),
+      size: fileSize,
       kind: kind,
       title: title.isNotEmpty ? title : parsed.title,
       year: x['ProductionYear'] == null ? null : asInt(x['ProductionYear']),
       season: kind == 'episode' ? (seasonNo ?? parsed.season ?? 1) : null,
       episode: kind == 'episode' ? (episodeNo > 0 ? episodeNo : parsed.episode) : null,
+      seriesTitle: isEpisode && seriesName.isNotEmpty ? seriesName : null,
+      episodeTitle: isEpisode && name.isNotEmpty ? name : null,
       showId: kind == 'episode' && showKey.isNotEmpty ? 'server:${ms.id}:$showKey' : null,
       poster: poster,
       backdrop: backdrop,
@@ -280,6 +433,7 @@ class MediaServerUrls {
       rating: asDouble(x['CommunityRating']),
       genres: genres.isEmpty ? null : genres,
       tags: tags.isEmpty ? null : tags,
+      mediaInfo: embyMediaInfo(x),
       addedAt: DateTime.now().millisecondsSinceEpoch,
       mediaSourceId: mediaSourceId,
     );
@@ -360,7 +514,74 @@ class _Ctx {
 class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway {
   final http.Client _client;
   final String deviceId;
+  final Map<String, EmbyItemDetail> _detailCache = {};
   HttpMediaServerGateway({http.Client? client, this.deviceId = MediaServerUrls.defaultDeviceId}) : _client = client ?? http.Client();
+
+  @override
+  Future<EmbyItemDetail?> fetchItemDetail(MediaServer ms, LibraryItem item) async {
+    if (ms.kind == ServerKind.plex || ms.kind == ServerKind.custom) return null;
+    final token = (ms.token ?? '').trim();
+    if (token.isEmpty || item.path.isEmpty) return null;
+    final cacheKey = '${ms.id}:${item.path}';
+    final cached = _detailCache[cacheKey];
+    if (cached != null) return cached;
+    try {
+      final root = MediaServerUrls.base(ms);
+      final headers = MediaServerUrls.headers(ms, token: token, deviceId: deviceId);
+      final uid = (ms.userId ?? '').trim();
+      Future<Map<String, dynamic>?> fetchOne(String id) async {
+        const q = 'Fields=People,MediaSources,Overview';
+        final urls = <String>[
+          if (uid.isNotEmpty) '$root/Users/${Uri.encodeComponent(uid)}/Items/${Uri.encodeComponent(id)}?$q',
+          '$root/Items?Ids=${Uri.encodeComponent(id)}&$q',
+        ];
+        for (final url in urls) {
+          try {
+            final r = await _send(url, headers: headers, timeout: const Duration(seconds: 12));
+            if (r.statusCode < 200 || r.statusCode >= 300) continue;
+            final j = await _json(r, '读取影片详情');
+            if (j['Items'] is List && (j['Items'] as List).isNotEmpty && (j['Items'] as List).first is Map) {
+              return Map<String, dynamic>.from((j['Items'] as List).first as Map);
+            }
+            if (str(j['Id']).isNotEmpty) return j;
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      final raw = await fetchOne(item.path);
+      if (raw == null) return null;
+      var castMembers = MediaServerUrls.embyCastMembers(raw['People'], root, token);
+      final rawSeriesId = str(raw['SeriesId']).trim().isNotEmpty
+          ? str(raw['SeriesId']).trim()
+          : ((item.showId ?? '').startsWith('${item.sourceId}:')
+              ? item.showId!.substring(item.sourceId.length + 1)
+              : '');
+      if (castMembers.isEmpty && rawSeriesId.isNotEmpty && rawSeriesId != item.path) {
+        final parent = await fetchOne(rawSeriesId);
+        if (parent != null) {
+          castMembers = MediaServerUrls.embyCastMembers(parent['People'], root, token);
+        }
+      }
+      final mediaSources = raw['MediaSources'] ?? raw['MediaSource'];
+      int? size;
+      if (mediaSources is List && mediaSources.isNotEmpty && mediaSources.first is Map) {
+        final s = asInt((mediaSources.first as Map)['Size']);
+        if (s > 0) size = s;
+      }
+      final overview = str(raw['Overview']).trim();
+      final detail = EmbyItemDetail(
+        castMembers: castMembers,
+        mediaInfo: MediaServerUrls.embyMediaInfo(raw),
+        size: size,
+        overview: overview.isEmpty ? null : overview,
+      );
+      _detailCache[cacheKey] = detail;
+      return detail;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   Future<ServerProbeInfo> test(MediaServer ms) async {

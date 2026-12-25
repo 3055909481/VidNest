@@ -54,6 +54,7 @@ export function serverItemToLibraryItem(ms: MediaServer, v: VideoFile): LibraryI
   if (v.chapters?.length) item.chapters = v.chapters
   if (v.subtitles?.length) item.subtitles = v.subtitles
   if (v.mediaSourceId) item.mediaSourceId = v.mediaSourceId
+  if (v.mediaInfo) item.mediaInfo = v.mediaInfo
   return item
 }
 

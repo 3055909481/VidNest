@@ -2287,6 +2287,22 @@
 .vd-root .vd-right .vd-meta-line > span + span::before { content: '|'; margin: 0 12px; color: rgba(255, 255, 255, .42); font-weight: 400; }
 .vd-root .vd-right .vd-rating { color: #fbbf24; font-weight: 700; }
 .vd-meta-sub { font-size: 15px; color: #e4e8ee; text-shadow: 0 1px 8px rgba(0, 0, 0, .45); }
+.vd-spec-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.vd-spec-badge {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 5px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: .02em; line-height: 1;
+  background: rgba(255, 255, 255, .14); color: #f3f5f8; border: 1px solid rgba(255, 255, 255, .18);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.vd-spec-badge.is-res { background: rgba(0, 181, 116, .24); color: #5ef2b6; border-color: rgba(0, 198, 123, .45); }
+.vd-spec-badge.is-hdr { background: rgba(245, 158, 11, .22); color: #fcd34d; border-color: rgba(251, 191, 36, .45); }
+.vd-spec-badge.is-audio { background: rgba(139, 92, 246, .24); color: #d8b4fe; border-color: rgba(167, 139, 250, .45); }
+.vd-spec-badge.is-codec { background: rgba(56, 189, 248, .18); color: #7dd3fc; border-color: rgba(56, 189, 248, .36); }
+.vd-cast-card { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; }
+.vd-cast-photo { overflow: hidden; padding: 0; }
+.vd-cast-photo > img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; display: block; }
+.vd-cast-name { width: 100%; font-size: 12px; font-weight: 600; color: #eef1f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vd-cast-role { width: 100%; font-size: 11px; color: rgba(255, 255, 255, .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vd-overview {
   margin: 4px 0 0; max-width: 860px; font-size: 14.5px; line-height: 1.65; color: #eef1f5;
   text-shadow: 0 1px 8px rgba(0, 0, 0, .5); cursor: pointer; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;

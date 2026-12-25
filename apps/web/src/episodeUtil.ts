@@ -58,19 +58,32 @@ function fileSeasonEp(name: string): { s?: number; e?: number } {
   return {}
 }
 
-/** 展示/排序用可靠集号：优先文件名明确集号标记；源数据带官方集名 episodeTitle 时其 episode 为官方集号也可信 */
+const isServerSource = (ep: LibraryItem): boolean => ep.sourceId.startsWith('server:')
+
+/** 季标签：第 0 季显示为「特别篇」，其余为「第 N 季」 */
+export function seasonLabel(season: number): string {
+  return season === 0 ? '特别篇' : `第 ${season} 季`
+}
+
+/** 展示/排序用可靠集号：影视服务器官方元数据优先（避免文件名含数字如 2024 - 01 误覆盖）；文件源则优先文件名明确集号 */
 export function episodeDisplayNo(ep: LibraryItem): number | undefined {
+  if (isServerSource(ep) && Number.isInteger(ep.episode) && (ep.episode as number) > 0) {
+    return ep.episode
+  }
   const f = fileSeasonEp(ep.name).e
   if (f != null && f > 0) return f
-  if (ep.episodeTitle && Number.isInteger(ep.episode) && (ep.episode as number) > 0) return ep.episode
+  if (Number.isInteger(ep.episode) && (ep.episode as number) > 0) return ep.episode
   return undefined
 }
 
-/** 展示/分组用季号：文件名标准季号优先，其次元数据 season，兜底 1 */
+/** 展示/分组用季号：影视服务器官方季号优先（支持第 0 季特别篇）；缺失时回退文件名标准季号，兜底 1 */
 export function episodeSeasonOf(ep: LibraryItem): number {
+  if (isServerSource(ep) && Number.isInteger(ep.season) && (ep.season as number) >= 0) {
+    return ep.season as number
+  }
   const f = fileSeasonEp(ep.name).s
-  if (f != null && f > 0) return f
-  return Number.isInteger(ep.season) && (ep.season as number) > 0 ? (ep.season as number) : 1
+  if (f != null && f >= 0) return f
+  return Number.isInteger(ep.season) && (ep.season as number) >= 0 ? (ep.season as number) : 1
 }
 
 /** 展示/提示用集号：可靠集号优先，其次元数据 episode，兜底 1（误判为 movie 的集不再全显示第 1 集） */
@@ -100,12 +113,16 @@ export function episodeCaption(ep: LibraryItem, _fallbackIndex = 0): string {
 
 /** 播放器播放列表项：第一序列 第1季 第1集 - 脑子有病 */
 export function playlistItemLabel(ep: LibraryItem): string {
-  return `${seriesTitleOf(ep)} 第${episodeSeasonOf(ep)}季 第${episodeNoOf(ep)}集 - ${episodeTitleOf(ep)}`
+  const s = episodeSeasonOf(ep)
+  const sText = s === 0 ? '特别篇' : `第${s}季`
+  return `${seriesTitleOf(ep)} ${sText} 第${episodeNoOf(ep)}集 - ${episodeTitleOf(ep)}`
 }
 
 /** 播放器顶栏/底栏标题：第一序列 第1季 第1集 */
 export function playerTitleLabel(ep: LibraryItem): string {
-  return `${seriesTitleOf(ep)} 第${episodeSeasonOf(ep)}季 第${episodeNoOf(ep)}集`
+  const s = episodeSeasonOf(ep)
+  const sText = s === 0 ? '特别篇' : `第${s}季`
+  return `${seriesTitleOf(ep)} ${sText} 第${episodeNoOf(ep)}集`
 }
 
 function normSeriesKey(t: string): string {
@@ -122,11 +139,16 @@ function isSameSeries(i: LibraryItem, current: LibraryItem): boolean {
   return cf !== '' && fileTitleKey(i.name) === cf
 }
 
+/** 季号排序权重：正片第 1, 2, ... 季排在前面，第 0 季（特别篇）排在最后 */
+function seasonSortWeight(s: number): number {
+  return s === 0 ? 1_000_000 : s
+}
+
 /**
  * 收集整部剧的选集列表（详情页与播放器共用）：
  * - 数据源须为全量片库；同 showId / 同剧名 / 同文件名剧名前缀均归入，不漏掉跨来源或误判 kind 的集；
- * - 只按 id 去重，绝不按 season:episode 合并删除不同条目；
- * - 排序：文件名有标准集号则按集号升序（同季内），没有标准集号的保持原数组顺序稳定排列，绝不强行编号。
+ * - 只按 id 去重，保留多版本供详情页「版本与资源」切换；
+ * - 排序：正片季优先、特别篇（第0季）置后；同季内按可靠集号升序，无集号保持原序。
  */
 export function collectSeriesEpisodes(items: LibraryItem[], current: LibraryItem): LibraryItem[] {
   if (current.kind !== 'episode' && !current.showId) return []
@@ -142,7 +164,7 @@ export function collectSeriesEpisodes(items: LibraryItem[], current: LibraryItem
   if (!byId.size) byId.set(current.id, { it: current, idx: seq++, s: episodeSeasonOf(current), no: episodeDisplayNo(current) })
   return [...byId.values()]
     .sort((a, b) => {
-      if (a.s !== b.s) return a.s - b.s
+      if (a.s !== b.s) return seasonSortWeight(a.s) - seasonSortWeight(b.s)
       // 可比键（不可解析集号 = +∞ 排在已编号集之后），保证比较器满足严格弱序、不依赖引擎排序实现
       const an = a.no ?? Number.POSITIVE_INFINITY
       const bn = b.no ?? Number.POSITIVE_INFINITY
@@ -153,13 +175,41 @@ export function collectSeriesEpisodes(items: LibraryItem[], current: LibraryItem
 }
 
 export function seasonListOf(episodes: LibraryItem[]): number[] {
-  return [...new Set(episodes.map(episodeSeasonOf))].sort((a, b) => a - b)
+  return [...new Set(episodes.map(episodeSeasonOf))].sort((a, b) => seasonSortWeight(a) - seasonSortWeight(b))
 }
 
 export function episodesInSeason(episodes: LibraryItem[], season: number): LibraryItem[] {
   return episodes
     .filter((e) => episodeSeasonOf(e) === season)
     .sort((a, b) => (episodeDisplayNo(a) ?? Number.MAX_SAFE_INTEGER) - (episodeDisplayNo(b) ?? Number.MAX_SAFE_INTEGER))
+}
+
+/** 同一季内合并多版本同集（如 4K + 1080p）：展示时每集只出一张卡，优先保留当前选中项或更高分辨率/更大体积的版本 */
+export function dedupSeasonEpisodes(seasonEps: LibraryItem[], preferredId?: string): LibraryItem[] {
+  const rank = (it: LibraryItem): number => {
+    const h = it.mediaInfo?.height || 0
+    return h * 1e12 + (it.size || 0)
+  }
+  const byEp = new Map<number, number>()
+  const out: LibraryItem[] = []
+  for (const ep of seasonEps) {
+    const no = episodeDisplayNo(ep)
+    if (no == null || no <= 0) {
+      out.push(ep)
+      continue
+    }
+    const prevIdx = byEp.get(no)
+    if (prevIdx === undefined) {
+      byEp.set(no, out.length)
+      out.push(ep)
+    } else {
+      const prev = out[prevIdx]
+      if (ep.id === preferredId || (prev.id !== preferredId && rank(ep) > rank(prev))) {
+        out[prevIdx] = ep
+      }
+    }
+  }
+  return out
 }
 
 export interface EpisodeRange {
@@ -193,14 +243,63 @@ export function adjacentEpisode(items: LibraryItem[], currentId: string, dir: 1 
   return all[idx + dir]
 }
 
-/** 从文件名提取画质标签（如 4K H.264 · MP4），与 VidHub 详情信息胶囊一致 */
+export interface MediaBadge {
+  label: string
+  kind: 'res' | 'hdr' | 'audio' | 'codec' | 'meta'
+}
+
+/** VidHub 风格媒体规格徽章列表：优先真实 MediaStreams 元数据，缺失时回退文件名正则（支持 4K/HDR/杜比视界/杜比全景声/声道/编码） */
+export function mediaBadgesOf(item: LibraryItem): MediaBadge[] {
+  const mi = item.mediaInfo
+  const n = `${item.name || ''} ${item.path || ''}`
+  const badges: MediaBadge[] = []
+  const res = mi?.resolution
+    || (/(4320p|8k)/i.test(n) ? '8K' : /(2160p|4k|uhd)/i.test(n) ? '4K' : /1080p/i.test(n) ? '1080p' : /720p/i.test(n) ? '720p' : '')
+  if (res) badges.push({ label: res, kind: 'res' })
+
+  const hdr = mi?.videoRange
+    || (/(dolby[\s._-]*vision|\bdovi\b|\bdv\b)/i.test(n) ? 'Dolby Vision'
+      : /hdr10\+|hdr10plus/i.test(n) ? 'HDR10+'
+      : /hdr10/i.test(n) ? 'HDR10'
+      : /\bhlg\b/i.test(n) ? 'HLG'
+      : /\bhdr\b/i.test(n) ? 'HDR' : '')
+  if (hdr && hdr !== 'SDR') badges.push({ label: hdr, kind: 'hdr' })
+
+  const audio = mi?.audioCodec
+    || (/atmos/i.test(n) ? 'Dolby Atmos'
+      : /dts[:._-]*x/i.test(n) ? 'DTS:X'
+      : /truehd/i.test(n) ? 'TrueHD'
+      : /dts[\s._-]*hd/i.test(n) ? 'DTS-HD MA'
+      : /\bdts\b/i.test(n) ? 'DTS'
+      : /(eac3|ddp|dd\+)/i.test(n) ? 'DD+'
+      : /\bac3\b/i.test(n) ? 'AC3'
+      : /\bflac\b/i.test(n) ? 'FLAC' : '')
+  if (audio) badges.push({ label: audio, kind: 'audio' })
+
+  const ch = mi?.audioChannels
+    || (/\b7\.1\b/.test(n) ? '7.1' : /\b5\.1\b/.test(n) ? '5.1' : '')
+  if (ch) badges.push({ label: ch, kind: 'meta' })
+
+  const codec = mi?.videoCodec
+    || (/(h\.?265|x265|hevc)/i.test(n) ? 'HEVC' : /(h\.?264|x264|avc)/i.test(n) ? 'H.264' : /\bav1\b/i.test(n) ? 'AV1' : '')
+  if (codec) badges.push({ label: codec, kind: 'codec' })
+
+  if (mi?.bitDepth && mi.bitDepth >= 10) badges.push({ label: `${mi.bitDepth}bit`, kind: 'meta' })
+  else if (/10bit/i.test(n)) badges.push({ label: '10bit', kind: 'meta' })
+
+  return badges
+}
+
+/** 提取画质摘要（优先真实 MediaStreams 元数据，回退文件名），与 VidHub 详情信息胶囊一致 */
 export function qualityTagOf(item: LibraryItem): { short: string; full: string } {
-  const n = item.name || item.path || ''
-  const res = /(2160p|4k|uhd)/i.test(n) ? '4K' : /1080p/i.test(n) ? '1080p' : /720p/i.test(n) ? '720p' : ''
-  const codec = /(h\.?265|x265|hevc)/i.test(n) ? 'H.265' : /(h\.?264|x264|avc)/i.test(n) ? 'H.264' : /av1/i.test(n) ? 'AV1' : ''
-  const extM = n.match(/\.([a-z0-9]{2,4})$/i)
-  const ext = extM ? extM[1].toUpperCase() : ''
-  const short = [res, codec].filter(Boolean).join(' ')
-  const full = [short, ext].filter(Boolean).join(' · ')
+  const mi = item.mediaInfo
+  const badges = mediaBadgesOf(item)
+  const res = badges.find((b) => b.kind === 'res')?.label || ''
+  const hdr = badges.find((b) => b.kind === 'hdr')?.label || ''
+  const codec = badges.find((b) => b.kind === 'codec')?.label || ''
+  const extM = (item.name || item.path || '').match(/\.([a-z0-9]{2,4})$/i)
+  const container = mi?.container || (extM ? extM[1].toUpperCase() : '')
+  const short = [res, hdr, codec].filter(Boolean).join(' ')
+  const full = [short, container].filter(Boolean).join(' · ')
   return { short, full }
 }

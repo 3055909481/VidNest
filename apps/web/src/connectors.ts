@@ -9,8 +9,8 @@ import { isNative, nativeInvoke, convertFileSrc, type NativeEntry } from './nati
 import {
   serverBaseCandidates, serviceReachable, mapLimit, candidateConfig, type ServerCandidate, type DiagEntry,
 } from './serverProbe'
-import type { FileSource, MediaChapter, MediaServer, SubtitleTrack } from './config'
-import { decodeXmlEntities, embyChapters, embyGenres, embySubtitles, embySubtitleUrl, normalizeTags, pickServerName, type EmbyItem } from './embyMeta'
+import type { CastMember, FileSource, MediaChapter, MediaInfo, MediaServer, SubtitleTrack } from './config'
+import { decodeXmlEntities, embyCastMembers, embyChapters, embyGenres, embyMediaInfo, embySubtitles, embySubtitleUrl, normalizeTags, pickServerName, type EmbyItem } from './embyMeta'
 import {
   detectProtocol, parseRetryAfter, cooldownRemaining, rateLimitMessage, privateProtocolHint,
   probePaths, protocolLabel, type ServerProtocol,
@@ -40,6 +40,7 @@ export interface VideoFile {
   chapters?: MediaChapter[]
   subtitles?: SubtitleTrack[]
   mediaSourceId?: string
+  mediaInfo?: MediaInfo
 }
 export interface ServerMediaFolder { id: string; name: string }
 
@@ -1019,6 +1020,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       chapters: embyChapters(x),
       subtitles: embySubtitles(x),
       mediaSourceId: x.MediaSources?.[0]?.Id,
+      mediaInfo: embyMediaInfo(x),
       kind: isEp ? 'episode' : 'movie',
       seriesTitle: isEp ? (seriesName || undefined) : undefined,
       episodeTitle: isEp ? (x.Name || undefined) : undefined,
@@ -1028,6 +1030,66 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       episode: isEp ? (x.IndexNumber ?? undefined) : undefined,
     }
   })
+}
+
+export interface ServerItemDetail {
+  castMembers?: CastMember[]
+  mediaInfo?: MediaInfo
+  size?: number
+  overview?: string
+}
+
+const serverDetailCache = new Map<string, ServerItemDetail>()
+
+/** 打开详情页时按需拉取 Emby/Jellyfin 单条目演职人员（People）与完整媒体流规格；剧集无单集演员时回退拉取所属 Series 的 People */
+export async function fetchServerItemDetail(
+  ms: MediaServer,
+  token: string,
+  itemId: string,
+  seriesId?: string,
+): Promise<ServerItemDetail | null> {
+  if (!itemId || !token || isPlex(ms) || isCustomAdapter(ms)) return null
+  const cacheKey = `${ms.id}:${itemId}`
+  const cached = serverDetailCache.get(cacheKey)
+  if (cached) return cached
+  try {
+    const uid = embyUserByToken.get(token) || ''
+    const base = serverBase(ms)
+    const fetchOne = async (id: string): Promise<EmbyItem | null> => {
+      const q = 'Fields=People,MediaSources,Overview'
+      try {
+        const path = uid
+          ? `/Users/${encodeURIComponent(uid)}/Items/${encodeURIComponent(id)}?${q}`
+          : `/Items?Ids=${encodeURIComponent(id)}&${q}`
+        const r = await serverCall(ms, path, token, { timeoutMs: 12_000 })
+        const j = r.json()
+        if (Array.isArray(j?.Items)) return (j.Items[0] as EmbyItem) || null
+        return j?.Id ? (j as EmbyItem) : null
+      } catch {
+        const r = await serverCall(ms, `/Items?Ids=${encodeURIComponent(id)}&${q}`, token, { timeoutMs: 12_000 })
+        const j = r.json()
+        return (Array.isArray(j?.Items) ? j.Items[0] : null) as EmbyItem | null
+      }
+    }
+    const raw = await fetchOne(itemId)
+    if (!raw) return null
+    let castMembers = embyCastMembers(raw.People, base, token)
+    const sid = seriesId || raw.SeriesId || ''
+    if (!castMembers.length && sid && sid !== itemId) {
+      const parent = await fetchOne(sid).catch(() => null)
+      if (parent?.People?.length) castMembers = embyCastMembers(parent.People, base, token)
+    }
+    const detail: ServerItemDetail = {
+      ...(castMembers.length ? { castMembers } : {}),
+      ...(embyMediaInfo(raw) ? { mediaInfo: embyMediaInfo(raw) } : {}),
+      ...(raw.MediaSources?.[0]?.Size ? { size: raw.MediaSources[0].Size } : {}),
+      ...(raw.Overview ? { overview: raw.Overview } : {}),
+    }
+    serverDetailCache.set(cacheKey, detail)
+    return detail
+  } catch {
+    return null
+  }
 }
 
 export function serverPlayUrl(ms: MediaServer, token: string, itemId: string): string {

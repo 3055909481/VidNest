@@ -51,6 +51,26 @@ export interface SubtitleTrack {
   external?: boolean
 }
 
+export interface CastMember {
+  name: string
+  role?: string
+  image?: string
+}
+
+export interface MediaInfo {
+  width?: number
+  height?: number
+  resolution?: string
+  videoCodec?: string
+  videoRange?: string
+  bitDepth?: number
+  audioCodec?: string
+  audioChannels?: string
+  bitrate?: number
+  container?: string
+  durationMs?: number
+}
+
 export interface LibraryItem {
   id: string
   sourceId: string
@@ -80,6 +100,8 @@ export interface LibraryItem {
   /** 服务器标签（Emby Tags / Plex Label），多库不足时作为分类行补充 */
   tags?: string[]
   cast?: string[]
+  castMembers?: CastMember[]
+  mediaInfo?: MediaInfo
   addedAt: number
   /** 影视服务器提供的章节（秒）与外挂字幕轨 */
   chapters?: MediaChapter[]
@@ -149,8 +171,8 @@ export interface ClientConfig {
 }
 
 const STORAGE_KEY = 'vidnest-client-config'
-/** 媒体库缓存结构版本：升级后旧缓存缺 libraryName / backdrop 时自动后台重读一次（成功才记版本） */
-export const LIB_META_SCHEMA = 3
+/** 媒体库缓存结构版本：升级后旧缓存缺 libraryName / backdrop / mediaInfo 时自动后台重读一次（成功才记版本） */
+export const LIB_META_SCHEMA = 4
 export const META_SCHEMA_KEY = 'vidnest-meta-schema'
 /**
  * 媒体库索引分片存储：主配置保持小巧（源 / 服务器 / 偏好 / 进度），

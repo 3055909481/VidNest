@@ -11,7 +11,7 @@ import {
 } from './connectors'
 import { episodeNoOf, episodeSeasonOf } from './episodeUtil'
 import {
-  mergeServerItemsDelta, partitionFilesDelta, assembleFileItems, readServerFp, writeServerFp,
+  mergeServerItemsDelta, partitionFilesDelta, assembleFileItems, readServerFp, writeServerFp, deleteServerFp,
 } from './deltaSync'
 import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
@@ -77,6 +77,16 @@ function markMetaSchema(id: string): void {
     const m = readMetaSchema()
     m[id] = LIB_META_SCHEMA
     localStorage.setItem(META_SCHEMA_KEY, JSON.stringify(m))
+  } catch { /* 忽略 */ }
+}
+function deleteMetaSchema(ids: string | string[]): void {
+  const list = Array.isArray(ids) ? ids : [ids]
+  if (!list.length) return
+  try {
+    const m = readMetaSchema()
+    let changed = false
+    for (const id of list) { if (id in m) { delete m[id]; changed = true } }
+    if (changed) localStorage.setItem(META_SCHEMA_KEY, JSON.stringify(m))
   } catch { /* 忽略 */ }
 }
 /** 缓存是否缺少新版分类 / Hero 所需字段（旧缓存条目没有 libraryName，或缺宽屏 backdrop） */
@@ -1241,8 +1251,10 @@ export default function App() {
             onToggleSync={(s) => update((d) => { const x = d.file_sources.find((y) => y.id === s.id); if (x) x.sync_enabled = !x.sync_enabled }, ['file_sources'])}
             onDelete={(s) => update((d) => {
               d.file_sources = d.file_sources.filter((x) => x.id !== s.id)
+              const removedIds = new Set(d.library_index.filter((x) => x.sourceId === s.id).map((x) => x.id))
               d.library_index = d.library_index.filter((x) => x.sourceId !== s.id)
-            }, ['file_sources', 'library_index'])} />
+              for (const rid of removedIds) delete d.playback[rid]
+            }, ['file_sources', 'library_index', 'playback'])} />
         ) : tab === 'servers' ? (
           <ServersPage servers={cfg.media_servers} items={cfg.library_index}
             addSignal={addSignal} addKind={addKind}
@@ -1280,10 +1292,19 @@ export default function App() {
             onTogglePrivacy={(ids, val) => update((d) => {
               d.media_servers = d.media_servers.map((m) => ids.includes(m.id) ? { ...m, privacy: val } : m)
             }, ['media_servers'])}
-            onDeleteMany={(ids) => update((d) => {
-              d.media_servers = d.media_servers.filter((x) => !ids.includes(x.id))
-              d.library_index = d.library_index.filter((x) => !(x.sourceId.startsWith('server:') && ids.includes(serverIdOf(x))))
-            }, ['media_servers', 'library_index'])}
+            onDeleteMany={(ids) => {
+              deleteServerFp(ids)
+              deleteMetaSchema(ids)
+              update((d) => {
+                d.media_servers = d.media_servers.filter((x) => !ids.includes(x.id))
+                const removedIds = new Set(d.library_index.filter((x) => x.sourceId.startsWith('server:') && ids.includes(serverIdOf(x))).map((x) => x.id))
+                d.library_index = d.library_index.filter((x) => !(x.sourceId.startsWith('server:') && ids.includes(serverIdOf(x))))
+                for (const rid of removedIds) delete d.playback[rid]
+                if (d.preferences.sourceFilter && ids.some((id) => d.preferences.sourceFilter === `server:${id}`)) {
+                  d.preferences.sourceFilter = ''
+                }
+              }, ['media_servers', 'library_index', 'playback', 'preferences'])
+            }}
             onReorderServers={(fromIdx, toIdx) => update((d) => {
               if (fromIdx < 0 || toIdx < 0 || fromIdx >= d.media_servers.length || toIdx >= d.media_servers.length) return
               const arr = [...d.media_servers]
@@ -1293,10 +1314,17 @@ export default function App() {
             }, ['media_servers'])}
             onFetchCloud={() => { void pullConfig().then(applyRemote); notify('正在从云端获取影视服务器配置…') }}
             onRefreshAll={() => { void refreshAllServers() }}
-            onDelete={(id) => update((d) => {
-              d.media_servers = d.media_servers.filter((x) => x.id !== id)
-              d.library_index = d.library_index.filter((x) => x.sourceId !== `server:${id}`)
-            }, ['media_servers', 'library_index'])} />
+            onDelete={(id) => {
+              deleteServerFp(id)
+              deleteMetaSchema(id)
+              update((d) => {
+                d.media_servers = d.media_servers.filter((x) => x.id !== id)
+                const removedIds = new Set(d.library_index.filter((x) => x.sourceId === `server:${id}`).map((x) => x.id))
+                d.library_index = d.library_index.filter((x) => x.sourceId !== `server:${id}`)
+                for (const rid of removedIds) delete d.playback[rid]
+                if (d.preferences.sourceFilter === `server:${id}`) d.preferences.sourceFilter = ''
+              }, ['media_servers', 'library_index', 'playback', 'preferences'])
+            }} />
         ) : (
           <SettingsPage cfg={cfg} user={user} update={update} notify={notify} logout={logout}
             subPage={settingsSubPage} onSubPage={setSettingsSubPage}
@@ -1315,7 +1343,20 @@ export default function App() {
 
 
       {detail && (
-        <DetailView item={detail} items={cfg.library_index} playback={playback} onClose={() => setDetail(null)}
+        <DetailView item={detail} items={cfg.library_index} playback={playback} servers={cfg.media_servers}
+          onEnrichItem={(id, patch) => {
+            setCfg((prev) => {
+              const idx = prev.library_index.findIndex((x) => x.id === id)
+              if (idx < 0) return prev
+              const nextLib = [...prev.library_index]
+              nextLib[idx] = { ...nextLib[idx], ...patch }
+              const next = { ...prev, library_index: nextLib }
+              cfgRef.current = next
+              return next
+            })
+            setDetail((cur) => (cur && cur.id === id ? { ...cur, ...patch } : cur))
+          }}
+          onClose={() => setDetail(null)}
           onPlay={() => { playFromDetailRef.current = true; void startPlay(detail) }}
           onPlayItem={(it) => { playFromDetailRef.current = true; setDetail(it); void startPlay(it) }} onOpen={setDetail}
           notify={notify}

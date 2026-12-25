@@ -1,18 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ClientConfig, LibraryItem } from './config'
+import type { CastMember, ClientConfig, LibraryItem, MediaServer } from './config'
+import { fetchServerItemDetail } from './connectors'
 import { upgradeBackdropUrl } from './imageUrl'
 import { PosterImg } from './PosterImg'
 import PopupMenu from './PopupMenu'
 import { fmtClock } from './playerControl'
+import { isServerItem, serverIdOf } from './serverLibrary'
 import {
-  chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
-  episodesInSeason, playlistItemLabel, qualityTagOf, seasonListOf, seriesTitleOf,
+  chunkEpisodeRanges, collectSeriesEpisodes, dedupSeasonEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
+  episodesInSeason, mediaBadgesOf, playlistItemLabel, qualityTagOf, seasonLabel, seasonListOf, seriesTitleOf,
 } from './episodeUtil'
 
 function fmtSize(n: number): string {
   if (!n) return '—'
   if (n > 1 << 30) return (n / (1 << 30)).toFixed(1) + ' GB'
   return (n / (1 << 20)).toFixed(0) + ' MB'
+}
+
+function fmtBitrate(bps?: number): string {
+  if (!bps || bps <= 0) return ''
+  if (bps >= 1_000_000) return `${(bps / 1_000_000).toFixed(1)} Mbps`
+  return `${Math.round(bps / 1000)} kbps`
 }
 
 function backdropOf(it: LibraryItem): string {
@@ -31,35 +39,87 @@ export function EpisodeThumb({ ep }: { ep: LibraryItem }) {
   return <img src={srcs[idx]} alt="" loading="lazy" onError={() => setIdx((i) => i + 1)} />
 }
 
+function CastAvatar({ member }: { member: CastMember }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(false) }, [member.image])
+  if (member.image && !failed) {
+    return (
+      <div className="vh-cast-avatar vd-cast-photo">
+        <img src={member.image} alt={member.name} loading="lazy" onError={() => setFailed(true)} />
+      </div>
+    )
+  }
+  return <div className="vh-cast-avatar">{member.name.slice(0, 1)}</div>
+}
+
 export default function DetailView(props: {
   item: LibraryItem; items: LibraryItem[]; playback: ClientConfig['playback']
+  servers?: MediaServer[]
+  onEnrichItem?: (id: string, patch: Partial<LibraryItem>) => void
   onClose: () => void; onPlay: () => void; onPlayItem: (it: LibraryItem) => void
   onOpen: (i: LibraryItem) => void; onFavorite: () => void
   onMark?: (played: boolean) => void; notify?: (s: string) => void
 }) {
-  const { item, items, playback, onClose, onPlayItem, onOpen, onFavorite, onMark, notify } = props
+  const { item, items, playback, servers, onEnrichItem, onClose, onPlayItem, onOpen, onFavorite, onMark, notify } = props
   const [fullOverview, setFullOverview] = useState(false)
   const [more, setMore] = useState(false)
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false)
   const [allEpsOpen, setAllEpsOpen] = useState(false)
+  const [enriched, setEnriched] = useState<Partial<LibraryItem> | null>(null)
   const epTrackRef = useRef<HTMLDivElement | null>(null)
 
-  const episodes = useMemo(() => collectSeriesEpisodes(items, item), [items, item])
+  const liveItem = useMemo<LibraryItem>(() => (enriched ? { ...item, ...enriched } : item), [item, enriched])
+
+  // 打开 Emby/Jellyfin 影片详情时按需拉取演员信息（含头像与角色）及完整音视频流规格
+  useEffect(() => {
+    setEnriched(null)
+    if (!isServerItem(item) || !servers?.length) return
+    const needCast = !(item.castMembers && item.castMembers.length > 0)
+    const needSpec = !item.mediaInfo || !item.size
+    if (!needCast && !needSpec) return
+    const sid = serverIdOf(item)
+    const ms = servers.find((m) => m.id === sid)
+    if (!ms?.token) return
+    let cancelled = false
+    const rawSeriesId = item.showId?.startsWith(`${item.sourceId}:`)
+      ? item.showId.slice(item.sourceId.length + 1)
+      : undefined
+    void fetchServerItemDetail(ms, ms.token, item.path, rawSeriesId).then((res) => {
+      if (cancelled || !res) return
+      const patch: Partial<LibraryItem> = {}
+      if (res.castMembers?.length) {
+        patch.castMembers = res.castMembers
+        patch.cast = res.castMembers.map((c) => c.name)
+      }
+      if (res.mediaInfo) patch.mediaInfo = res.mediaInfo
+      if (res.size && res.size > 0 && !item.size) patch.size = res.size
+      if (res.overview && !item.overview) patch.overview = res.overview
+      if (Object.keys(patch).length) {
+        setEnriched(patch)
+        onEnrichItem?.(item.id, patch)
+      }
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id])
+
+  const episodes = useMemo(() => collectSeriesEpisodes(items, liveItem), [items, liveItem])
   const seasons = useMemo(() => seasonListOf(episodes), [episodes])
-  const [season, setSeason] = useState(item.season ?? seasons[0] ?? 1)
+  const [season, setSeason] = useState(episodeSeasonOf(liveItem))
   const [rangeIdx, setRangeIdx] = useState(0)
 
   // 切换剧集/详情目标时同步季与所在 10 集分段，确保当前集始终可见
   useEffect(() => {
-    const s = item.season ?? seasons[0] ?? 1
+    const s = episodes.length > 0 ? episodeSeasonOf(item) : (item.season ?? seasons[0] ?? 1)
     setSeason(s)
-    const se = episodesInSeason(episodes, s)
+    const se = dedupSeasonEpisodes(episodesInSeason(episodes, s), item.id)
     const pos = se.findIndex((e) => e.id === item.id)
     setRangeIdx(pos >= 0 ? Math.floor(pos / 10) : 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id])
 
-  const seasonEps = useMemo(() => episodesInSeason(episodes, season), [episodes, season])
+  const rawSeasonEps = useMemo(() => episodesInSeason(episodes, season), [episodes, season])
+  const seasonEps = useMemo(() => dedupSeasonEpisodes(rawSeasonEps, liveItem.id), [rawSeasonEps, liveItem.id])
   const ranges = useMemo(() => chunkEpisodeRanges(seasonEps, 10), [seasonEps])
   const curRangeIdx = Math.min(rangeIdx, Math.max(0, ranges.length - 1))
   const shownEps = ranges.length > 1 ? (ranges[curRangeIdx]?.items || seasonEps) : seasonEps
@@ -78,23 +138,32 @@ export default function DetailView(props: {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [allEpsOpen, seasonMenuOpen])
 
-  const fav = playback[item.id]?.favorite
-  const played = playback[item.id]?.played
-  const pbCur = playback[item.id]
+  const fav = playback[liveItem.id]?.favorite
+  const played = playback[liveItem.id]?.played
+  const pbCur = playback[liveItem.id]
   const resumeSec = pbCur && !pbCur.played && pbCur.positionMs > 15_000
     ? Math.floor(pbCur.positionMs / 1000) : 0
-  // 版本变体只针对同一部影片/同一集（不能按 series title 把整季剧集都列成「版本」）
-  const variants = items.filter((i) => i.id === item.id || (
-    i.kind === item.kind && i.title === item.title
-    && (i.season ?? 0) === (item.season ?? 0) && (i.episode ?? 0) === (item.episode ?? 0)
+  // 版本变体只针对同一部影片/同一集（支持同季同集多分辨率版本切换）
+  const curSeason = episodeSeasonOf(liveItem)
+  const curEpNo = episodeNoOf(liveItem)
+  const variants = items.filter((i) => i.id === liveItem.id || (
+    i.kind === liveItem.kind && seriesTitleOf(i) === seriesTitleOf(liveItem)
+    && (liveItem.kind !== 'episode' || (episodeSeasonOf(i) === curSeason && episodeNoOf(i) === curEpNo))
   ))
-  const related = items.filter((i) => i.id !== item.id && i.kind === item.kind).slice(0, 12)
+  const related = items.filter((i) => i.id !== liveItem.id && i.kind === liveItem.kind).slice(0, 12)
   const note = (s: string) => notify?.(s)
-  const q = qualityTagOf(item)
-  const titleText = seriesTitleOf(item)
-  const epTag = item.kind === 'episode' ? `「${titleText}·第${episodeSeasonOf(item)}季·第${episodeNoOf(item)}集」` : ''
-  const overview = (item.overview || '').replace(/^「[^」]+·第\s*\d+\s*季·第\s*\d+\s*集」\s*/, '')
-  const genres = (item.genres || []).slice(0, 4)
+  const q = qualityTagOf(liveItem)
+  const specBadges = useMemo(() => mediaBadgesOf(liveItem), [liveItem])
+  const titleText = seriesTitleOf(liveItem)
+  const epTag = liveItem.kind === 'episode'
+    ? `「${titleText}·${seasonLabel(episodeSeasonOf(liveItem))}·第${episodeNoOf(liveItem)}集」`
+    : ''
+  const overview = (liveItem.overview || '').replace(/^「[^」]+·第\s*\d+\s*季·第\s*\d+\s*集」\s*/, '')
+  const genres = (liveItem.genres || []).slice(0, 4)
+  const castMembers: CastMember[] = useMemo(() => {
+    if (liveItem.castMembers?.length) return liveItem.castMembers
+    return (liveItem.cast || []).map((name) => ({ name }))
+  }, [liveItem.castMembers, liveItem.cast])
 
   const scrollEpTrack = (dir: -1 | 1) => {
     const el = epTrackRef.current
@@ -102,7 +171,7 @@ export default function DetailView(props: {
   }
 
   const renderEpCard = (ep: LibraryItem, idx: number, inGrid = false) => {
-    const isCur = ep.id === item.id
+    const isCur = ep.id === liveItem.id
     const p = playback[ep.id]
     const pct = p && p.durationMs > 0 ? Math.min(100, Math.max(0, (p.positionMs / p.durationMs) * 100)) : 0
     return (
@@ -111,7 +180,7 @@ export default function DetailView(props: {
         title={`${playlistItemLabel(ep)}（点击播放）`}
         onClick={() => {
           setAllEpsOpen(false)
-          setSeason(ep.season ?? 1)
+          setSeason(episodeSeasonOf(ep))
           onOpen(ep)
           onPlayItem(ep)
         }}>
@@ -127,11 +196,14 @@ export default function DetailView(props: {
     )
   }
 
+  const mi = liveItem.mediaInfo
+  const bitrateText = fmtBitrate(mi?.bitrate)
+
   return (
     <div className="overlay detail-overlay vh-detail vd-root">
       <div className="vh-detail-scroll vd-scroll">
         <div className="vh-detail-hero vd-hero">
-          <div className="vh-detail-bg vd-bg" style={{ backgroundImage: `url(${backdropOf(item)})` }} />
+          <div className="vh-detail-bg vd-bg" style={{ backgroundImage: `url(${backdropOf(liveItem)})` }} />
           <div className="vd-scrim" aria-hidden="true" />
           <div className="vh-detail-top vd-top">
             <button type="button" className="vd-top-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">‹</button>
@@ -141,7 +213,7 @@ export default function DetailView(props: {
           <div className="vd-hero-grid">
             <div className="vd-left">
               <h1>{titleText}</h1>
-              <button type="button" className="vh-play-big vd-play-pill" onClick={() => onPlayItem(item)}>
+              <button type="button" className="vh-play-big vd-play-pill" onClick={() => onPlayItem(liveItem)}>
                 <span className="vd-play-tri">▶</span>
                 <span>{resumeSec > 0 ? `继续播放 ${fmtClock(resumeSec * 1000)}` : '播放'}</span>
               </button>
@@ -157,14 +229,23 @@ export default function DetailView(props: {
             </div>
             <div className="vd-right">
               <div className="vh-detail-meta vd-meta-line">
-                {item.rating ? <span className="vd-rating">★ {Number(item.rating).toFixed(1)}</span> : null}
-                {item.year ? <span>{item.year}</span> : null}
+                {liveItem.rating ? <span className="vd-rating">★ {Number(liveItem.rating).toFixed(1)}</span> : null}
+                {liveItem.year ? <span>{liveItem.year}</span> : null}
                 {genres.length > 0 && <span className="vd-genres">{genres.join(',')}</span>}
               </div>
               <div className="vd-meta-sub">
-                {episodes.length > 0 ? `共${Math.max(1, seasons.length)}季` : item.kind === 'episode' ? '单集' : '电影'}
-                {` · ${fmtSize(item.size)}`}{q.short ? ` · ${q.short}` : ''}
+                {episodes.length > 0 ? `共${Math.max(1, seasons.length)}季` : liveItem.kind === 'episode' ? '单集' : '电影'}
+                {` · ${fmtSize(liveItem.size)}`}
+                {bitrateText ? ` · ${bitrateText}` : ''}
+                {!specBadges.length && q.short ? ` · ${q.short}` : ''}
               </div>
+              {specBadges.length > 0 && (
+                <div className="vd-spec-badges" aria-label="媒体规格">
+                  {specBadges.map((b) => (
+                    <span key={`${b.kind}-${b.label}`} className={`vd-spec-badge is-${b.kind}`}>{b.label}</span>
+                  ))}
+                </div>
+              )}
               {overview && (
                 <p className="vd-overview" onClick={() => setFullOverview(true)} title="点击展开完整简介">
                   {epTag}{overview.length > 160 ? `${overview.slice(0, 160)}…` : overview}
@@ -181,7 +262,7 @@ export default function DetailView(props: {
                 <div className="vd-season-wrap">
                   <button type="button" className="vd-season-btn" aria-haspopup="menu" aria-expanded={seasonMenuOpen}
                     onClick={() => setSeasonMenuOpen((v) => !v)}>
-                    <span>第 {season} 季</span><span className="vd-season-caret">▾</span>
+                    <span>{seasonLabel(season)}</span><span className="vd-season-caret">▾</span>
                   </button>
                   <span className="vd-ep-count">共 {seasonEps.length} 集</span>
                   {seasonMenuOpen && <>
@@ -191,7 +272,7 @@ export default function DetailView(props: {
                         <button type="button" role="menuitemradio" aria-checked={s === season} key={s}
                           className={s === season ? 'vd-season-opt active' : 'vd-season-opt'}
                           onClick={() => { setSeason(s); setRangeIdx(0); setSeasonMenuOpen(false); epTrackRef.current?.scrollTo({ left: 0 }) }}>
-                          <span>第 {s} 季</span>{s === season ? <span className="vd-opt-check">✓</span> : null}
+                          <span>{seasonLabel(s)}</span>{s === season ? <span className="vd-opt-check">✓</span> : null}
                         </button>
                       ))}
                     </div>
@@ -223,18 +304,28 @@ export default function DetailView(props: {
           {variants.length > 1 && <>
             <h3>版本与资源</h3>
             <div className="chips vd-variant-chips">
-              {variants.map((v) => (
-                <button type="button" className={v.id === item.id ? 'chip active' : 'chip'} key={v.id} onClick={() => onOpen(v)}>{v.name}</button>
-              ))}
+              {variants.map((v) => {
+                const vq = qualityTagOf(v).short
+                const vLabel = [vq, fmtSize(v.size) !== '—' ? fmtSize(v.size) : '', v.name].filter(Boolean).join(' · ')
+                return (
+                  <button type="button" className={v.id === liveItem.id ? 'chip active' : 'chip'} key={v.id} onClick={() => onOpen(v)}>
+                    {vLabel}
+                  </button>
+                )
+              })}
             </div>
           </>}
 
-          {item.cast && item.cast.length > 0 && <>
+          {castMembers.length > 0 && <>
             <h3>演职人员</h3>
             <div className="row-scroll vd-cast-row" style={{ padding: 0 }}>
-              {item.cast.map((c) => <div className="vh-cast" key={c}>
-                <div className="vh-cast-avatar">{c.slice(0, 1)}</div><span>{c}</span>
-              </div>)}
+              {castMembers.map((c) => (
+                <div className="vh-cast vd-cast-card" key={`${c.name}-${c.role || ''}`}>
+                  <CastAvatar member={c} />
+                  <span className="vd-cast-name" title={c.name}>{c.name}</span>
+                  {c.role && <small className="vd-cast-role" title={c.role}>{c.role}</small>}
+                </div>
+              ))}
             </div>
           </>}
           {related.length > 0 && <>
@@ -252,7 +343,20 @@ export default function DetailView(props: {
           </>}
           <details className="vd-file-details">
             <summary>文件信息</summary>
-            <div className="vh-file-info"><div>名称：{item.name}</div><div>路径：{item.path}</div><div>大小：{fmtSize(item.size)}</div></div>
+            <div className="vh-file-info">
+              <div>名称：{liveItem.name}</div>
+              <div>路径：{liveItem.path}</div>
+              <div>大小：{fmtSize(liveItem.size)}</div>
+              {mi?.width && mi?.height ? <div>分辨率：{mi.width} × {mi.height}{mi.resolution ? `（${mi.resolution}）` : ''}</div> : null}
+              {(mi?.videoCodec || mi?.videoRange || mi?.bitDepth) ? (
+                <div>视频：{[mi.videoCodec, mi.videoRange, mi.bitDepth ? `${mi.bitDepth}bit` : ''].filter(Boolean).join(' · ')}</div>
+              ) : null}
+              {(mi?.audioCodec || mi?.audioChannels) ? (
+                <div>音频：{[mi.audioCodec, mi.audioChannels].filter(Boolean).join(' · ')}</div>
+              ) : null}
+              {bitrateText ? <div>码率：{bitrateText}</div> : null}
+              {mi?.container ? <div>封装：{mi.container}</div> : null}
+            </div>
           </details>
         </div>
       </div>
@@ -261,14 +365,14 @@ export default function DetailView(props: {
         <div className="vd-all-modal" role="dialog" aria-modal="true" aria-label={`${titleText} 剧集列表`}>
           <div className="vd-all-head">
             <button type="button" className="vd-top-btn" onClick={() => setAllEpsOpen(false)} aria-label="返回剧集列表">‹</button>
-            <h2>{titleText} 第 {season} 季</h2>
+            <h2>{titleText} {seasonLabel(season)}</h2>
             <button type="button" className="vd-top-btn vd-all-close" onClick={() => setAllEpsOpen(false)} aria-label="关闭">✕</button>
           </div>
           {seasons.length > 1 && (
             <div className="vd-all-seasons">
               {seasons.map((s) => (
                 <button type="button" key={s} className={s === season ? 'vd-all-season active' : 'vd-all-season'}
-                  onClick={() => setSeason(s)}>第 {s} 季</button>
+                  onClick={() => setSeason(s)}>{seasonLabel(s)}</button>
               ))}
             </div>
           )}
@@ -277,7 +381,7 @@ export default function DetailView(props: {
           </div>
         </div>
       )}
-      {fullOverview && <div className="modal" onClick={() => setFullOverview(false)}><div className="modal-card"><h3>剧情简介</h3><p>{item.overview}</p></div></div>}
+      {fullOverview && <div className="modal" onClick={() => setFullOverview(false)}><div className="modal-card"><h3>剧情简介</h3><p>{liveItem.overview}</p></div></div>}
       {more && <PopupMenu onClose={() => setMore(false)} items={[
         { label: '下载', icon: '↓', onClick: () => note('离线下载请使用 Windows / Android 客户端') },
         { label: '标记为已观看', icon: '⚑', onClick: () => onMark?.(true) },

@@ -5,13 +5,17 @@ import type { LibraryItem } from './config'
 export function itemContentKey(it: LibraryItem): string {
   const gs = [...(it.genres || [])].sort().join(',')
   const ts = [...(it.tags || [])].sort().join(',')
+  const mi = it.mediaInfo
+  const miKey = mi
+    ? [mi.resolution || '', mi.videoCodec || '', mi.videoRange || '', mi.audioCodec || '', mi.audioChannels || '', mi.bitrate || '', mi.container || ''].join('/')
+    : ''
   return [
     it.title || '', it.seriesTitle || '', it.episodeTitle || '',
     it.season ?? '', it.episode ?? '', it.year ?? '', it.rating ?? '',
     it.poster || '', it.backdrop || '', it.thumb || '', (it.overview || '').slice(0, 300),
     // path/name/kind/mediaSourceId 影响播放地址，必须纳入内容指纹，否则文件改名/换源后仍复用旧对象播错地址
     it.path || '', it.name || '', it.kind || '', it.mediaSourceId || '',
-    it.size || 0, it.libraryName || '', it.libraryOrder ?? '', gs, ts,
+    it.size || 0, it.libraryName || '', it.libraryOrder ?? '', gs, ts, miKey,
   ].join('|')
 }
 
@@ -20,7 +24,7 @@ export interface DeltaStats { added: number; updated: number; removed: number; r
 /**
  * 服务器条目增量合并：
  * - 仅处理 sourceId 所属条目，其他来源原样保留；
- * - 同 id 且内容未变 → 复用旧对象引用（保留原 addedAt）；内容变化 → 更新但保留旧 addedAt；
+ * - 同 id 且内容未变 → 复用旧对象引用（保留原 addedAt）；内容变化 → 更新但保留旧 addedAt 与已按需加载的演职人员；
  * - 仅当 complete === true（服务器全量拉取完整无失败）时才移除本次未返回的旧条目，部分失败绝不误删。
  */
 export function mergeServerItemsDelta(
@@ -50,7 +54,12 @@ export function mergeServerItemsDelta(
       mergedFresh.push(prev)
     } else {
       stats.updated++
-      mergedFresh.push({ ...fresh, addedAt: prev.addedAt || fresh.addedAt || Date.now() })
+      mergedFresh.push({
+        ...fresh,
+        addedAt: prev.addedAt || fresh.addedAt || Date.now(),
+        ...(fresh.castMembers?.length ? {} : (prev.castMembers?.length ? { castMembers: prev.castMembers } : {})),
+        ...(fresh.cast?.length ? {} : (prev.cast?.length ? { cast: prev.cast } : {})),
+      })
     }
   }
   const leftovers: LibraryItem[] = []
@@ -128,4 +137,19 @@ export function writeServerFp(id: string, fp: string | null | undefined): void {
     all[id] = fp
     localStorage.setItem(FP_KEY, JSON.stringify(all))
   } catch { /* 忽略配额异常 */ }
+}
+
+/** 删除已移除服务器的库指纹，防止 localStorage 残留无效键 */
+export function deleteServerFp(ids: string | string[]): void {
+  const list = Array.isArray(ids) ? ids : [ids]
+  if (!list.length) return
+  try {
+    if (typeof localStorage === 'undefined') return
+    const all = JSON.parse(localStorage.getItem(FP_KEY) || '{}') as Record<string, string>
+    let changed = false
+    for (const id of list) {
+      if (id in all) { delete all[id]; changed = true }
+    }
+    if (changed) localStorage.setItem(FP_KEY, JSON.stringify(all))
+  } catch { /* 忽略 */ }
 }
