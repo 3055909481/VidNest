@@ -363,3 +363,11 @@ test('UI 红线：Hero 背景与遮罩通过视口恒等变量 --vh-hero-left / 
   assert.ok(app.includes("node.style.setProperty('--vh-hero-vw', `${Math.ceil(w).toFixed(2)}px`)"), '应写入 innerWidth 像素值作为背景精确宽度')
   assert.ok(d.includes('left: var(--vh-hero-left, 0px) !important;') && d.includes('width: var(--vh-hero-vw, 100vw) !important;'), '背景与遮罩应使用恒等变量 left/width')
 })
+
+test('UI 红线：Hero 视口恒等变量在 Hero 首次由无到有时仍生效，且观察父容器尺寸变化', () => {
+  const app = readSrc('App.tsx')
+  const s = app.indexOf("node.style.setProperty('--vh-hero-left'")
+  const block = app.slice(Math.max(0, s - 600), s + 1400)
+  assert.ok(block.includes('}, [!!hero])'), '视口恒等 effect 必须依赖 hero 是否存在，避免首次导入后才渲染 Hero 时变量缺失')
+  assert.ok(block.includes('el.parentElement) ro?.observe(el.parentElement)'), 'ResizeObserver 应同时观察父容器 .home 尺寸变化')
+})

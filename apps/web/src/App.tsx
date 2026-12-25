@@ -1411,6 +1411,8 @@ function HomePage(props: {
   // 拖拽/滑动轮播：底色按位移比例在相邻两张海报主色之间连续插值（类似 Pager 偏移驱动）
   const heroRef = useRef<HTMLElement | null>(null)
   // 视口恒等铺满：用 CSS 变量抵消任何父容器水平偏移并把背景宽精确设为 innerWidth 像素值（不随滚动重算，零延迟）
+  // 注意：Hero 条件渲染（{hero && <section ref={heroRef}>），首次导入媒体库前 hero 为 null；
+  // 依赖必须包含 hero 是否存在，否则首次挂载后 Hero 才出现时变量不会写入，退回 0px/100vw 仍会露右缘。
   useEffect(() => {
     const el = heroRef.current
     if (!el) return
@@ -1427,14 +1429,17 @@ function HomePage(props: {
     const t2 = window.setTimeout(sync, 300)
     window.addEventListener('resize', sync)
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    // 父容器（.home）宽度变化同样影响 Hero 偏移，仅观察 documentElement 会漏掉布局宽度变化
     ro?.observe(document.documentElement)
+    if (el.parentElement) ro?.observe(el.parentElement)
+    ro?.observe(el)
     return () => {
       window.clearTimeout(t1)
       window.clearTimeout(t2)
       window.removeEventListener('resize', sync)
       ro?.disconnect()
     }
-  }, [])
+  }, [!!hero])
   const heroDrag = useRef<{ id: number; startX: number; dx: number; dir: number; moved: boolean } | null>(null)
   const skipHeroClick = useRef(false)
   const [dragDir, setDragDir] = useState(0)
