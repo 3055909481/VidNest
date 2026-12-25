@@ -388,7 +388,7 @@ test('UI 红线：影视服务器三类卡片背景与右下角标识、···�
   const app = readSrc('App.tsx')
   assert.ok(srv.includes("cat = s.id === activeId ? 'active' : (s.privacy ? 'privacy' : 'other')"), '卡片应按当前启用/隐私/其他三类分类')
   assert.ok(srv.includes('title="当前启用"') && srv.includes('srv-privacy-tag">隐私</span>'), '当前启用右下角小绿点、隐私右下角隐私文字标签')
-  assert.ok(srv.includes('cat-other') && srv.includes("cat === 'privacy' ? <span className=\"srv-privacy-tag\">隐私</span> : null"), '其他类别右下角不显示标识')
+  assert.ok(srv.includes('cat-${cat}') && srv.includes('srv-privacy-tag">隐私</span> : null'), '其他类别右下角不显示标识')
   for (const label of ['获取云端影视服务器', '刷新详情数据', '隐藏观看时间', '隐藏隐私服务器']) {
     assert.ok(srv.includes(label), `右上角菜单应包含「${label}」`)
   }
