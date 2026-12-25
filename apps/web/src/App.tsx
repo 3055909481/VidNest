@@ -651,7 +651,8 @@ export default function App() {
           d.library_index = [...others, ...thisServer]
         }, [])
       }
-      markMetaSchema(ms.id)
+      // 仅在所有媒体库都完整拉取成功时才标记库归属元数据完整：部分库超时失败时下次启动自动补拉找回缺失库
+      if (r.items.length && !r.errors.length) markMetaSchema(ms.id)
       void pushConfig('library_index', cfgRef.current)
       const proto = r.protocolInfo ? `；已识别 ${r.protocolInfo}` : ''
       const text = r.items.length

@@ -168,6 +168,8 @@ class VidNestAppState extends ChangeNotifier {
   /// 旧缓存条目缺少媒体库归属（libraryName）或宽屏 backdrop：按实际缺失判断并在后台重读，
   /// 成功后写入版本标记；失败不写标记，下次启动 / 云端拉取后会自动重试。
   Future<void> _refreshLegacyCategoriesQuietly() async {
+    // 版本 3：修复旧导入器大分页超时+失败库整源误删导致部分媒体库丢失的问题，升级后自动做一次全库恢复刷新
+    final migratedVer = storage.kv.getString(_libMetaMigratedKey) ?? '';
     final ids = <String>{};
     for (final it in cfg.libraryIndex) {
       if (!it.sourceId.startsWith('server:')) continue;
@@ -175,26 +177,24 @@ class VidNestAppState extends ChangeNotifier {
       final missingBd = (it.poster ?? '').isNotEmpty && (it.backdrop ?? '').isEmpty;
       if (missingLib || missingBd) ids.add(it.sourceId.substring('server:'.length));
     }
-    if (ids.isEmpty) {
-      await storage.kv.setString(_libMetaMigratedKey, '2');
+    final targets = List<MediaServer>.of(cfg.mediaServers)
+        .where((m) => m.enabled && (migratedVer != '3' || ids.contains(m.id)))
+        .toList();
+    if (targets.isEmpty) {
+      if (migratedVer != '3') await storage.kv.setString(_libMetaMigratedKey, '3');
       return;
     }
-    final targets = List<MediaServer>.of(cfg.mediaServers)
-        .where((m) => m.enabled && ids.contains(m.id))
-        .toList();
-    if (targets.isEmpty) return;
-    // 延迟到首屏充分稳定后再后台重读（targets 为空时不产生延迟定时器），避免刚进软件就全量拉库抢资源
-    await Future<void>.delayed(const Duration(milliseconds: 2000));
-    if (_disposed) return;
     var allOk = true;
     for (final ms in targets) {
+      if (_disposed) return;
       try {
-        await refreshServer(ms);
+        final r = await refreshServer(ms);
+        if (r.warnings.isNotEmpty) allOk = false;
       } catch (_) {
         allOk = false;
       }
     }
-    if (allOk) await storage.kv.setString(_libMetaMigratedKey, '2');
+    if (allOk && !_disposed) await storage.kv.setString(_libMetaMigratedKey, '3');
   }
 
   Future<void> setServerUrl(String raw) async {
@@ -376,6 +376,29 @@ class VidNestAppState extends ChangeNotifier {
   // ---------- 影视服务器 ----------
   Future<ServerProbeInfo> probeServer(MediaServer draft) => servers.test(draft);
 
+  /// 合并服务器导入结果：完整成功替换该来源全部旧条目；部分媒体库拉取失败时保留失败库的历史条目，绝不把服务器本来有的媒体库弄没
+  List<LibraryItem> _mergeServerLibraryItems(String serverId, LibraryImport imported) {
+    final sourceId = 'server:$serverId';
+    final failed = imported.failedFolderNames.toSet();
+    final freshLibs = imported.items.map((x) => (x.libraryName ?? '').trim()).toSet();
+    final keptFailedOld = <LibraryItem>[];
+    if (failed.isNotEmpty) {
+      for (final old in cfg.libraryIndex) {
+        if (old.sourceId != sourceId) continue;
+        final lib = (old.libraryName ?? '').trim();
+        final libFailed = failed.contains(lib) || (lib.isEmpty && failed.contains(''));
+        if (libFailed && !freshLibs.contains(lib)) keptFailedOld.add(old);
+      }
+    }
+    final freshSeen = <String>{};
+    final dedupFresh = <LibraryItem>[];
+    for (final it in imported.items) {
+      if (it.id.isNotEmpty && freshSeen.add(it.id)) dedupFresh.add(it);
+    }
+    final others = <LibraryItem>[for (final x in cfg.libraryIndex) if (x.sourceId != sourceId) x];
+    return [...others, ...keptFailedOld, ...dedupFresh];
+  }
+
   String newServerId() => 'ms-${DateTime.now().millisecondsSinceEpoch}';
   String _uniqueServerId() => newServerId();
 
@@ -404,10 +427,7 @@ class VidNestAppState extends ChangeNotifier {
       } else {
         cfg.mediaServers.add(saved);
       }
-      cfg.libraryIndex = [
-        ...cfg.libraryIndex.where((x) => x.sourceId != 'server:$id'),
-        ...imported.items,
-      ];
+      cfg.libraryIndex = _mergeServerLibraryItems(id, imported);
       await _persist(libraryChanged: true);
       importStep = null;
       notifyListeners();
@@ -441,10 +461,7 @@ class VidNestAppState extends ChangeNotifier {
       final updated = imported.server.copyWith(name: _nameIfAuto(imported.server, previous: ms));
       final idx = cfg.mediaServers.indexWhere((m) => m.id == ms.id);
       if (idx >= 0) cfg.mediaServers[idx] = updated;
-      cfg.libraryIndex = [
-        ...cfg.libraryIndex.where((x) => x.sourceId != 'server:${ms.id}'),
-        ...imported.items,
-      ];
+      cfg.libraryIndex = _mergeServerLibraryItems(ms.id, imported);
       await _persist(libraryChanged: true);
       unawaited(_syncQuietly(['media_servers', 'library_index']));
       return ImportOutcome(server: updated, imported: imported.items.length, warnings: imported.errors);

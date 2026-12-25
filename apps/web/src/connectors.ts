@@ -841,32 +841,32 @@ export async function serverFolders(ms: MediaServer, token: string): Promise<Ser
     const dirs = r.json().MediaContainer?.Directory ?? []
     return dirs.map((x: { key: string; title: string }) => ({ id: String(x.key), name: x.title }))
   }
-  // 媒体库列表：不同 Emby 兼容服务暴露的接口不一致，逐级回退
-  // 1) /Library/MediaFolders（标准接口，普通用户令牌会 403，可能 200 但 Items 为空）
-  // 2) /UserViews（Emby/Jellyfin 用户视图）
-  // 3) /Users/{userId}/Views（Cuvee 公益服等精简 Emby 没有前两个接口，会返回 404）
-  type ViewItem = { Id?: string; id?: string; Name?: string; name?: string }
+  // 媒体库列表：优先用户实际可见的 /UserViews（与 VidHub 展示的媒体库一致，过滤播放列表），再回退 /Users/{uid}/Views 与 /Library/MediaFolders
+  type ViewItem = { Id?: string; id?: string; Name?: string; name?: string; CollectionType?: string }
   const toFolders = (r: Reply): ServerMediaFolder[] => {
     const list = (r.json()?.Items ?? []) as ViewItem[]
-    return list.map((x) => ({ id: String(x.Id || x.id || ''), name: x.Name || x.name || '' }))
+    return list
+      .filter((x) => String(x.CollectionType || '').toLowerCase() !== 'playlists')
+      .map((x) => ({ id: String(x.Id || x.id || ''), name: x.Name || x.name || '' }))
+      .filter((x) => x.id)
   }
   const tryFolders = async (path: string, tk = token): Promise<ServerMediaFolder[]> => {
     try { return toFolders(await serverCall(ms, path, tk)) } catch { return [] }
   }
-  let folders = await tryFolders('/Library/MediaFolders')
-  if (!folders.length) folders = await tryFolders('/UserViews')
-  if (!folders.length) {
-    // 登录响应里的 User.Id 优先；API 密钥登录没有 User 时用 /Users/Me，最后试字面量 Me
-    let uid = embyUserByToken.get(token) || ''
-    if (!uid) {
-      try {
-        const me = await serverCall(ms, '/Users/Me', token)
-        uid = String(me.json()?.Id || '')
-      } catch { /* 接口不可用时继续兜底 */ }
-    }
-    if (!uid) uid = 'Me'
-    folders = await tryFolders(`/Users/${encodeURIComponent(uid)}/Views`)
+  // 登录响应里的 User.Id 优先；API 密钥登录没有 User 时用 /Users/Me 探测一次
+  let uid = embyUserByToken.get(token) || ''
+  if (!uid) {
+    try {
+      const me = await serverCall(ms, '/Users/Me', token)
+      uid = String(me.json()?.Id || '')
+    } catch { /* 接口不可用时继续兜底 */ }
   }
+  let folders: ServerMediaFolder[] = []
+  if (uid) folders = await tryFolders(`/UserViews?userId=${encodeURIComponent(uid)}`)
+  if (!folders.length) folders = await tryFolders('/UserViews')
+  if (!folders.length && uid) folders = await tryFolders(`/Users/${encodeURIComponent(uid)}/Views`)
+  if (!folders.length && !uid) folders = await tryFolders('/Users/Me/Views')
+  if (!folders.length) folders = await tryFolders('/Library/MediaFolders')
   return folders
 }
 
