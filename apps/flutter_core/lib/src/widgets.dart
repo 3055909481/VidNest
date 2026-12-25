@@ -2,6 +2,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSwitch;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
@@ -552,6 +553,72 @@ class VinTypeRow extends StatelessWidget {
   }
 }
 
+/// 遥控器/键盘可聚焦容器：D-pad OK / Enter / Space 触发 onTap，聚焦时高亮，
+/// 并可自动滚动到可视区域（TV 10 尺界面通用）
+bool vinActivateKey(LogicalKeyboardKey k) =>
+    k == LogicalKeyboardKey.select ||
+    k == LogicalKeyboardKey.enter ||
+    k == LogicalKeyboardKey.numpadEnter ||
+    k == LogicalKeyboardKey.space ||
+    k == LogicalKeyboardKey.gameButtonA;
+
+class VinFocusable extends StatefulWidget {
+  final Widget Function(BuildContext context, bool focused) builder;
+  final VoidCallback? onTap;
+  final bool autofocus;
+  final bool enabled;
+  final bool ensureVisibleOnFocus;
+  final FocusNode? focusNode;
+  final ValueChanged<bool>? onFocusChange;
+  const VinFocusable({
+    super.key,
+    required this.builder,
+    this.onTap,
+    this.autofocus = false,
+    this.enabled = true,
+    this.ensureVisibleOnFocus = true,
+    this.focusNode,
+    this.onFocusChange,
+  });
+
+  @override
+  State<VinFocusable> createState() => _VinFocusableState();
+}
+
+class _VinFocusableState extends State<VinFocusable> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
+      canRequestFocus: widget.enabled,
+      onFocusChange: (f) {
+        if (mounted) setState(() => _focused = f);
+        widget.onFocusChange?.call(f);
+        if (f && widget.ensureVisibleOnFocus) {
+          Scrollable.ensureVisible(context,
+              alignment: 0.5, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+        }
+      },
+      onKeyEvent: (node, e) {
+        if (!widget.enabled) return KeyEventResult.ignored;
+        if (e is KeyDownEvent && vinActivateKey(e.logicalKey)) {
+          widget.onTap?.call();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: widget.enabled ? widget.onTap : null,
+        behavior: HitTestBehavior.opaque,
+        child: widget.builder(context, _focused),
+      ),
+    );
+  }
+}
+
 class VinPrimaryButton extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -559,7 +626,19 @@ class VinPrimaryButton extends StatelessWidget {
   final bool busy;
   final bool expand;
   final bool danger;
-  const VinPrimaryButton({super.key, required this.label, this.icon, this.onTap, this.busy = false, this.expand = true, this.danger = false});
+  final FocusNode? focusNode;
+  final bool autofocus;
+  const VinPrimaryButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onTap,
+    this.busy = false,
+    this.expand = true,
+    this.danger = false,
+    this.focusNode,
+    this.autofocus = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -567,21 +646,30 @@ class VinPrimaryButton extends StatelessWidget {
     final gradient = danger
         ? const LinearGradient(colors: [Color(0xFFFF6B61), Color(0xFFE23D34)])
         : VidGradients.accent;
-    return Opacity(
-      opacity: enabled ? 1 : 0.55,
-      child: GestureDetector(
-        onTap: enabled ? onTap : null,
+    return VinFocusable(
+      onTap: enabled ? onTap : null,
+      enabled: enabled,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      builder: (context, focused) => Opacity(
+        opacity: enabled ? 1 : 0.55,
         child: Container(
           width: expand ? double.infinity : null,
           height: 50,
           padding: const EdgeInsets.symmetric(horizontal: 20),
+          foregroundDecoration: focused
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(color: Colors.white, width: 2.5),
+                )
+              : null,
           decoration: BoxDecoration(
             gradient: gradient,
             borderRadius: BorderRadius.circular(15),
             boxShadow: [
               BoxShadow(
-                color: (danger ? const Color(0xFFFF5A50) : VidColors.accent).withValues(alpha: 0.3),
-                blurRadius: 18,
+                color: (danger ? const Color(0xFFFF5A50) : VidColors.accent).withValues(alpha: focused ? 0.55 : 0.3),
+                blurRadius: focused ? 24 : 18,
                 offset: const Offset(0, 8),
               ),
             ],
@@ -618,21 +706,34 @@ class VinGhostButton extends StatelessWidget {
   final IconData? icon;
   final VoidCallback? onTap;
   final bool expand;
-  const VinGhostButton({super.key, required this.label, this.icon, this.onTap, this.expand = true});
+  final FocusNode? focusNode;
+  final bool autofocus;
+  const VinGhostButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onTap,
+    this.expand = true,
+    this.focusNode,
+    this.autofocus = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
-    return GestureDetector(
+    return VinFocusable(
       onTap: onTap,
-      child: Container(
+      enabled: onTap != null,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      builder: (context, focused) => Container(
         width: expand ? double.infinity : null,
         height: 50,
         padding: const EdgeInsets.symmetric(horizontal: 18),
         decoration: BoxDecoration(
-          color: p.cardHi,
+          color: focused ? (p.dark ? const Color(0xFF2B3444) : Colors.white) : p.cardHi,
           borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: p.stroke, width: 0.8),
+          border: Border.all(color: focused ? VidColors.accentBright : p.stroke, width: focused ? 2.2 : 0.8),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -689,36 +790,49 @@ class VinField extends StatelessWidget {
             padding: const EdgeInsets.only(left: 4, bottom: 7),
             child: Text(label!, style: TextStyle(color: p.muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
           ),
-        Container(
-          decoration: BoxDecoration(
-            color: p.cardHi,
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: errorText != null ? VidColors.danger.withValues(alpha: 0.7) : p.stroke, width: 0.9),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  obscureText: obscure,
-                  keyboardType: keyboardType,
-                  autofocus: autofocus,
-                  enabled: enabled,
-                  onChanged: onChanged,
-                  style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w500),
-                  cursorColor: VidColors.accent,
-                  decoration: InputDecoration(
-                    hintText: placeholder,
-                    hintStyle: TextStyle(color: p.muted.withValues(alpha: 0.65), fontSize: 15, fontWeight: FontWeight.w400),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 15),
+        Focus(
+          canRequestFocus: false,
+          onKeyEvent: (node, event) {
+            // TV 遥控器上下键离开输入框（避免单行输入框吞掉方向键导致焦点困住）
+            if (event is KeyDownEvent &&
+                (event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.arrowUp)) {
+              final dir = event.logicalKey == LogicalKeyboardKey.arrowDown ? TraversalDirection.down : TraversalDirection.up;
+              FocusScope.of(context).focusInDirection(dir);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.cardHi,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: errorText != null ? VidColors.danger.withValues(alpha: 0.7) : p.stroke, width: 0.9),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    obscureText: obscure,
+                    keyboardType: keyboardType,
+                    autofocus: autofocus,
+                    enabled: enabled,
+                    onChanged: onChanged,
+                    style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w500),
+                    cursorColor: VidColors.accent,
+                    decoration: InputDecoration(
+                      hintText: placeholder,
+                      hintStyle: TextStyle(color: p.muted.withValues(alpha: 0.65), fontSize: 15, fontWeight: FontWeight.w400),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 15),
+                    ),
                   ),
                 ),
-              ),
-              if (suffix != null) suffix!,
-            ],
+                if (suffix != null) suffix!,
+              ],
+            ),
           ),
         ),
         if (errorText != null)
@@ -764,16 +878,19 @@ class VinSegmented<T> extends StatelessWidget {
         children: List.generate(options.length, (i) {
           final active = i == index;
           return Expanded(
-            child: GestureDetector(
+            child: VinFocusable(
               onTap: () => onChanged(options[i].value),
-              behavior: HitTestBehavior.opaque,
-              child: AnimatedContainer(
+              ensureVisibleOnFocus: false,
+              builder: (context, focused) => AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: active ? (p.dark ? const Color(0xFF283040) : Colors.white) : Colors.transparent,
+                  color: focused
+                      ? (p.dark ? const Color(0xFF33405A) : const Color(0xFFF6FFFC))
+                      : (active ? (p.dark ? const Color(0xFF283040) : Colors.white) : Colors.transparent),
                   borderRadius: BorderRadius.circular(9.5),
+                  border: focused ? Border.all(color: VidColors.accentBright, width: 1.8) : null,
                   boxShadow: active && !p.dark
                       ? [const BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 2))]
                       : null,
@@ -781,9 +898,9 @@ class VinSegmented<T> extends StatelessWidget {
                 child: Text(
                   options[i].label,
                   style: TextStyle(
-                    color: active ? (p.dark ? VidColors.accentBright : p.text) : p.muted,
+                    color: active || focused ? (p.dark ? VidColors.accentBright : p.text) : p.muted,
                     fontSize: 13.5,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
               ),

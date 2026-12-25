@@ -24,6 +24,8 @@ class _LoginPageState extends State<LoginPage> {
   late final TextEditingController _server;
   final _username = TextEditingController();
   final _password = TextEditingController();
+  final FocusNode _primaryNode = FocusNode(debugLabel: 'login-primary');
+  final FocusNode _pairRegenNode = FocusNode(debugLabel: 'pair-regen');
   late String _mode; // login | register | pair
   bool _busy = false;
   bool _testing = false;
@@ -59,7 +61,17 @@ class _LoginPageState extends State<LoginPage> {
     _server.dispose();
     _username.dispose();
     _password.dispose();
+    _primaryNode.dispose();
+    _pairRegenNode.dispose();
     super.dispose();
+  }
+
+  /// TV 端在界面切换（生成/取消二维码、切换模式）后把遥控器焦点放回主操作
+  void _focusAfterFrame(FocusNode node) {
+    if (!widget.state.isTv) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.context != null) node.requestFocus();
+    });
   }
 
   void _stopPairTimers() {
@@ -214,6 +226,7 @@ class _LoginPageState extends State<LoginPage> {
         _pairRemaining = ch.expiresIn;
         _pairStatus = '等待手机扫码确认…';
       });
+      _focusAfterFrame(_pairRegenNode);
       final interval = ch.interval < 1 ? 1 : ch.interval;
       _pollTimer = Timer.periodic(Duration(seconds: interval), (_) => _pollPair());
       _countTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -226,6 +239,7 @@ class _LoginPageState extends State<LoginPage> {
             _pairStatus = null;
             _pairError = '二维码已过期，请重新生成';
           });
+          _focusAfterFrame(_primaryNode);
         } else {
           setState(() => _pairRemaining -= 1);
         }
@@ -237,6 +251,7 @@ class _LoginPageState extends State<LoginPage> {
           _pairError = _friendlyPairError(e);
           _pairStatus = null;
         });
+        _focusAfterFrame(_primaryNode);
       }
     } finally {
       if (mounted) setState(() => _starting = false);
@@ -268,6 +283,7 @@ class _LoginPageState extends State<LoginPage> {
         _pairStatus = null;
         _pairError = _friendlyPairError(e);
       });
+      _focusAfterFrame(_primaryNode);
     } catch (_) {
       // 轮询期间偶发网络抖动：保持二维码，继续等待下次轮询
       if (mounted && _challenge?.deviceCode == ch.deviceCode) {
@@ -286,6 +302,7 @@ class _LoginPageState extends State<LoginPage> {
       _pairStatus = null;
       _pairRemaining = 0;
     });
+    _focusAfterFrame(_primaryNode);
   }
 
   void _switchMode(String v) {
@@ -300,6 +317,7 @@ class _LoginPageState extends State<LoginPage> {
       _challenge = null;
       _pairRemaining = 0;
     });
+    _focusAfterFrame(_primaryNode);
   }
 
   @override
@@ -322,8 +340,7 @@ class _LoginPageState extends State<LoginPage> {
                   height: 48,
                   child: Row(
                     children: [
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
+                      VinFocusable(
                         onTap: () {
                           if (widget.onSkip != null) {
                             widget.onSkip!.call();
@@ -331,9 +348,20 @@ class _LoginPageState extends State<LoginPage> {
                             Navigator.of(context).maybePop();
                           }
                         },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                          child: Icon(Icons.close_rounded, color: p.text, size: 24),
+                        builder: (context, focused) => Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 120),
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: focused ? Colors.white.withValues(alpha: 0.16) : Colors.transparent,
+                              border: focused ? Border.all(color: Colors.white, width: 2) : null,
+                            ),
+                            child: Icon(Icons.close_rounded, color: p.text, size: 24),
+                          ),
                         ),
                       ),
                     ],
@@ -378,12 +406,21 @@ class _LoginPageState extends State<LoginPage> {
                             child: Text('服务端只做认证与配置同步，媒体连接由手机直连',
                                 style: TextStyle(color: p.muted.withValues(alpha: 0.8), fontSize: 11.5)),
                           ),
-                          GestureDetector(
+                          VinFocusable(
                             onTap: _testing ? null : _test,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                            enabled: !_testing,
+                            builder: (context, focused) => Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                color: focused ? VidColors.accentBright.withValues(alpha: 0.16) : Colors.transparent,
+                                border: focused ? Border.all(color: VidColors.accentBright, width: 1.6) : null,
+                              ),
                               child: Text(_testing ? '测试中…' : '测试连接',
-                                  style: const TextStyle(color: VidColors.accentBright, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                                  style: TextStyle(
+                                      color: VidColors.accentBright,
+                                      fontSize: 12.5,
+                                      fontWeight: focused ? FontWeight.w800 : FontWeight.w600)),
                             ),
                           ),
                         ],
@@ -399,12 +436,21 @@ class _LoginPageState extends State<LoginPage> {
                             child: Text(_lanNote ?? '同一 Wi-Fi 下可自动发现局域网服务端',
                                 style: TextStyle(color: p.muted, fontSize: 12, height: 1.4)),
                           ),
-                          GestureDetector(
+                          VinFocusable(
                             onTap: _discovering ? null : _startDiscovery,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                            enabled: !_discovering,
+                            builder: (context, focused) => Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                color: focused ? VidColors.accentBright.withValues(alpha: 0.16) : Colors.transparent,
+                                border: focused ? Border.all(color: VidColors.accentBright, width: 1.6) : null,
+                              ),
                               child: Text(_discovering ? '搜索中…' : '搜索局域网',
-                                  style: const TextStyle(color: VidColors.accentBright, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                                  style: TextStyle(
+                                      color: VidColors.accentBright,
+                                      fontSize: 12.5,
+                                      fontWeight: focused ? FontWeight.w800 : FontWeight.w600)),
                             ),
                           ),
                         ],
@@ -412,11 +458,16 @@ class _LoginPageState extends State<LoginPage> {
                       if (_lanServers.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         for (final s in _lanServers)
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
+                          VinFocusable(
                             onTap: () => _useLanServer(s),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                            builder: (context, focused) => Container(
+                              margin: const EdgeInsets.only(bottom: 4),
+                              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                color: focused ? VidColors.accentBright.withValues(alpha: 0.14) : Colors.transparent,
+                                border: focused ? Border.all(color: VidColors.accentBright, width: 1.5) : null,
+                              ),
                               child: Row(
                                 children: [
                                   Icon(Icons.dns_rounded, size: 18, color: VidColors.accentBright),
@@ -468,6 +519,8 @@ class _LoginPageState extends State<LoginPage> {
                   VinPrimaryButton(
                     label: _mode == 'login' ? '登录并同步' : '注册并登录',
                     busy: _busy,
+                    focusNode: _primaryNode,
+                    autofocus: widget.state.isTv,
                     onTap: _busy ? null : _submit,
                   ),
                 ],
@@ -518,6 +571,8 @@ class _LoginPageState extends State<LoginPage> {
           label: _starting ? '正在生成…' : '生成配对二维码',
           icon: Icons.qr_code_2_rounded,
           busy: _starting,
+          focusNode: _primaryNode,
+          autofocus: widget.state.isTv,
           onTap: _starting ? null : _startPairing,
         ),
         if (_pairError != null) ...[
@@ -602,6 +657,8 @@ class _LoginPageState extends State<LoginPage> {
           Expanded(
             child: VinGhostButton(
               label: '重新生成',
+              focusNode: _pairRegenNode,
+              autofocus: widget.state.isTv,
               onTap: _starting ? null : _startPairing,
             ),
           ),
