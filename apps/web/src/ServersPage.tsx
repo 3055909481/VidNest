@@ -455,9 +455,15 @@ export default function ServersPage(props: {
                     </div>
                   ) : null}
                   <div className="foot">
-                    <span className="srv-type-time">{serverSpecOf(s.kind).label}{s.enabled === false ? ' · 已隐藏' : ''}{!prefs.srvHideWatchTime ? ` · ${watchLabelFor(s.id)}` : ''}</span>
+                    <span className="srv-type-left">
+                      <span className="srv-type-time">{serverSpecOf(s.kind).label}{!prefs.srvHideWatchTime ? ` · ${watchLabelFor(s.id)}` : ''}</span>
+                      {s.enabled === false ? <span className="srv-home-hidden-tag">首页隐藏</span> : null}
+                    </span>
+
                     <span className="srv-corner-mark">
-                      {cat === 'active' ? <i className="dot-live" title="当前启用" /> : cat === 'privacy' ? <span className="srv-privacy-tag">隐私</span> : null}
+                      {cat === 'active'
+                        ? <><span className="srv-active-label">已启用</span><i className="dot-live" title="当前启用" /></>
+                        : cat === 'privacy' ? <span className="srv-privacy-tag">隐私</span> : null}
                     </span>
                   </div>
                 </button>

@@ -387,8 +387,8 @@ test('UI 红线：影视服务器三类卡片背景与右下角标识、···�
   const d = readSrc('desktop.css')
   const app = readSrc('App.tsx')
   assert.ok(srv.includes("cat = s.id === activeId ? 'active' : (s.privacy ? 'privacy' : 'other')"), '卡片应按当前启用/隐私/其他三类分类')
-  assert.ok(srv.includes('<i className="dot-live" title="当前启用" />') && srv.includes('srv-privacy-tag">隐私</span>'), '当前启用右下角小绿点、隐私右下角隐私文字标签')
-  assert.ok(srv.includes('cat-other') || srv.includes("cat === 'active' ? <i"), '其他类别右下角不显示标识')
+  assert.ok(srv.includes('title="当前启用"') && srv.includes('srv-privacy-tag">隐私</span>'), '当前启用右下角小绿点、隐私右下角隐私文字标签')
+  assert.ok(srv.includes('cat-${cat}') && srv.includes('srv-privacy-tag">隐私</span> : null'), '其他类别右下角不显示标识')
   for (const label of ['获取云端影视服务器', '刷新详情数据', '隐藏观看时间', '隐藏隐私服务器']) {
     assert.ok(srv.includes(label), `右上角菜单应包含「${label}」`)
   }
@@ -426,7 +426,7 @@ test('UI 红线：三分类颜色对调（启用深墨绿/隐私深灰/其他蓝
   assert.ok(/\.vh-server-card\.cat-privacy \{\s*background: #25272b !important;/.test(lastBlock), '隐私应为深灰背景')
   assert.ok(/\.vh-server-card\.cat-other \{\s*background: linear-gradient\(150deg, #424f56 0%, #303b41 100%\) !important;/.test(lastBlock), '其他应为蓝灰背景')
   assert.ok(lastBlock.includes('opacity: 1 !important;'), '三分类卡片须固定 opacity:1 覆盖 disabled 半透明')
-  assert.ok(srv.includes("s.enabled === false ? ' · 已隐藏' : ''"), '底色统一后已隐藏卡片仍需显示文字标识')
+  assert.ok(srv.includes('srv-home-hidden-tag'), '底色统一后已隐藏卡片仍需显示「首页隐藏」标识')
 })
 
 test('UI 红线：PR #34 审核修复——保留 Chapters 章节字段、导入计数器支持多机并行、合并只替换当前服务器不互相回滚', () => {
@@ -436,4 +436,12 @@ test('UI 红线：PR #34 审核修复——保留 Chapters 章节字段、导入
   assert.ok(app.includes('const importing = useRef(0)') && app.includes('importing.current += 1') && app.includes('importing.current = Math.max(0, importing.current - 1)'), 'importing 应为计数器，并行多台刷新时不能提前归零')
   assert.ok(app.includes('x.sourceId !== `server:${ms.id}`') && app.includes('mergedOut.items.filter((x) => x.sourceId === `server:${ms.id}`)'), '服务器合并只替换自身来源条目，防止并行刷新互相回滚')
   assert.ok(app.includes('if (importing.current > 0) return // 已有导入在跑，切源直接浏览本地缓存，不并发抢锁也不误报失败'), '切源指纹检查在其他导入进行中应静默跳过')
+})
+
+test('UI 红线：当前启用右下角恢复「已启用 + 小绿点」，首页隐藏服务器额外显示「首页隐藏」小标签且背景逻辑不变', () => {
+  const srv = readSrc('ServersPage.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(srv.includes('className="srv-active-label">已启用</span>') && srv.includes('className="dot-live"'), '启用卡片右下角应为「已启用」文字加小绿点')
+  assert.ok(srv.includes("s.enabled === false ? <span className=\"srv-home-hidden-tag\">首页隐藏</span> : null"), 'enabled=false 卡片应显示首页隐藏小标签')
+  assert.ok(d.includes('.srv-home-hidden-tag') && d.includes('.srv-active-label'), '应有对应小标签样式')
 })
