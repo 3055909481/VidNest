@@ -2902,6 +2902,12 @@
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
   border-bottom-color: transparent !important; border-bottom-width: 0 !important;
 }
+/* 浅色主题下滚态保持浅色毛玻璃：上面的深色统一终态规则含 [data-scrolled="1"]，特异度高于通用浅色 .topbar 规则，
+   不加这条会被覆盖成黑色渐变 */
+:root[data-platform="desktop"][data-theme="light"] .topbar[data-tab="home"][data-scrolled="1"] {
+  background: rgba(250, 251, 253, .94) !important;
+  backdrop-filter: blur(20px) saturate(150%) !important; -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
+}
 
 /* ==========================================================================
    详情页背景无割裂修正：背景图与单层渐变遮罩收在 .vd-hero 框内（inset:0 严格同高同宽），

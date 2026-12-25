@@ -237,6 +237,7 @@ test('UI 红线：Windows 首页下滚隐藏顶栏并释放焦点，保留鼠标
   assert.ok(d.includes('button:focus:not(:focus-visible)'), '鼠标点击不出粗焦点框的修复必须保留')
   assert.ok(d.includes(':root[data-platform="desktop"] .topbar[data-tab="home"][data-scrolled="1"]'), '首页顶栏 scrolled=1 也须命中统一透明渐变规则')
   assert.ok(d.includes('border-bottom: 0 !important; border-bottom-width: 0 !important;'), '首页顶栏各滚动状态都不得出现 1px 下边框细线')
+  assert.ok(d.includes(':root[data-platform="desktop"][data-theme="light"] .topbar[data-tab="home"][data-scrolled="1"]'), '浅色主题首页下滚顶栏须保持浅色毛玻璃，不能被深色统一终态规则按特异度覆盖')
   assert.ok(app.includes('categoryTiles.map((row) =>'), '媒体库磁贴区必须渲染过滤后的 categoryTiles 而非混入 genres 的 categoryRows')
   assert.ok(!app.includes('categoryRows.slice(0, 18).map'), '磁贴区不得直接切 categoryRows 前 18 条导致剧情/动作类型混入')
 })
