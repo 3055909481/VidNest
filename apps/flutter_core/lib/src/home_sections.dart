@@ -164,7 +164,7 @@ List<GenreRow> _buildTagRows(List<LibraryItem> all, int maxRows) {
 }
 
 /// 分类行（对齐 VidHub）：
-/// - 媒体库 ≥ 2 个：一库一行，按库顺序；
+/// - 媒体库 ≥ 2 个：媒体库分类在前，genres 类型分类并存（排除与库名同名项）；
 /// - 否则标签 ≥ 2 类：按标签分行；
 /// - 否则回退真实 genres（动画 / 纪录片 / 剧情…），最后「电影 / 电视剧」。
 /// 返回的 items 为该分类全量（已去重、按质量排序），展示层自行截断。
@@ -186,6 +186,7 @@ List<GenreRow> buildCategoryRows(Iterable<LibraryItem> source, {int maxRows = 24
     if (prev == null || ord < prev) libOrder[lib] = ord;
   }
   if (libItems.length >= 2) {
+    // 媒体库分类与 genres 类型分类并存（与 Web homeMix.buildCategoryRows 一致）：库入口在前，类型分类紧随其后
     final rows = libItems.entries.map((e) {
       final list = e.value.values.toList()..sort(_cmpQuality);
       return MapEntry(e.key, list);
@@ -195,8 +196,12 @@ List<GenreRow> buildCategoryRows(Iterable<LibraryItem> source, {int maxRows = 24
         final c = oa.compareTo(ob);
         return c != 0 ? c : b.value.length.compareTo(a.value.length);
       });
-    final limited = maxRows > 0 && rows.length > maxRows ? rows.sublist(0, maxRows) : rows;
-    return limited.map((e) => GenreRow(e.key, e.value, source: 'library')).toList();
+    final libNames = rows.map((e) => e.key).toSet();
+    final libLimited = rows.length > 12 ? rows.sublist(0, 12) : rows;
+    final libPart = libLimited.map((e) => GenreRow(e.key, e.value, source: 'library')).toList();
+    final gRows = buildGenreRows(all, maxRows: maxRows).where((r) => !libNames.contains(r.name)).toList();
+    final genrePart = (maxRows > 0 && gRows.length > maxRows) ? gRows.sublist(0, maxRows) : gRows;
+    return [...libPart, ...genrePart];
   }
   final tagRows = _buildTagRows(all, maxRows);
   if (tagRows.length >= 2) return tagRows;

@@ -418,11 +418,22 @@ test('UI 红线：PR #29/#30/#31 审核修复——memo 不忽略 sectionItems�
   assert.ok(srv.includes('return firstEnabled ? firstEnabled.id : \'\''), '全部服务器停用时不得伪造「当前启用」高亮卡片')
 })
 
-test('UI 红线：三分类颜色对调（启用深墨绿/隐私深灰/其他蓝灰）且禁用态不透明度为 1 不出现第四种子暗色卡片', () => {
+test('UI 红线：三分类颜色对调（启用深墨绿/隐私深灰/其他蓝灰）且禁用态不透明度为 1 但保留已隐藏标识', () => {
   const d = readSrc('desktop.css')
-  const tail = d.slice(d.lastIndexOf('.vh-server-card.cat-active {\n  background: linear-gradient(150deg, #1d3526'))
-  assert.ok(tail.includes('.vh-server-card.cat-active {\n  background: linear-gradient(150deg, #1d3526 0%, #14261b 100%) !important;'), '启用应为深墨绿背景')
-  assert.ok(tail.includes('.vh-server-card.cat-privacy {\n  background: #25272b !important;'), '隐私应为深灰背景')
-  assert.ok(tail.includes('.vh-server-card.cat-other {\n  background: linear-gradient(150deg, #424f56 0%, #303b41 100%) !important;'), '其他应为蓝灰背景')
-  assert.ok(tail.includes('opacity: 1 !important;'), '三分类卡片须固定 opacity:1 覆盖 disabled 半透明')
+  const srv = readSrc('ServersPage.tsx')
+  const lastBlock = d.slice(d.lastIndexOf('.vh-server-card.cat-active {'))
+  assert.ok(/\.vh-server-card\.cat-active \{\s*background: linear-gradient\(150deg, #1d3526 0%, #14261b 100%\) !important;/.test(lastBlock), '启用应为深墨绿背景')
+  assert.ok(/\.vh-server-card\.cat-privacy \{\s*background: #25272b !important;/.test(lastBlock), '隐私应为深灰背景')
+  assert.ok(/\.vh-server-card\.cat-other \{\s*background: linear-gradient\(150deg, #424f56 0%, #303b41 100%\) !important;/.test(lastBlock), '其他应为蓝灰背景')
+  assert.ok(lastBlock.includes('opacity: 1 !important;'), '三分类卡片须固定 opacity:1 覆盖 disabled 半透明')
+  assert.ok(srv.includes("s.enabled === false ? ' · 已隐藏' : ''"), '底色统一后已隐藏卡片仍需显示文字标识')
+})
+
+test('UI 红线：PR #34 审核修复——保留 Chapters 章节字段、导入计数器支持多机并行、合并只替换当前服务器不互相回滚', () => {
+  const app = readSrc('App.tsx')
+  const conn = readSrc('connectors.ts')
+  assert.ok(conn.includes("Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters'"), '分页 Fields 必须保留 Chapters（embyChapters 读取章节用于播放）')
+  assert.ok(app.includes('const importing = useRef(0)') && app.includes('importing.current += 1') && app.includes('importing.current = Math.max(0, importing.current - 1)'), 'importing 应为计数器，并行多台刷新时不能提前归零')
+  assert.ok(app.includes('x.sourceId !== `server:${ms.id}`') && app.includes('mergedOut.items.filter((x) => x.sourceId === `server:${ms.id}`)'), '服务器合并只替换自身来源条目，防止并行刷新互相回滚')
+  assert.ok(app.includes('if (importing.current > 0) return // 已有导入在跑，切源直接浏览本地缓存，不并发抢锁也不误报失败'), '切源指纹检查在其他导入进行中应静默跳过')
 })

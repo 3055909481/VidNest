@@ -925,7 +925,7 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       }]
     })
   }
-  // 小页（150 条/页）+ 长超时（30 秒）+ 单页失败退避重试：
+  // 分页 + 长超时（30 秒）+ 单页失败退避重试（页大小 PAGE_SIZE 由下方统一设置）：
   // 带 MediaSources/Chapters 的 1000 条大页在公益服上可达 12MB 以上，极易 9 秒超时或触发 503；小页约 1~2MB 秒回，
   // 单页瞬时失败（超时/503/网关 5xx）最多重试 3 次再判失败，确保按 TotalRecordCount 把整库拉完而不中途丢库。
   const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -947,13 +947,13 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
     throw lastErr
   }
   // 兼顾速度与稳定：Limit=500（单页约 4MB / 1.6s，总页数比 150 减少 3.3 倍），
-  // Fields 去掉列表中不使用的重型 Chapters（保留 MediaSources 保证字幕轨与 mediaSourceId 完整可用）。
+  // Fields 保留 MediaSources（字幕轨/mediaSourceId）与 Chapters（embyChapters 章节/片头片尾标记，实测体积占比远小于 MediaSources）。
   const PAGE_SIZE = 500
   const rawItems: EmbyItem[] = []
   for (let page = 0, start = 0; page < 2000; page++) {
     const q = new URLSearchParams({
       Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-      Fields: 'Path,MediaSources,Overview,Genres,Tags', Limit: String(PAGE_SIZE), StartIndex: String(start),
+      Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters', Limit: String(PAGE_SIZE), StartIndex: String(start),
     })
     if (folderId) q.set('ParentId', folderId)
     const data = await fetchPage(q)

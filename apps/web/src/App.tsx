@@ -127,7 +127,8 @@ export default function App() {
   const nameFetched = useRef<Map<string, string>>(new Map())
   const homeKickAt = useRef(0)
   const [cacheBooted, setCacheBooted] = useState(false)
-  const importing = useRef(false)
+  // 导入计数器：支持 3 台服务器并行刷新时准确记录仍在运行的导入数（某台先完成不会把计数提前清零）
+  const importing = useRef(0)
   const cfgRef = useRef(cfg)
   const [serverError, setServerError] = useState('')
   const [importState, setImportState] = useState<ImportState>({ phase: 'idle', step: '', text: '' })
@@ -570,7 +571,7 @@ export default function App() {
     if (importing.current) {
       if (!opts.force) { if (!opts.silent) notify('正在读取中，请稍候…'); return { ok: false, count: 0 } }
     }
-    importing.current = true
+    importing.current += 1
     // 导入前快照：结束时增量 diff 必须与导入前的旧对象比较，才能复用未变旧引用并保留原 addedAt
     const preImportItems = cfgRef.current.library_index
     const silent = !!opts.silent
@@ -643,7 +644,10 @@ export default function App() {
         const st = mergedOut.stats
         deltaInfo = `（新增 ${st.added} · 更新 ${st.updated} · 复用 ${st.reused}${complete && st.removed ? ` · 移除 ${st.removed}` : ''}）`
         update((d) => {
-          d.library_index = mergedOut.items
+          // 只替换本服务器来源条目，保留其它服务器（尤其是 3 台并行时刚完成或刚写入批次）的最新条目，互不覆盖回滚
+          const thisServer = mergedOut.items.filter((x) => x.sourceId === `server:${ms.id}`)
+          const others = d.library_index.filter((x) => x.sourceId !== `server:${ms.id}`)
+          d.library_index = [...others, ...thisServer]
         }, [])
       }
       markMetaSchema(ms.id)
@@ -675,7 +679,7 @@ export default function App() {
       setDiag(appendDiag([{ at: Date.now(), level: 'error', step: silent ? '后台刷新失败' : '导入失败', detail: text }]))
       return { ok: false, count: 0 }
     } finally {
-      importing.current = false
+      importing.current = Math.max(0, importing.current - 1)
     }
   }
 
@@ -777,6 +781,7 @@ export default function App() {
   const fpCheckAtRef = useRef<Record<string, number>>({})
   const fpCheckingRef = useRef<Set<string>>(new Set())
   const checkSourceChanges = (ms: MediaServer) => {
+    if (importing.current > 0) return // 已有导入在跑，切源直接浏览本地缓存，不并发抢锁也不误报失败
     const sid = `server:${ms.id}`
     const hasCached = cfgRef.current.library_index.some((it) => it.sourceId === sid)
     if (!hasCached) {

@@ -449,7 +449,7 @@ void main() {
       expect(heroes.first.id, 'a1');
     });
 
-    test('buildCategoryRows：多媒体库优先按库名分行（VidHub 效果），不展示电影细分类型', () {
+    test('buildCategoryRows：多媒体库名与类型 genres 分类并存展示，不再因多个库吞掉类型分类', () {
       final items = [
         mk('m1', genres: ['喜剧', '动作'], libraryName: '动画电影', libraryOrder: 0),
         mk('m2', genres: ['动作'], libraryName: '动画电影', libraryOrder: 0),
@@ -458,13 +458,15 @@ void main() {
         mk('s2', genres: ['悬疑'], kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', episode: 2, libraryName: '国产剧', libraryOrder: 2),
       ];
       final rows = buildCategoryRows(items);
-      expect(rows.map((r) => r.name).toList(), ['动画电影', '华语电影', '国产剧']);
-      expect(rows.every((r) => r.source == 'library'), isTrue);
+      expect(rows.take(3).map((r) => r.name).toList(), ['动画电影', '华语电影', '国产剧']);
+      expect(rows.take(3).every((r) => r.source == 'library'), isTrue);
       expect(rows[2].items.length, 1);
-      expect(rows.any((r) => ['喜剧', '动作', '剧情', '悬疑'].contains(r.name)), isFalse);
+      final genreNames = rows.where((r) => r.source == 'genre').map((r) => r.name).toSet();
+      expect(genreNames.containsAll(['动作', '悬疑']), isTrue);
       expect(categoryBrowseItems(items, '华语电影', source: 'library').length, 1);
       expect(categoryBrowseItems(items, '国产剧', source: 'library').length, 1);
-      expect(buildCategoryRows(items, maxRows: 2).length, 2);
+      final limited = buildCategoryRows(items, maxRows: 2);
+      expect(limited.where((r) => r.source == 'genre').length <= 2, isTrue);
     });
 
     test('buildCategoryRows：单库 / 无库先回退标签（过滤技术标签）再回退 genres', () {
