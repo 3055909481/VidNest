@@ -16,8 +16,8 @@ bool _vidPlayerInited = false;
 /// 避免在 runApp 之前同步加载数十 MB native 库卡死启动画面。
 void initVidPlayer() {
   if (_vidPlayerInited) return;
-  _vidPlayerInited = true;
   MediaKit.ensureInitialized();
+  _vidPlayerInited = true; // 初始化成功后才置位，失败时下次打开播放器可重试
 }
 
 /// 播放器状态快照（字段命名与旧 VideoPlayerValue 对齐，降低 UI 改动）。

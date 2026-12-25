@@ -8,10 +8,11 @@ import 'package:vidnest_core/vidnest_core.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  initVidPlayer(); // 初始化 media_kit（libmpv）播放内核
   final storage = await openAppStorage();
   final state = VidNestAppState(storage: storage);
   runApp(VidNestApp(state: state));
+  // 与 Android TV 一致：libmpv 原生库体积大，放到首帧后再预热；立即播放时 VidPlayerController.open 会兜底初始化
+  Timer(const Duration(milliseconds: 1500), initVidPlayer);
 }
 
 /// 应用版本：CI 构建时通过 `--dart-define=APP_VERSION=<tag>` 注入（如 1.26.5）；本地开发默认 dev

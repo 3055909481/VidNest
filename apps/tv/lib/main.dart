@@ -337,8 +337,11 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _focusRedirectGuard = false;
         if (!mounted || _tab == 4 || _exitDialogOpen || state.updater.promptVisible) return;
+        // 期间若有新路由（详情页 / 登录页 / 弹窗）入栈，绝不能再把焦点抢回底下的内容/顶栏作用域
+        if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
         final cur = FocusManager.instance.primaryFocus;
-        if (cur == null || cur is FocusScopeNode) _focusScope(targetScope);
+        final stillOurs = cur == null || identical(cur, _contentScope) || identical(cur, _topBarScope);
+        if (stillOurs) _focusScope(targetScope);
       });
     }
   }

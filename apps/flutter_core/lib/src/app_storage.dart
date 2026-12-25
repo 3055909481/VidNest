@@ -83,14 +83,14 @@ class AppStorage {
   }
 
   /// 同一队列串行执行原子写/删（先写 .tmp + flush，再替换目标文件），避免并发写交错
-  Future<void> _enqueueFileOp(Future<void> Function() op) {
+  Future<T> _enqueueFileOp<T>(Future<T> Function() op) {
     final next = _fileQueue.then((_) => op());
-    _fileQueue = next.catchError((_) {});
+    _fileQueue = next.then<void>((_) {}).catchError((_) {});
     return next;
   }
 
-  Future<void> _writeAtomic(String name, String content) => _enqueueFileOp(() async {
-        if (fileDir == null) return;
+  Future<bool> _writeAtomic(String name, String content) => _enqueueFileOp(() async {
+        if (fileDir == null) return false;
         try {
           if (!await fileDir!.exists()) await fileDir!.create(recursive: true);
           final target = _file(name);
@@ -100,7 +100,10 @@ class AppStorage {
             await target.delete();
           }
           await tmp.rename(target.path);
-        } catch (_) {}
+          return true;
+        } catch (_) {
+          return false;
+        }
       });
 
   Future<void> _deleteFile(String name) => _enqueueFileOp(() async {
@@ -152,35 +155,52 @@ class AppStorage {
     final cfg = ClientConfig.fromJson(coreMap);
 
     final libRaw = await _readText(_kLibraryFileName);
+    var libValid = false;
     var migratedNow = false;
     if (libRaw != null && libRaw.isNotEmpty) {
       try {
         cfg.libraryIndex = libRaw.length > 200000
             ? await compute(_decodeLibraryArray, libRaw)
             : _decodeLibraryArray(libRaw);
-      } catch (_) {}
-    } else if (rawLegacyLib is List && rawLegacyLib.isNotEmpty) {
-      // 旧版 SharedPreferences 内嵌 library_index → 迁移到独立文件，并把 kv 里的巨型字段清掉
+        libValid = true;
+      } catch (_) {
+        libValid = false;
+      }
+    }
+    if (!libValid && rawLegacyLib is List && rawLegacyLib.isNotEmpty) {
+      // 旧版 SharedPreferences 内嵌 library_index（或独立库文件损坏但有旧版数据）→ 迁移到独立文件
       cfg.libraryIndex = [
         for (final e in rawLegacyLib)
           if (e is Map) LibraryItem.fromJson(Map<String, dynamic>.from(e)),
       ];
       migratedNow = true;
+    } else if (!libValid && libRaw != null && libRaw.isNotEmpty) {
+      // 独立库文件损坏且无旧版数据可回退：内存置空并安排重写，避免一直读损坏文件
+      cfg.libraryIndex = const [];
+      migratedNow = true;
     }
 
-    // 将 kv 收敛为小配置（去掉巨型 library_index），后续改偏好/令牌只写几 KB XML
-    if (migratedNow || map['library_external'] != true || rawLegacyLib is List && rawLegacyLib.isNotEmpty) {
-      final cleanRaw = jsonEncode(coreMap);
-      await kv.setString(cfgStorageKey, cleanRaw);
-      await _writeAtomic(_kCoreConfigFileName, cleanRaw);
-      if (migratedNow || libRaw == null) {
-        final encoded = cfg.libraryIndex.length > 50
-            ? await compute(_encodeLibraryArray, cfg.libraryIndex)
-            : jsonEncode([for (final it in cfg.libraryIndex) it.toJson()]);
-        await _writeAtomic(_kLibraryFileName, encoded);
+    // 将 kv 收敛为小配置（去掉巨型 library_index），后续改偏好/令牌只写几 KB XML。
+    // 安全顺序：必须先成功写盘 library_index.json，再写核心备份、最后才瘦身 kv；
+    // 否则库文件写入失败时 kv 里的大库已被清掉，下次启动会丢整个媒体库。
+    final needsMigration = migratedNow || map['library_external'] != true || (rawLegacyLib is List && rawLegacyLib.isNotEmpty);
+    if (needsMigration) {
+      final encoded = cfg.libraryIndex.length > 50
+          ? await compute(_encodeLibraryArray, cfg.libraryIndex)
+          : jsonEncode([for (final it in cfg.libraryIndex) it.toJson()]);
+      final libOk = await _writeAtomic(_kLibraryFileName, encoded);
+      if (libOk) {
+        _libraryFileReady = true;
+        final cleanRaw = jsonEncode(coreMap);
+        final coreOk = await _writeAtomic(_kCoreConfigFileName, cleanRaw);
+        if (coreOk) {
+          await kv.setString(cfgStorageKey, cleanRaw);
+        }
+        // 核心备份写失败时保留旧版 kv 不动，下次启动会再次尝试迁移
       }
+    } else if (libValid) {
+      _libraryFileReady = true;
     }
-    _libraryFileReady = true;
     return cfg;
   }
 
@@ -201,17 +221,22 @@ class AppStorage {
       'playback': cfg.playback.map((k, v) => MapEntry(k, v.toJson())),
       'versions': cfg.versions,
     };
-    final smallRaw = jsonEncode(coreMap);
-    await kv.setString(cfgStorageKey, smallRaw);
-    await _writeAtomic(_kCoreConfigFileName, smallRaw);
-
-    if (libraryChanged || !_libraryFileReady) {
-      _libraryFileReady = true;
+    final needLib = libraryChanged || !_libraryFileReady;
+    if (needLib) {
       final libRaw = cfg.libraryIndex.length > 50
           ? await compute(_encodeLibraryArray, cfg.libraryIndex)
           : jsonEncode([for (final it in cfg.libraryIndex) it.toJson()]);
-      await _writeAtomic(_kLibraryFileName, libRaw);
+      // 先落盘媒体库文件再写小配置：库文件写失败且此前尚无有效库文件时，绝不能先把 kv 瘦身成空库
+      final libOk = await _writeAtomic(_kLibraryFileName, libRaw);
+      if (libOk) {
+        _libraryFileReady = true;
+      } else if (!_libraryFileReady) {
+        return;
+      }
     }
+    final smallRaw = jsonEncode(coreMap);
+    await kv.setString(cfgStorageKey, smallRaw);
+    await _writeAtomic(_kCoreConfigFileName, smallRaw);
   }
 
   AuthTokens? _parseTokens(String? raw) {

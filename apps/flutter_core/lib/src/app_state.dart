@@ -36,6 +36,7 @@ class VidNestAppState extends ChangeNotifier {
   String? importStep;
   Timer? _saveTimer;
   Timer? _sessionRetryTimer;
+  Completer<void>? _sessionRetryWaiter;
   Future<void>? _initFuture;
   bool _disposed = false;
 
@@ -68,7 +69,9 @@ class VidNestAppState extends ChangeNotifier {
   Future<void> _doInit() async {
     // 本地配置与令牌读取（大索引文件在后台 isolate 解码），不等待任何网络请求即展示首页
     cfg = await storage.loadConfigAsync();
+    if (_disposed) return;
     final tokens = await storage.loadTokensAsync();
+    if (_disposed) return;
     if (tokens != null) {
       api.tokens = tokens;
       user = storage.loadAuthUser(); // 先用本地缓存账号立即恢复登录态展示，后台再校验/换新
@@ -109,11 +112,13 @@ class VidNestAppState extends ChangeNotifier {
         }
         if (attempt == 0) {
           final c = Completer<void>();
+          _sessionRetryWaiter = c;
           _sessionRetryTimer?.cancel();
           _sessionRetryTimer = Timer(const Duration(seconds: 4), () {
             if (!c.isCompleted) c.complete();
           });
           await c.future;
+          if (identical(_sessionRetryWaiter, c)) _sessionRetryWaiter = null;
           if (_disposed) return;
         }
       }
@@ -348,6 +353,8 @@ class VidNestAppState extends ChangeNotifier {
           for (final r in rows) {
             applyRemoteConfig(cfg, r);
           }
+          // 冲突刷新可能合入远端 library_index；拆分存储后必须显式标记库变更落盘，否则只停留在内存
+          await _persist(libraryChanged: true);
           return await _pushKey(key, retryOnConflict: false);
         } catch (_) {
           return false;
@@ -701,6 +708,8 @@ class VidNestAppState extends ChangeNotifier {
     _disposed = true;
     _saveTimer?.cancel();
     _sessionRetryTimer?.cancel();
+    final waiter = _sessionRetryWaiter;
+    if (waiter != null && !waiter.isCompleted) waiter.complete();
     updater.dispose();
     super.dispose();
   }

@@ -195,4 +195,102 @@ void main() {
     expect(st2.loggedIn, isFalse);
     st2.dispose();
   });
+
+  test('审核回归：迁移时媒体库文件写入失败绝不先瘦身 kv（不丢库），恢复可写后补写成功', () async {
+    final dir = Directory('${Directory.current.path}${Platform.pathSeparator}.test_migfail_${DateTime.now().microsecondsSinceEpoch}');
+    await dir.create(recursive: true);
+    try {
+      // 用同名目录占住 library_index.json，使原子重命名必然失败
+      final blocker = Directory('${dir.path}${Platform.pathSeparator}library_index.json');
+      await blocker.create(recursive: true);
+
+      final mem = MemoryStore();
+      final legacyCfg = ClientConfig(
+        libraryIndex: [
+          for (var i = 0; i < 3; i++)
+            LibraryItem(id: 'm-$i', sourceId: 'server:ms1', path: '/m$i.mkv', name: '$i.mkv', title: '片$i', kind: 'movie'),
+        ],
+      );
+      await mem.setString(cfgStorageKey, jsonEncode(legacyCfg.toJson()));
+
+      final storage = AppStorage(mem, fileDir: dir);
+      final loaded = await storage.loadConfigAsync();
+      expect(loaded.libraryIndex.length, 3, reason: '内存仍应读到旧版完整媒体库');
+      final kvRaw = mem.getString(cfgStorageKey)!;
+      final kvMap = jsonDecode(kvRaw) as Map<String, dynamic>;
+      expect((kvMap['library_index'] as List).length, 3, reason: '库文件写入失败时不得清掉 kv 里的旧库');
+      expect(kvMap['library_external'], isNot(true), reason: '迁移未完成前不得把 kv 标记为外置空库');
+
+      // 未就绪状态保存偏好：库文件仍写失败时不能把 kv 改成空库
+      await storage.saveConfig(loaded, libraryChanged: false);
+      final kvMap2 = jsonDecode(mem.getString(cfgStorageKey)!) as Map<String, dynamic>;
+      expect((kvMap2['library_index'] as List).length, 3, reason: '库文件从未落盘成功前保存小配置也不得丢失媒体库');
+
+      // 移除阻碍后可写：补写库文件并正常瘦身 kv
+      await blocker.delete();
+      loaded.preferences.seekSeconds = 12;
+      await storage.saveConfig(loaded, libraryChanged: true);
+      expect(File('${dir.path}${Platform.pathSeparator}library_index.json').existsSync(), isTrue);
+      final reload = AppStorage(mem, fileDir: dir);
+      final cfg2 = await reload.loadConfigAsync();
+      expect(cfg2.libraryIndex.length, 3);
+      expect(cfg2.preferences.seekSeconds, 12);
+    } finally {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    }
+  });
+
+  test('审核回归：独立库文件损坏时从旧版内嵌库恢复并重写，不静默丢库', () async {
+    final dir = Directory('${Directory.current.path}${Platform.pathSeparator}.test_corrupt_${DateTime.now().microsecondsSinceEpoch}');
+    await dir.create(recursive: true);
+    try {
+      File('${dir.path}${Platform.pathSeparator}library_index.json').writeAsStringSync('{not valid json');
+      final mem = MemoryStore();
+      final legacyCfg = ClientConfig(
+        libraryIndex: [
+          for (var i = 0; i < 2; i++)
+            LibraryItem(id: 'c-$i', sourceId: 'server:ms1', path: '/c$i.mkv', name: '$i.mkv', title: '恢复$i', kind: 'movie'),
+        ],
+      );
+      await mem.setString(cfgStorageKey, jsonEncode(legacyCfg.toJson()));
+      final storage = AppStorage(mem, fileDir: dir);
+      final loaded = await storage.loadConfigAsync();
+      expect(loaded.libraryIndex.length, 2, reason: '损坏库文件应回退旧版内嵌库恢复');
+      final fresh = AppStorage(mem, fileDir: dir);
+      expect((await fresh.loadConfigAsync()).libraryIndex.length, 2, reason: '恢复后重写有效库文件，重启不再丢');
+    } finally {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    }
+  });
+
+  test('审核回归：云端 409 冲突拉回远端媒体库后必须落盘，不能只停留在内存', () async {
+    final mem = MemoryStore();
+    final storage = AppStorage(mem);
+    var putCount = 0;
+    final remoteItem = LibraryItem(id: 'remote-1', sourceId: 'server:ms9', path: '/r.mkv', name: 'r.mkv', title: '远端影片', kind: 'movie').toJson();
+    final client = MockClient((req) async {
+      if (req.method == 'GET' && req.url.path.endsWith('/api/config')) {
+        return http.Response.bytes(utf8.encode(jsonEncode({
+          'items': [
+            {'key': 'library_index', 'version': 5, 'payload': {'items': [remoteItem]}},
+          ],
+        })), 200, headers: {'content-type': 'application/json'});
+      }
+      if (req.method == 'PUT' && req.url.path.endsWith('/api/config/preferences')) {
+        putCount++;
+        if (putCount == 1) return http.Response(jsonEncode({'error': 'conflict'}), 409);
+        return http.Response(jsonEncode({'version': 3}), 200);
+      }
+      return http.Response('{}', 200);
+    });
+    final state = VidNestAppState(storage: storage, api: VidNestApi(client: client));
+    state.api.tokens = AuthTokens(access: 'a', refresh: 'r');
+    state.user = const AuthUser(id: 'u1', username: 'alice', role: 'member');
+    final ok = await state.pushCloud(['preferences']);
+    expect(ok, isTrue);
+    expect(state.cfg.libraryIndex.any((x) => x.id == 'remote-1'), isTrue);
+    // 重启后（仅从持久化加载）远端媒体库仍在
+    final persisted = storage.loadConfig();
+    expect(persisted.libraryIndex.any((x) => x.id == 'remote-1'), isTrue, reason: '冲突合并后的远端媒体库必须写入持久化');
+  });
 }
