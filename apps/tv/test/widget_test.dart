@@ -33,6 +33,8 @@ void main() {
     await tester.tap(find.byIcon(Icons.settings_outlined).first);
     await tester.pumpAndSettle();
     expect(find.text('登录以跨设备同步'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('清理媒体库缓存'), 120.0, scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)));
+    await tester.pumpAndSettle();
     expect(find.text('清理媒体库缓存'), findsOneWidget);
   });
 }

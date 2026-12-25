@@ -520,7 +520,7 @@ class VidNestAppState extends ChangeNotifier {
     cfg.playback[itemId] = cur.copyWith(
       positionMs: positionMs < 0 ? 0 : positionMs,
       durationMs: durationMs < 0 ? 0 : durationMs,
-      played: played ?? (durationMs > 0 && positionMs / durationMs > 0.95 ? true : cur.played),
+      played: played ?? (cfg.preferences.autoMarkPlayed && durationMs > 0 && positionMs / durationMs > 0.95 ? true : cur.played),
     );
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 1200), () {

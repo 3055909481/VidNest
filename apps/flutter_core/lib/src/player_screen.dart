@@ -39,7 +39,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _speed = (widget.state.cfg.preferences.rate).clamp(0.5, 3.0).toDouble();
+    final prefs = widget.state.cfg.preferences;
+    _speed = prefs.rememberRate ? (prefs.rate).clamp(0.5, 3.0).toDouble() : 1.0;
     _enterImmersive();
     _init();
   }
@@ -71,7 +72,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       final ticket = await widget.state.resolveTicket(widget.item);
       final saved = widget.state.cfg.playback[widget.item.id];
-      final startMs = saved?.positionMs ?? 0;
+      final startMs = widget.state.cfg.preferences.resumeMode == 'start' ? 0 : (saved?.positionMs ?? 0);
       // media_kit（libmpv）内核：支持 MKV/HEVC/AC3/DTS 等格式，续播起点直接交给内核
       final controller = await VidPlayerController.open(
         ticket.url,
@@ -135,7 +136,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       widget.item.id,
       v.position.inMilliseconds,
       v.duration.inMilliseconds,
-      played: _completedHandled || v.position.inMilliseconds / v.duration.inMilliseconds > 0.95,
+      played: _completedHandled || (widget.state.cfg.preferences.autoMarkPlayed && v.position.inMilliseconds / v.duration.inMilliseconds > 0.95),
     );
   }
 
@@ -156,7 +157,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _scheduleHide() {
     _hideTimer?.cancel();
     if (widget.tvMode) {
-      _hideTimer = Timer(const Duration(seconds: 5), () {
+      final sec = widget.state.cfg.preferences.controlsHideSec.clamp(2, 30);
+      _hideTimer = Timer(Duration(seconds: sec), () {
         if (mounted && (_controller?.value.isPlaying ?? false)) setState(() => _controls = false);
       });
     } else {
@@ -195,21 +197,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _showControls();
   }
 
+  int get _seekStep => widget.state.cfg.preferences.seekSeconds.clamp(1, 120);
+
   void _cycleSpeed() {
     const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
     final idx = speeds.indexOf(_speed);
     final next = speeds[(idx + 1) % speeds.length];
     setState(() => _speed = next);
     _controller?.setPlaybackSpeed(next);
+    if (widget.state.cfg.preferences.rememberRate) {
+      unawaited(widget.state.updatePreferences((p) => p.rate = next));
+    }
     _showControls();
   }
 
   void _onDoubleTap(TapDownDetails d, double width) {
     final x = d.localPosition.dx / width;
     if (x < 0.32) {
-      _seekRelative(-10);
+      _seekRelative(-_seekStep);
     } else if (x > 0.68) {
-      _seekRelative(10);
+      _seekRelative(_seekStep);
     } else {
       _togglePlay();
     }
@@ -223,11 +230,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.mediaRewind) {
-      _seekRelative(-10);
+      _seekRelative(-_seekStep);
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.mediaFastForward) {
-      _seekRelative(10);
+      _seekRelative(_seekStep);
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.arrowUp) {
@@ -488,7 +495,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       ),
                                     ),
                                   ),
-                                  Text(formatClock(durMs),
+                                  Text(
+                                      widget.state.cfg.preferences.showRemainingTime
+                                          ? '-${formatClock(((durMs - posMs) > 0 ? (durMs - posMs) : 0).toInt())}'
+                                          : formatClock(durMs),
                                       style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()])),
                                 ],
                               ),
@@ -496,8 +506,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               Row(
                                 children: [
                                   _playerButton(v.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, _togglePlay, size: 28),
-                                  _playerButton(Icons.replay_10_rounded, () => _seekRelative(-10)),
-                                  _playerButton(Icons.forward_10_rounded, () => _seekRelative(10)),
+                                  _playerButton(Icons.replay_10_rounded, () => _seekRelative(-_seekStep)),
+                                  _playerButton(Icons.forward_10_rounded, () => _seekRelative(_seekStep)),
                                   const Spacer(),
                                   _speedChip(),
                                   const SizedBox(width: 6),

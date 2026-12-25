@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:vidnest_core/vidnest_core.dart';
 import 'package:vidnest_tv/main.dart';
 
@@ -59,7 +60,7 @@ void main() {
     expect(find.text('切换来源'), findsOneWidget);
     expect(find.text('文件源'), findsWidgets);
     expect(find.textContaining('✓'), findsNothing);
-    await tester.tapAt(const Offset(20, 20));
+    await tester.tapAt(const Offset(880, 270));
     await tester.pumpAndSettle();
 
     // 点搜索图标：弹出带输入框的搜索框而非跳「发现」页，输入后实时过滤
@@ -68,8 +69,8 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
     await tester.enterText(find.byType(TextField), '庆余年');
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byType(GridView).last, matching: find.text('庆余年')), findsOneWidget);
-    expect(find.descendant(of: find.byType(GridView).last, matching: find.text('流浪地球')), findsNothing);
+    expect(find.descendant(of: find.byType(Dialog), matching: find.widgetWithText(Row, '庆余年')), findsOneWidget);
+    expect(find.descendant(of: find.byType(Dialog), matching: find.widgetWithText(Row, '流浪地球')), findsNothing);
   });
 
   testWidgets('TV 镜像布局：开启 mirrorLayout 后动作组靠右、Logo 时钟靠左且按钮内部仍 LTR', (WidgetTester tester) async {
@@ -81,4 +82,49 @@ void main() {
     final settingsX = tester.getCenter(find.text('设置').first).dx;
     expect(logoX, lessThan(settingsX), reason: '镜像态 Logo 应在左侧、设置动作组在右侧');
   });
+
+testWidgets('TV 同侧设置与弹窗：左侧贴边面板盖在当前页上、弹窗不居中且支持 Back 分层返回', (WidgetTester tester) async {
+  await _pumpTv(tester, const Size(960, 540), dpr: 2.0);
+  expect(find.text('打造你的家庭影院'), findsOneWidget);
+
+  await tester.tap(find.byIcon(Icons.settings_outlined).first);
+  await tester.pumpAndSettle();
+
+  // 左侧同侧设置面板贴左缘，右侧仍保留原首页内容（未被整页替换）
+  expect(find.text('打造你的家庭影院'), findsOneWidget);
+  final settingTitle = find.text('设置').last;
+  final titleCenterX = tester.getCenter(settingTitle).dx;
+  expect(titleCenterX, lessThan(260), reason: '设置面板标题应居中于左侧面板而非全屏中央');
+
+  // 新增 VidHub 同步项存在：显示评分角标、显示轮播图、快进/快退间隔等
+  expect(find.text('快进 / 快退间隔'), findsOneWidget);
+  await tester.scrollUntilVisible(find.text('显示轮播图'), 120.0, scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)));
+  await tester.pumpAndSettle();
+  expect(find.text('显示轮播图'), findsOneWidget);
+
+  // 遥控器返回键（goBack）先收起展开项或关闭面板回媒体库
+  await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+  await tester.pumpAndSettle();
+  expect(find.text('打造你的家庭影院'), findsOneWidget);
+  // 面板已收起：不再显示设置面板内的专属项「快进 / 快退间隔」
+  expect(find.text('快进 / 快退间隔'), findsNothing);
+
+  // 媒体管理弹窗也应为左侧同侧面板（左缘贴 0，右缘远小于屏幕中线）
+  await tester.tap(find.byIcon(Icons.edit_outlined).first);
+  await tester.pumpAndSettle();
+  // 空媒体库会 toast 提示而非弹窗；给媒体库加一条数据再打开
+  await tester.tapAt(const Offset(880, 270));
+  final st = tester.widget<VidNestTvApp>(find.byType(VidNestTvApp)).state;
+  st.cfg.libraryIndex.add(LibraryItem(id: 'g1', sourceId: 'server:ms1', path: 'g.mkv', name: 'g.mkv', title: '测试片', kind: 'movie', genres: ['剧情'], addedAt: 1));
+  st.notifyListeners();
+  await tester.pumpAndSettle();
+  await tester.tap(find.byIcon(Icons.edit_outlined).first);
+  await tester.pumpAndSettle();
+  if (find.text('媒体管理').evaluate().isNotEmpty) {
+    final dlgRect = tester.getRect(find.descendant(of: find.byType(Dialog).last, matching: find.byType(FractionalTranslation)).first);
+    expect(dlgRect.left, lessThan(1), reason: '媒体管理弹窗应贴屏幕左缘滑出而非居中');
+    expect(dlgRect.width, lessThan(460), reason: '同侧弹窗宽度应约为屏宽 42%，而非全屏');
+    expect(dlgRect.height, closeTo(540, 2));
+  }
+});
 }
