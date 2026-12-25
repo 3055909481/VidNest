@@ -85,7 +85,11 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun isImeShown(imm: InputMethodManager): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) imm.isInputMethodShown else imm.isActive
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+        } else {
+            imm.isAcceptingText
+        }
 
     private fun findFlutterView(view: android.view.View): android.view.View? {
         if (view.javaClass.name == "io.flutter.embedding.android.FlutterView") return view
