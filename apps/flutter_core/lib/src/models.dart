@@ -118,6 +118,7 @@ class MediaServer {
   String? icon;
   Map<String, dynamic>? adapter;
   int addedAt;
+  bool privacy; // 隐私服务器标记（与 Web 端 privacy 字段互通）
 
   MediaServer({
     required this.id,
@@ -138,6 +139,7 @@ class MediaServer {
     this.icon,
     this.adapter,
     int? addedAt,
+    this.privacy = false,
   }) : addedAt = addedAt ?? DateTime.now().millisecondsSinceEpoch;
 
   factory MediaServer.fromJson(Map<String, dynamic> j) => MediaServer(
@@ -159,6 +161,7 @@ class MediaServer {
         icon: j['icon'] == null ? null : str(j['icon']),
         adapter: j['adapter'] is Map ? Map<String, dynamic>.from(j['adapter'] as Map) : null,
         addedAt: asInt(j['addedAt']),
+        privacy: asBool(j['privacy'], false),
       );
 
   Map<String, dynamic> toJson() => {
@@ -180,6 +183,7 @@ class MediaServer {
         if (icon != null && icon!.isNotEmpty) 'icon': icon,
         if (adapter != null) 'adapter': adapter,
         'addedAt': addedAt,
+        'privacy': privacy,
       };
 
   MediaServer copyWith({
@@ -201,6 +205,7 @@ class MediaServer {
     String? icon,
     Map<String, dynamic>? adapter,
     int? addedAt,
+    bool? privacy,
   }) =>
       MediaServer(
         id: id ?? this.id,
@@ -221,6 +226,7 @@ class MediaServer {
         icon: icon ?? this.icon,
         adapter: adapter ?? this.adapter,
         addedAt: addedAt ?? this.addedAt,
+        privacy: privacy ?? this.privacy,
       );
 }
 
@@ -394,6 +400,11 @@ class Preferences {
   bool autoMarkPlayed; // 播放超过 95% 后自动标记为已观看
   bool showRemainingTime; // 进度条右侧显示剩余时间（false = 视频总时长）
   int controlsHideSec; // 自动隐藏播放控制面板秒数（TV）
+  // 影视服务器列表界面开关（与 Web 端字段同名互通）
+  bool srvViewDetail; // 详细模式（false 为简洁模式）
+  bool srvHideWatchTime; // 隐藏观看时间
+  bool srvHidePrivacy; // 隐藏隐私服务器
+  String sourceFilter; // 当前启用的来源（'server:<id>' 为指定服务器，与 Web 端互通）
 
   Preferences({
     this.theme = 'dark',
@@ -414,6 +425,10 @@ class Preferences {
     this.autoMarkPlayed = true,
     this.showRemainingTime = false,
     this.controlsHideSec = 5,
+    this.srvViewDetail = true,
+    this.srvHideWatchTime = false,
+    this.srvHidePrivacy = false,
+    this.sourceFilter = '',
   });
 
   factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
@@ -435,6 +450,10 @@ class Preferences {
         autoMarkPlayed: asBool(j['autoMarkPlayed'], true),
         showRemainingTime: asBool(j['showRemainingTime'], false),
         controlsHideSec: asInt(j['controlsHideSec'], 5),
+        srvViewDetail: asBool(j['srvViewDetail'], true),
+        srvHideWatchTime: asBool(j['srvHideWatchTime'], false),
+        srvHidePrivacy: asBool(j['srvHidePrivacy'], false),
+        sourceFilter: str(j['sourceFilter'], ''),
       );
 
   Map<String, dynamic> toJson() => {
@@ -456,6 +475,10 @@ class Preferences {
         'autoMarkPlayed': autoMarkPlayed,
         'showRemainingTime': showRemainingTime,
         'controlsHideSec': controlsHideSec,
+        'srvViewDetail': srvViewDetail,
+        'srvHideWatchTime': srvHideWatchTime,
+        'srvHidePrivacy': srvHidePrivacy,
+        'sourceFilter': sourceFilter,
       };
 }
 
@@ -464,12 +487,14 @@ class PlaybackEntry {
   int durationMs;
   bool played;
   bool favorite;
+  int updatedAt; // 最近播放/更新毫秒时间戳，用于计算「x天前」观看时间
 
   PlaybackEntry({
     this.positionMs = 0,
     this.durationMs = 0,
     this.played = false,
     this.favorite = false,
+    this.updatedAt = 0,
   });
 
   factory PlaybackEntry.fromJson(Map<String, dynamic> j) => PlaybackEntry(
@@ -477,6 +502,7 @@ class PlaybackEntry {
         durationMs: asInt(j['durationMs']),
         played: asBool(j['played']),
         favorite: asBool(j['favorite']),
+        updatedAt: asInt(j['updatedAt']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -484,13 +510,15 @@ class PlaybackEntry {
         'durationMs': durationMs,
         'played': played,
         'favorite': favorite,
+        'updatedAt': updatedAt,
       };
 
-  PlaybackEntry copyWith({int? positionMs, int? durationMs, bool? played, bool? favorite}) => PlaybackEntry(
+  PlaybackEntry copyWith({int? positionMs, int? durationMs, bool? played, bool? favorite, int? updatedAt}) => PlaybackEntry(
         positionMs: positionMs ?? this.positionMs,
         durationMs: durationMs ?? this.durationMs,
         played: played ?? this.played,
         favorite: favorite ?? this.favorite,
+        updatedAt: updatedAt ?? this.updatedAt,
       );
 
   double get progress => durationMs > 0 ? (positionMs / durationMs).clamp(0, 1).toDouble() : 0;
