@@ -1061,7 +1061,7 @@ export default function App() {
 
 
       {detail && (
-        <DetailView item={detail} items={items} playback={playback} onClose={() => setDetail(null)}
+        <DetailView item={detail} items={cfg.library_index} playback={playback} onClose={() => setDetail(null)}
           onPlay={() => void startPlay(detail)} onPlayItem={(it) => { void startPlay(it) }} onOpen={setDetail}
           notify={notify}
           onMark={(played) => update((d) => {
@@ -1075,7 +1075,7 @@ export default function App() {
       )}
       {player && (
         <PlayerView state={player} rate={cfg.preferences.rate} onClose={() => setPlayer(null)}
-          items={items} notify={notify} autoSkipIntro={cfg.preferences.autoSkipIntro}
+          items={cfg.library_index} notify={notify} autoSkipIntro={cfg.preferences.autoSkipIntro}
           preferEngine={cfg.preferences.playerEngine === 'html5' ? 'html5' : 'auto'}
           onSwitch={(it) => { void startPlay(it); setDetail(null) }}
           onDownload={() => { enqueueDownload({ itemId: player.itemId, title: player.title, url: player.url }); notify('已加入下载队列，可在 设置 → 下载 查看') }}
@@ -1715,10 +1715,10 @@ function DetailView(props: {
 
   return (
     <div className="overlay detail-overlay vh-detail vd-root">
-      <div className="vh-detail-bg vd-bg" style={{ backgroundImage: `url(${backdropOf(item)})` }} />
-      <div className="vd-scrim" aria-hidden="true" />
       <div className="vh-detail-scroll vd-scroll">
         <div className="vh-detail-hero vd-hero">
+          <div className="vh-detail-bg vd-bg" style={{ backgroundImage: `url(${backdropOf(item)})` }} />
+          <div className="vd-scrim" aria-hidden="true" />
           <div className="vh-detail-top vd-top">
             <button type="button" className="vd-top-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">‹</button>
             <span className="vh-spacer" />
