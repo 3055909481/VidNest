@@ -963,3 +963,37 @@ export function serverPlayUrl(ms: MediaServer, token: string, itemId: string): s
 }
 
 export const CORS_NOTE = '浏览器直连第三方服务可能被 CORS 拦截；遇到连接失败会自动切换同源连接桥（仅转发目录/登录请求，不存放媒体）。原生协议请用 Windows / Android / Android TV 客户端。'
+
+/**
+ * 轻量库变更指纹（不拉全量列表，只发 1~2 个几 KB 请求）：
+ * - Emby/Jellyfin：拉取 IncludeItemTypes=Movie,Episode 的总数 TotalRecordCount + 最新 DateCreated + 最新 DateLastSaved；
+ * - Plex：各分区的 (key, updatedAt) 摘要；
+ * - 自定义适配器或不支持时返回 null（上层回退原缓存/手动刷新逻辑，绝不误判跳过）。
+ */
+export async function probeServerFingerprint(ms: MediaServer, token?: string): Promise<string | null> {
+  try {
+    if (isCustomAdapter(ms)) return null
+    if (isPlex(ms)) {
+      const tk = token || ms.token || ''
+      const r = await serverCall(ms, '/library/sections', tk)
+      const dirs = (r.json()?.MediaContainer?.Directory ?? []) as Array<{ key?: string; updatedAt?: number; title?: string }>
+      return `plex|${dirs.map(d => `${d.key}:${d.updatedAt || 0}`).sort().join(',')}`
+    }
+    const tk = token || ms.token || (await serverLogin(ms))
+    const q1 = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', Limit: '1', SortBy: 'DateCreated', SortOrder: 'Descending' })
+    const r1 = await serverCall(ms, '/Items?' + q1.toString(), tk)
+    const j1 = r1.json() as { TotalRecordCount?: number; Items?: Array<{ DateCreated?: string }> }
+    const total = typeof j1.TotalRecordCount === 'number' ? j1.TotalRecordCount : (j1.Items || []).length
+    const newestCreated = j1.Items?.[0]?.DateCreated || ''
+    let newestSaved = ''
+    try {
+      const q2 = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', Limit: '1', SortBy: 'DateLastSaved', SortOrder: 'Descending' })
+      const r2 = await serverCall(ms, '/Items?' + q2.toString(), tk)
+      const j2 = r2.json() as { Items?: Array<{ DateLastSaved?: string }> }
+      newestSaved = j2.Items?.[0]?.DateLastSaved || ''
+    } catch { /* 部分精简服务器不支持 DateLastSaved 排序，用总数与最新添加时间已足够 */ }
+    return `v1|${total}|${newestCreated}|${newestSaved}`
+  } catch {
+    return null
+  }
+}

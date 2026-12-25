@@ -9,8 +9,11 @@ import {
 } from './config'
 import {
   listVideos, playUrl, serverLogin, serverPlayUrl, setDiagSink,
-  fetchServerSubtitle, probeServerName, isNativeSource, nativeFullPath, CORS_NOTE,
+  fetchServerSubtitle, probeServerName, isNativeSource, nativeFullPath, CORS_NOTE, probeServerFingerprint,
 } from './connectors'
+import {
+  mergeServerItemsDelta, partitionFilesDelta, assembleFileItems, readServerFp, writeServerFp,
+} from './deltaSync'
 import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
@@ -448,6 +451,20 @@ export default function App() {
   }
 
   // 资源页「重新扫描文件」：只针对已添加的文件源（NAS / WebDAV / AList）；影视服务器不在这里重复扫描
+  // 文件源增量扫描：已存在且 size 未变的文件直接复用本地已刮削元数据（不重复请求 TMDB、不刷新 addedAt），
+  // 只对新增或大小变化的文件跑刮削，并安全移除已消失路径
+  const runSourceDelta = async (s: FileSource) => {
+    const videos = await listVideos(s, s.folders)
+    const existing = cfgRef.current.library_index.filter((it) => it.sourceId === s.id)
+    const part = partitionFilesDelta(existing, videos)
+    const scraped = part.toScrape.length ? await scrapeFiles(cfgRef.current, s, part.toScrape) : []
+    const merged = assembleFileItems(part.orderedKeys, part.reuseByPath, scraped)
+    update((d) => {
+      d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...merged]
+    }, ['library_index'])
+    return { total: merged.length, reused: part.reuseByPath.size, added: part.toScrape.length, removed: part.removed }
+  }
+
   const rescanAll = async () => {
     const sources = cfgRef.current.file_sources
     if (!sources.length) {
@@ -455,17 +472,15 @@ export default function App() {
       notify(`未添加文件源可扫描；媒体库现有 ${total} 部影片（来自影视服务器，可点「刷新在线影视数据」重新读取）`)
       return
     }
-    notify(`正在重新扫描 ${sources.length} 个文件源…`)
-    let updated = 0
+    notify(`正在增量扫描 ${sources.length} 个文件源…`)
+    let total = 0, added = 0, reused = 0
     for (const s of sources) {
       try {
-        const videos = await listVideos(s, s.folders)
-        const fresh = await scrapeFiles(cfgRef.current, s, videos)
-        update((d) => { d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...fresh] }, ['library_index'])
-        updated += fresh.length
+        const r = await runSourceDelta(s)
+        total += r.total; added += r.added; reused += r.reused
       } catch { /* 单个源失败不影响其它源 */ }
     }
-    notify(`文件源扫描完成，更新 ${updated} 部；媒体库共 ${cfgRef.current.library_index.length} 部影片`)
+    notify(`文件源增量扫描完成：新增/更新 ${added} 部 · 复用缓存 ${reused} 部 · 本批共 ${total} 部；媒体库共 ${cfgRef.current.library_index.length} 部`)
   }
 
   // 刷新状态可视化：按来源 key（server:<id> / source:<id> / all）跟踪 加载中/已完成/失败，顶栏与卡片同步展示
@@ -598,14 +613,17 @@ export default function App() {
         },
       })
       writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
-      // 完整成功时替换该服务器全部条目（清掉旧缓存中缺 libraryName / backdrop 的残留，避免新旧混杂只剩少量分类）；
-      // 部分媒体库失败时保留既有条目（已由批次合并刷新），不丢数据
-      if (!r.errors.length && r.items.length) {
+      // 记录轻量库指纹，供后续切换来源时判断是否有变化（有变化才拉取，无变化直接跳过）
+      void probeServerFingerprint(ms, r.token || ms.token).then((fp) => { if (fp) writeServerFp(ms.id, fp) })
+      // 增量合并：未变化条目复用原引用（保留原 addedAt 与海报 URL 不重闪），完整拉取成功才安全移除已删除项
+      let deltaInfo = ''
+      if (r.items.length) {
+        const complete = !r.errors.length
+        const mergedOut = mergeServerItemsDelta(cfgRef.current.library_index, r.items, `server:${ms.id}`, complete)
+        const st = mergedOut.stats
+        deltaInfo = `（新增 ${st.added} · 更新 ${st.updated} · 复用 ${st.reused}${complete && st.removed ? ` · 移除 ${st.removed}` : ''}）`
         update((d) => {
-          d.library_index = [
-            ...d.library_index.filter((x) => x.sourceId !== `server:${ms.id}`),
-            ...r.items,
-          ]
+          d.library_index = mergeServerItemsDelta(d.library_index, r.items, `server:${ms.id}`, complete).items
         }, [])
       }
       markMetaSchema(ms.id)
@@ -619,7 +637,7 @@ export default function App() {
         setRefreshSt(rKey, { status: r.items.length ? 'done' : 'error', progress: 100, text: doneTxt, updatedAt: Date.now() })
         setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
         setServerError(r.items.length ? '' : text)
-        notify(r.items.length ? `已导入 ${r.items.length} 部影片${r.protocolInfo ? `（${r.protocolInfo}）` : ''}` : '未读取到影片，首页已显示诊断信息')
+        notify(r.items.length ? `已同步 ${r.items.length} 部影片${deltaInfo}${r.protocolInfo ? `（${r.protocolInfo}）` : ''}` : '未读取到影片，首页已显示诊断信息')
         if (!opts.keepTab) switchTab('home')
       } else if (r.items.length && received && !opts.quiet) {
         notify(`后台已更新 ${received} 部影片`)
@@ -734,12 +752,53 @@ export default function App() {
     return null
   })()
 
+  // 轻量库变更检查：切换来源时不再无条件全量刷新——本地无缓存则拉取；有缓存则只发 1~2 个轻量请求比对指纹，
+  // 指纹未变直接跳过（零全量加载）；指纹变了（或首次建立指纹基线）才后台增量拉取，复用未变条目引用
+  const fpCheckAtRef = useRef<Record<string, number>>({})
+  const fpCheckingRef = useRef<Set<string>>(new Set())
+  const checkSourceChanges = (ms: MediaServer) => {
+    const sid = `server:${ms.id}`
+    const hasCached = cfgRef.current.library_index.some((it) => it.sourceId === sid)
+    if (!hasCached) {
+      // 本地还没有这台服务器的缓存，后台静默拉取一次
+      void refreshServer(ms, { silent: true, keepTab: true, quiet: true })
+      return
+    }
+    const now = Date.now()
+    if (fpCheckingRef.current.has(ms.id) || (fpCheckAtRef.current[ms.id] && now - fpCheckAtRef.current[ms.id] < 60_000)) return
+    fpCheckAtRef.current[ms.id] = now
+    fpCheckingRef.current.add(ms.id)
+    void (async () => {
+      try {
+        const fp = await probeServerFingerprint(ms, ms.token || undefined)
+        if (!fp) return // 不支持指纹探测（自定义适配器/网络暂不可达）时不误触发全量刷新，保持现有缓存秒切
+        const prevFp = readServerFp(ms.id)
+        if (prevFp && prevFp === fp) {
+          setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '增量检查', detail: `${serverDisplayName(ms)}：库指纹未变化，跳过全量刷新` }]))
+          return
+        }
+        // 首次记录指纹或指纹变化：做一次增量拉取合并（未变条目复用引用不闪图）
+        writeServerFp(ms.id, fp)
+        const rKey = `server:${ms.id}`
+        setRefreshSt(rKey, { status: 'loading', text: prevFp ? '检测到库更新，正在增量同步…' : '正在建立媒体库索引…', updatedAt: Date.now() })
+        const r = await refreshServer(ms, { silent: true, keepTab: true, quiet: true })
+        if (r.ok) {
+          setRefreshSt(rKey, { status: 'done', progress: 100, text: prevFp ? `已同步最新变更 · 共 ${r.count} 部` : `索引已就绪 · 共 ${r.count} 部`, updatedAt: Date.now() })
+        } else {
+          setRefreshSt(rKey, { status: 'error', text: '增量同步失败（可在服务器页手动刷新）', updatedAt: Date.now() })
+        }
+      } catch { /* 探测异常不影响本地缓存浏览 */ } finally {
+        fpCheckingRef.current.delete(ms.id)
+      }
+    })()
+  }
+
   const selectSource = (key: string) => {
     update((d) => { d.preferences.sourceFilter = key }, ['preferences'])
     switchTab('home')
     if (key.startsWith('server:')) {
       const ms = cfg.media_servers.find((m) => `server:${m.id}` === key)
-      if (ms) void refreshServer(ms)
+      if (ms) checkSourceChanges(ms)
     }
   }
 
@@ -1114,14 +1173,13 @@ export default function App() {
             onRescan={async (s) => {
               const key = `source:${s.id}`
               if (refreshMap[key]?.status === 'loading') { notify('该文件源正在扫描中，请稍候…'); return }
-              setRefreshSt(key, { status: 'loading', text: '正在扫描…', updatedAt: Date.now() })
-              notify(`正在扫描「${s.name}」…`)
+              setRefreshSt(key, { status: 'loading', text: '正在增量扫描…', updatedAt: Date.now() })
+              notify(`正在增量扫描「${s.name}」…`)
               try {
-                const videos = await listVideos(s, s.folders)
-                const fresh = await scrapeFiles(cfg, s, videos)
-                update((d) => { d.library_index = [...d.library_index.filter((x) => x.sourceId !== s.id), ...fresh] }, ['library_index'])
-                setRefreshSt(key, { status: 'done', text: `✓ 扫描完成（${fresh.length} 部）`, updatedAt: Date.now() })
-                notify(`扫描完成，共 ${fresh.length} 部影片`)
+                const r = await runSourceDelta(s)
+                const msg = r.added === 0 ? `已是最新 · 复用 ${r.reused} 部缓存` : `已扫描完成 · 新增/更新 ${r.added} 部（复用 ${r.reused} 部）`
+                setRefreshSt(key, { status: 'done', text: msg, updatedAt: Date.now() })
+                notify(`${s.name}：${msg}`)
               } catch (e) {
                 setRefreshSt(key, { status: 'error', text: '✕ 扫描失败', updatedAt: Date.now() })
                 notify(`扫描失败：${String(e)}`)
