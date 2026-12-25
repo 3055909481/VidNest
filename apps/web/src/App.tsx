@@ -21,7 +21,7 @@ import BrandLogo from './BrandLogo'
 import { buildCategoryRows, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
 import { upgradeBackdropUrl, upgradePosterUrl } from './imageUrl'
 import {
-  chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption,
+  chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
   episodesInSeason, playlistItemLabel, qualityTagOf, seasonListOf, seriesTitleOf,
 } from './episodeUtil'
 import { applyAmbient, buildPalette, extractAmbient, mixPalette, paletteFromHex, peekAmbient, type AmbientPalette } from './ambientColor'
@@ -1388,7 +1388,7 @@ function HomePage(props: {
         {it.rating ? <span className="poster-rating"><i className="pr-star">★ </i>{Number(it.rating).toFixed(1)}</span> : null}
       </div>
       <div className="poster-title">{it.title}</div>
-      <div className="poster-sub">{it.year || (it.kind === 'episode' ? `S${it.season ?? 1}E${it.episode ?? 1}` : '')}</div>
+      <div className="poster-sub">{it.year || (it.kind === 'episode' ? `S${episodeSeasonOf(it)}E${episodeNoOf(it)}` : '')}</div>
     </button>
   )
 
@@ -1474,7 +1474,7 @@ function HomePage(props: {
             const p = playback[it.id]
             const pos = p?.positionMs || 0, dur = p?.durationMs || 0
             const left = dur > pos ? `剩余 ${fmtClock(dur - pos)}` : (it.year ? String(it.year) : it.name)
-            const sub = it.kind === 'episode' ? `S${it.season ?? 1} E${it.episode ?? 1} · ${left}` : left
+            const sub = it.kind === 'episode' ? `S${episodeSeasonOf(it)} E${episodeNoOf(it)} · ${left}` : left
             return (
               <button className="vh-continue" key={it.id} onClick={() => onPlay(it)}>
                 <div className="vh-continue-box" style={{ backgroundImage: `url(${backdropOf(it)})` }}>
@@ -1692,7 +1692,7 @@ function DetailView(props: {
   const note = (s: string) => notify?.(s)
   const q = qualityTagOf(item)
   const titleText = seriesTitleOf(item)
-  const epTag = item.kind === 'episode' ? `「${titleText}·第${item.season ?? 1}季·第${item.episode ?? 1}集」` : ''
+  const epTag = item.kind === 'episode' ? `「${titleText}·第${episodeSeasonOf(item)}季·第${episodeNoOf(item)}集」` : ''
   const overview = (item.overview || '').replace(/^「[^」]+·第\s*\d+\s*季·第\s*\d+\s*集」\s*/, '')
   const genres = (item.genres || []).slice(0, 4)
 

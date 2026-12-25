@@ -2995,6 +2995,7 @@
 
 /* Hero 边缘缺口终极覆盖：以视口宽度 100vw 为基准大幅外扩 200px，不依赖父容器百分比宽度与偏移 */
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next,
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
   width: calc(100vw + 400px) !important;
   left: -200px !important;

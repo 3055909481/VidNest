@@ -1,6 +1,6 @@
-// 图片清晰度统一升级：在显示层把 TMDB 缩略档与媒体服务器低高限制升级为高清地址。
-// 背景横幅（Hero / 详情头图）用 TMDB original 原图（未经服务端缩放的最高清原图）；
-// 竖版海报卡片用 TMDB w780 / 服务器 maxWidth=780 quality=90（约 780px 宽，远超卡片 ~200px 显示宽度的 3 倍像素）。
+// 图片清晰度统一升级：在显示层把 TMDB 缩略档与媒体服务器低清限制升级为最高清原图。
+// 背景横幅（Hero / 详情头图）：TMDB 用 original；Emby/Jellyfin 去掉 maxWidth/maxHeight/quality 等重编码参数，直出服务器原图。
+// 竖版海报卡片：TMDB 用 w780；服务器 Primary 用 maxWidth=780 quality=90（约 780px 宽，约为卡片 ~200px 显示宽度的 3~4 倍）。
 // 对已写入 localStorage / 媒体库缓存的存量低清链接（w500、w780、maxHeight=440）同样立即生效，无需重新刮削。
 
 const TMDB_SIZE_RE = /^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|[wh]\d+)(\/[^?\s#]+)([?#].*)?$/i

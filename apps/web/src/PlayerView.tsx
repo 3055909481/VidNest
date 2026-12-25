@@ -19,7 +19,7 @@ import {
 import { createPlayerEngine } from './mpvEngine'
 import type { EngineKind, EnginePreference, EngineTrack, PlayerEngine } from './playerEngine'
 import {
-  adjacentEpisode, collectSeriesEpisodes, episodeTitleOf, playlistItemLabel, playerTitleLabel,
+  adjacentEpisode, collectSeriesEpisodes, episodeNoOf, episodeSeasonOf, episodeTitleOf, playlistItemLabel, playerTitleLabel,
 } from './episodeUtil'
 
 export type PlayerState = {
@@ -191,7 +191,7 @@ export default function PlayerView(props: Props) {
           // 剧集播完自动连播下一集（VidHub 行为；跨季连续）
           const nx = nextEpRef.current
           if (nx && onSwitchRef.current) {
-            notifyRef.current?.(`连播下一集：第${nx.season ?? 1}季 第${nx.episode ?? 1}集`)
+            notifyRef.current?.(`连播下一集：第${episodeSeasonOf(nx)}季 第${episodeNoOf(nx)}集`)
             onSwitchRef.current(nx)
           }
         } else if (ev.type === 'error') {
@@ -579,7 +579,7 @@ export default function PlayerView(props: Props) {
     if (ep.id === state.itemId) { note('正在播放本集'); return }
     if (!onSwitch) { note('当前环境不支持切换剧集'); return }
     onSwitch(ep)
-    note(`播放：第${ep.season ?? 1}季 第${ep.episode ?? 1}集`)
+    note(`播放：第${episodeSeasonOf(ep)}季 第${episodeNoOf(ep)}集`)
   }
 
   // 打开播放列表时自动滚动到当前正在播放的一集

@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { LibraryItem } from '../src/config.ts'
 import {
-  adjacentEpisode, chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeTitleOf,
-  episodeDisplayNo, episodesInSeason, playlistItemLabel, playerTitleLabel, qualityTagOf, seasonListOf, seriesTitleOf,
+  adjacentEpisode, chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
+  episodeTitleOf, episodeDisplayNo, episodesInSeason, playlistItemLabel, playerTitleLabel, qualityTagOf, seasonListOf,
+  seriesTitleOf,
 } from '../src/episodeUtil.ts'
 
 function ep(id: string, s: number, e: number, extra: Partial<LibraryItem> = {}): LibraryItem {
@@ -99,4 +100,43 @@ test('剧集归集：被误判为 kind=movie 的「第N集」剧集也能按剧�
   const all = collectSeriesEpisodes(items, cur)
   assert.equal(all.length, 80, '误判为 movie 的 80 集应全部归入同一剧选集')
   assert.ok(episodeCaption(all[0], 0).startsWith('1.'), '首集应带集号 1')
+})
+
+
+test('剧集排序：有集号与无集号混排比较器保持严格弱序（无集号稳定排后）', () => {
+  const items: LibraryItem[] = [
+    ep('mix5', 1, 5, { name: '混排剧 - 05.mkv', title: '混排剧', episodeTitle: undefined }),
+    ep('mixX', 1, 0, { name: '混排剧 - 特别篇.mkv', title: '混排剧', episode: undefined, episodeTitle: undefined }),
+    ep('mix3', 1, 3, { name: '混排剧 - 03.mkv', title: '混排剧', episodeTitle: undefined }),
+  ]
+  const all = collectSeriesEpisodes(items, items[0])
+  assert.deepEqual(all.map((x) => x.id), ['mix3', 'mix5', 'mixX'])
+})
+
+test('文件名集号兜底一致：无 episode 元数据的第 5 集标题/列表不显示第 1 集', () => {
+  const x = ep('f5', 1, 0, { name: '仙逆 - 05.mkv', title: '仙逆', episode: undefined, episodeTitle: undefined })
+  assert.equal(episodeNoOf(x), 5)
+  assert.equal(episodeTitleOf(x), '第 5 集')
+  assert.equal(episodeCaption(x), '5. 第 5 集')
+  assert.equal(playlistItemLabel(x), '仙逆 第1季 第5集 - 第 5 集')
+  assert.equal(playerTitleLabel(x), '仙逆 第1季 第5集')
+})
+
+test('归集安全：不同剧「Deep 9」「Deep 5」不因文件名里的 ep 片段误并为同一部剧', () => {
+  const a = ep('d1', 1, 1, { name: 'Deep 9 - 01.mkv', title: 'Deep 9', showId: 'show:deep9', episode: 1, episodeTitle: undefined })
+  const b = ep('d2', 1, 2, { name: 'Deep 5 - 01.mkv', title: 'Deep 5', showId: 'show:deep5', episode: 1, episodeTitle: undefined })
+  assert.deepEqual(collectSeriesEpisodes([a, b], a).map((x) => x.id), ['d1'])
+})
+
+test('季分组优先文件名季号：缺少 season 元数据的 S02 仍归入第 2 季', () => {
+  const items: LibraryItem[] = [
+    ep('s1a', 1, 1, { name: '跨季剧.S01E01.mkv', title: '跨季剧', season: undefined, episode: undefined, episodeTitle: undefined }),
+    ep('s1b', 1, 2, { name: '跨季剧.S01E02.mkv', title: '跨季剧', season: undefined, episode: undefined, episodeTitle: undefined }),
+    ep('s2a', 2, 1, { name: '跨季剧.S02E01.mkv', title: '跨季剧', season: undefined, episode: undefined, episodeTitle: undefined }),
+  ]
+  const all = collectSeriesEpisodes(items, items[0])
+  assert.equal(episodeSeasonOf(items[2]), 2)
+  assert.deepEqual(seasonListOf(all), [1, 2])
+  assert.deepEqual(episodesInSeason(all, 1).map((x) => x.id), ['s1a', 's1b'])
+  assert.deepEqual(episodesInSeason(all, 2).map((x) => x.id), ['s2a'])
 })

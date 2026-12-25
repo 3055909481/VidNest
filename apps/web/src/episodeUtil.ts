@@ -29,7 +29,7 @@ function cleanNameFromFile(name: string, series: string, epNo: number): string {
 }
 
 export function episodeTitleOf(ep: LibraryItem): string {
-  const n = ep.episode ?? 1
+  const n = episodeNoOf(ep)
   const series = seriesTitleOf(ep)
   const raw = (ep.episodeTitle || '').trim()
   if (raw && raw !== series) return raw
@@ -66,10 +66,25 @@ export function episodeDisplayNo(ep: LibraryItem): number | undefined {
   return undefined
 }
 
+/** 展示/分组用季号：文件名标准季号优先，其次元数据 season，兜底 1 */
+export function episodeSeasonOf(ep: LibraryItem): number {
+  const f = fileSeasonEp(ep.name).s
+  if (f != null && f > 0) return f
+  return Number.isInteger(ep.season) && (ep.season as number) > 0 ? (ep.season as number) : 1
+}
+
+/** 展示/提示用集号：可靠集号优先，其次元数据 episode，兜底 1（误判为 movie 的集不再全显示第 1 集） */
+export function episodeNoOf(ep: LibraryItem): number {
+  const n = episodeDisplayNo(ep)
+  if (n != null) return n
+  return Number.isInteger(ep.episode) && (ep.episode as number) > 0 ? (ep.episode as number) : 1
+}
+
 /** 文件名去掉集号标记与压制参数后的剧名前缀（用于跨 showId/跨 title 补齐同一批剧集） */
 function fileTitleKey(name: string): string {
   const base = (name || '').replace(/\.[^.]+$/, '')
-  const cut = base.split(/[Ss]\d{1,3}\s*[Ee]\d{1,4}|第\s*\d{1,4}\s*集|[Ee][Pp]\.?\s*\d{1,4}/i)[0] || base
+  // 集号标记必须位于分隔符/开头，避免把 "Deep 9" 里的 "ep 9" 误当集号截断
+  const cut = base.split(/(?:^|[\s._\-\[\(])[Ss]\d{1,3}\s*[Ee]\d{1,4}|第\s*\d{1,4}\s*集|(?:^|[\s._\-\[\(])[Ee][Pp]?\.?\s*\d{1,4}/i)[0] || base
   const key = cut
     .replace(/(2160|1080|720|480)p|\b(4k|8k)\b|web[- ]?dl|bluray|hdtv|x26[45]|h\.?26[45]|hevc/gi, ' ')
     .replace(/(19|20)\d{2}/g, ' ')
@@ -85,12 +100,12 @@ export function episodeCaption(ep: LibraryItem, _fallbackIndex = 0): string {
 
 /** 播放器播放列表项：第一序列 第1季 第1集 - 脑子有病 */
 export function playlistItemLabel(ep: LibraryItem): string {
-  return `${seriesTitleOf(ep)} 第${ep.season ?? 1}季 第${ep.episode ?? 1}集 - ${episodeTitleOf(ep)}`
+  return `${seriesTitleOf(ep)} 第${episodeSeasonOf(ep)}季 第${episodeNoOf(ep)}集 - ${episodeTitleOf(ep)}`
 }
 
 /** 播放器顶栏/底栏标题：第一序列 第1季 第1集 */
 export function playerTitleLabel(ep: LibraryItem): string {
-  return `${seriesTitleOf(ep)} 第${ep.season ?? 1}季 第${ep.episode ?? 1}集`
+  return `${seriesTitleOf(ep)} 第${episodeSeasonOf(ep)}季 第${episodeNoOf(ep)}集`
 }
 
 function normSeriesKey(t: string): string {
@@ -119,28 +134,32 @@ export function collectSeriesEpisodes(items: LibraryItem[], current: LibraryItem
   let seq = 0
   for (const it of items) {
     if (!isSameSeries(it, current)) continue
-    const f = fileSeasonEp(it.name)
-    const s = f.s ?? it.season ?? 1
+    const s = episodeSeasonOf(it)
     const no = episodeDisplayNo(it)
     const entry = { it, idx: seq++, s, no }
     if (!byId.has(it.id)) byId.set(it.id, entry)
   }
-  if (!byId.size) byId.set(current.id, { it: current, idx: seq++, s: current.season ?? 1, no: episodeDisplayNo(current) })
+  if (!byId.size) byId.set(current.id, { it: current, idx: seq++, s: episodeSeasonOf(current), no: episodeDisplayNo(current) })
   return [...byId.values()]
     .sort((a, b) => {
       if (a.s !== b.s) return a.s - b.s
-      if (a.no != null && b.no != null && a.no !== b.no) return a.no - b.no
+      // 可比键（不可解析集号 = +∞ 排在已编号集之后），保证比较器满足严格弱序、不依赖引擎排序实现
+      const an = a.no ?? Number.POSITIVE_INFINITY
+      const bn = b.no ?? Number.POSITIVE_INFINITY
+      if (an !== bn) return an - bn
       return a.idx - b.idx
     })
     .map((e) => e.it)
 }
 
 export function seasonListOf(episodes: LibraryItem[]): number[] {
-  return [...new Set(episodes.map((e) => e.season ?? 1))].sort((a, b) => a - b)
+  return [...new Set(episodes.map(episodeSeasonOf))].sort((a, b) => a - b)
 }
 
 export function episodesInSeason(episodes: LibraryItem[], season: number): LibraryItem[] {
-  return episodes.filter((e) => (e.season ?? 1) === season).sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))
+  return episodes
+    .filter((e) => episodeSeasonOf(e) === season)
+    .sort((a, b) => (episodeDisplayNo(a) ?? Number.MAX_SAFE_INTEGER) - (episodeDisplayNo(b) ?? Number.MAX_SAFE_INTEGER))
 }
 
 export interface EpisodeRange {
