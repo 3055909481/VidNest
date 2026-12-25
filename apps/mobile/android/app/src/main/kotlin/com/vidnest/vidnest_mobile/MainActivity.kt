@@ -1,10 +1,12 @@
 package com.vidnest.vidnest_mobile
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -51,6 +53,19 @@ class MainActivity : FlutterActivity() {
                         val path = call.argument<String>("path") ?: ""
                         installApk(path)
                         result.success(null)
+                    }
+                    "showSoftKeyboard" -> {
+                        // TV 遥控器常被系统识别为物理键盘，默认 SHOW_IMPLICIT 不弹屏幕键盘；
+                        // 使用 SHOW_FORCED 强制请求弹出系统输入法（支持遥控器虚拟键输入 IP/账号）
+                        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        val target = window.currentFocus ?: window.decorView
+                        window.decorView.post {
+                            try {
+                                imm.showSoftInput(target, InputMethodManager.SHOW_FORCED)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }

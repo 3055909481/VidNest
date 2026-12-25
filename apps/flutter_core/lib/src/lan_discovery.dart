@@ -130,3 +130,12 @@ Future<List<LanServer>> discoverLanServers({
   final list = found.values.toList()..sort((a, b) => a.name.compareTo(b.name));
   return list;
 }
+
+/// 判断服务端地址是否是回环/本机地址（TV 上用 127.0.0.1 会指向电视自身，手机扫码无法打开）
+bool isLoopbackServerUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return true;
+  final uri = Uri.tryParse(trimmed.contains('://') ? trimmed : 'http://$trimmed');
+  final host = (uri?.host ?? '').toLowerCase();
+  return host.isEmpty || host == 'localhost' || host == '127.0.0.1' || host == '0.0.0.0' || host == '::1' || host == '::';
+}

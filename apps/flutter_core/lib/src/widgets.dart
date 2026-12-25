@@ -2,7 +2,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSwitch;
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, MethodChannel, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
@@ -555,6 +555,19 @@ class VinTypeRow extends StatelessWidget {
 
 /// 遥控器/键盘可聚焦容器：D-pad OK / Enter / Space 触发 onTap，聚焦时高亮，
 /// 并可自动滚动到可视区域（TV 10 尺界面通用）
+const MethodChannel _vinUpdaterChannel = MethodChannel('vidnest/updater');
+
+/// 强制弹出系统软键盘：Android TV 常把遥控器识别成物理键盘导致 TextField 聚焦也不弹键盘，
+/// 这里同时请求 Flutter TextInput.show 与原生 InputMethodManager.SHOW_FORCED。
+Future<void> forceShowSoftKeyboard() async {
+  try {
+    await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+  } catch (_) {}
+  try {
+    await _vinUpdaterChannel.invokeMethod<void>('showSoftKeyboard');
+  } catch (_) {}
+}
+
 bool vinActivateKey(LogicalKeyboardKey k) =>
     k == LogicalKeyboardKey.select ||
     k == LogicalKeyboardKey.enter ||
@@ -570,6 +583,7 @@ class VinFocusable extends StatefulWidget {
   final bool ensureVisibleOnFocus;
   final FocusNode? focusNode;
   final ValueChanged<bool>? onFocusChange;
+  final KeyEventResult Function(FocusNode node, KeyEvent event)? onKeyEvent;
   const VinFocusable({
     super.key,
     required this.builder,
@@ -579,6 +593,7 @@ class VinFocusable extends StatefulWidget {
     this.ensureVisibleOnFocus = true,
     this.focusNode,
     this.onFocusChange,
+    this.onKeyEvent,
   });
 
   @override
@@ -603,6 +618,8 @@ class _VinFocusableState extends State<VinFocusable> {
         }
       },
       onKeyEvent: (node, e) {
+        final custom = widget.onKeyEvent?.call(node, e);
+        if (custom != null && custom != KeyEventResult.ignored) return custom;
         if (!widget.enabled) return KeyEventResult.ignored;
         if (e is KeyDownEvent && vinActivateKey(e.logicalKey)) {
           widget.onTap?.call();
@@ -628,6 +645,7 @@ class VinPrimaryButton extends StatelessWidget {
   final bool danger;
   final FocusNode? focusNode;
   final bool autofocus;
+  final KeyEventResult Function(FocusNode node, KeyEvent event)? onKeyEvent;
   const VinPrimaryButton({
     super.key,
     required this.label,
@@ -638,6 +656,7 @@ class VinPrimaryButton extends StatelessWidget {
     this.danger = false,
     this.focusNode,
     this.autofocus = false,
+    this.onKeyEvent,
   });
 
   @override
@@ -651,6 +670,7 @@ class VinPrimaryButton extends StatelessWidget {
       enabled: enabled,
       focusNode: focusNode,
       autofocus: autofocus,
+      onKeyEvent: onKeyEvent,
       builder: (context, focused) => Opacity(
         opacity: enabled ? 1 : 0.55,
         child: Container(
@@ -708,6 +728,7 @@ class VinGhostButton extends StatelessWidget {
   final bool expand;
   final FocusNode? focusNode;
   final bool autofocus;
+  final KeyEventResult Function(FocusNode node, KeyEvent event)? onKeyEvent;
   const VinGhostButton({
     super.key,
     required this.label,
@@ -716,6 +737,7 @@ class VinGhostButton extends StatelessWidget {
     this.expand = true,
     this.focusNode,
     this.autofocus = false,
+    this.onKeyEvent,
   });
 
   @override
@@ -726,6 +748,7 @@ class VinGhostButton extends StatelessWidget {
       enabled: onTap != null,
       focusNode: focusNode,
       autofocus: autofocus,
+      onKeyEvent: onKeyEvent,
       builder: (context, focused) => Container(
         width: expand ? double.infinity : null,
         height: 50,
@@ -751,8 +774,8 @@ class VinGhostButton extends StatelessWidget {
   }
 }
 
-/// iOS 风格输入框（带标题与底部说明）
-class VinField extends StatelessWidget {
+/// iOS 风格输入框（带标题与底部说明；支持遥控器焦点高亮、方向键显式离开与 TV 强制软键盘）
+class VinField extends StatefulWidget {
   final String? label;
   final TextEditingController controller;
   final String placeholder;
@@ -764,6 +787,11 @@ class VinField extends StatelessWidget {
   final bool enabled;
   final String? errorText;
   final Widget? suffix;
+  final FocusNode? focusNode;
+  final VoidCallback? onArrowUp;
+  final VoidCallback? onArrowDown;
+  final bool tvKeyboardOnOk;
+  final Future<void> Function()? keyboardShower;
   const VinField({
     super.key,
     this.label,
@@ -777,52 +805,127 @@ class VinField extends StatelessWidget {
     this.enabled = true,
     this.errorText,
     this.suffix,
+    this.focusNode,
+    this.onArrowUp,
+    this.onArrowDown,
+    this.tvKeyboardOnOk = false,
+    this.keyboardShower,
   });
+
+  @override
+  State<VinField> createState() => _VinFieldState();
+}
+
+class _VinFieldState extends State<VinField> {
+  FocusNode? _ownedNode;
+  FocusNode get _node => widget.focusNode ?? (_ownedNode ??= FocusNode());
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _node.addListener(_onNodeChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant VinField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      (oldWidget.focusNode ?? _ownedNode)?.removeListener(_onNodeChanged);
+      _node.addListener(_onNodeChanged);
+    }
+  }
+
+  void _onNodeChanged() {
+    if (mounted && _focused != _node.hasFocus) setState(() => _focused = _node.hasFocus);
+  }
+
+  @override
+  void dispose() {
+    _node.removeListener(_onNodeChanged);
+    _ownedNode?.dispose();
+    super.dispose();
+  }
+
+  void _selectAllText() {
+    widget.controller.selection = TextSelection(baseOffset: 0, extentOffset: widget.controller.text.length);
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
+    final borderColor = widget.errorText != null
+        ? VidColors.danger.withValues(alpha: 0.7)
+        : (_focused ? VidColors.accentBright : p.stroke);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (label != null)
+        if (widget.label != null)
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 7),
-            child: Text(label!, style: TextStyle(color: p.muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+            child: Text(widget.label!, style: TextStyle(color: p.muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
           ),
         Focus(
           canRequestFocus: false,
           onKeyEvent: (node, event) {
-            // TV 遥控器上下键离开输入框（避免单行输入框吞掉方向键导致焦点困住）
-            if (event is KeyDownEvent &&
-                (event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.arrowUp)) {
-              final dir = event.logicalKey == LogicalKeyboardKey.arrowDown ? TraversalDirection.down : TraversalDirection.up;
-              FocusScope.of(context).focusInDirection(dir);
+            if (event is! KeyDownEvent) return KeyEventResult.ignored;
+            if (event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.arrowUp) {
+              final up = event.logicalKey == LogicalKeyboardKey.arrowUp;
+              if (up && widget.onArrowUp != null) {
+                widget.onArrowUp!.call();
+                return KeyEventResult.handled;
+              } else if (!up && widget.onArrowDown != null) {
+                widget.onArrowDown!.call();
+                return KeyEventResult.handled;
+              } else if (widget.tvKeyboardOnOk) {
+                // TV 统一外层焦点链接管上下移动，这里放行让事件冒泡
+                return KeyEventResult.ignored;
+              } else {
+                final dir = up ? TraversalDirection.up : TraversalDirection.down;
+                FocusScope.of(context).focusInDirection(dir);
+                return KeyEventResult.handled;
+              }
+            }
+            // TV 遥控器在地址输入框上按 OK/Select：强制弹出系统软键盘并全选当前文本便于直接覆盖输入
+            if (widget.tvKeyboardOnOk &&
+                (event.logicalKey == LogicalKeyboardKey.select ||
+                    event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                    event.logicalKey == LogicalKeyboardKey.enter)) {
+              if (!_node.hasFocus) _node.requestFocus();
+              _selectAllText();
+              (widget.keyboardShower ?? forceShowSoftKeyboard)();
               return KeyEventResult.handled;
             }
             return KeyEventResult.ignored;
           },
           child: Container(
             decoration: BoxDecoration(
-              color: p.cardHi,
+              color: _focused ? p.cardHi.withValues(alpha: 1) : p.cardHi,
               borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: errorText != null ? VidColors.danger.withValues(alpha: 0.7) : p.stroke, width: 0.9),
+              border: Border.all(color: borderColor, width: _focused ? 2.2 : 0.9),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               children: [
                 Expanded(
                   child: TextField(
-                    controller: controller,
-                    obscureText: obscure,
-                    keyboardType: keyboardType,
-                    autofocus: autofocus,
-                    enabled: enabled,
-                    onChanged: onChanged,
+                    focusNode: _node,
+                    controller: widget.controller,
+                    obscureText: widget.obscure,
+                    keyboardType: widget.keyboardType,
+                    autofocus: widget.autofocus,
+                    enabled: widget.enabled,
+                    onChanged: widget.onChanged,
+                    onTap: () {
+                      if (widget.tvKeyboardOnOk) {
+                        _selectAllText();
+                        (widget.keyboardShower ?? forceShowSoftKeyboard)();
+                      }
+                    },
                     style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w500),
                     cursorColor: VidColors.accent,
                     decoration: InputDecoration(
-                      hintText: placeholder,
+                      hintText: widget.placeholder,
                       hintStyle: TextStyle(color: p.muted.withValues(alpha: 0.65), fontSize: 15, fontWeight: FontWeight.w400),
                       border: InputBorder.none,
                       isDense: true,
@@ -830,20 +933,20 @@ class VinField extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (suffix != null) suffix!,
+                if (widget.suffix != null) widget.suffix!,
               ],
             ),
           ),
         ),
-        if (errorText != null)
+        if (widget.errorText != null)
           Padding(
             padding: const EdgeInsets.only(left: 4, top: 6),
-            child: Text(errorText!, style: const TextStyle(color: VidColors.danger, fontSize: 12)),
+            child: Text(widget.errorText!, style: const TextStyle(color: VidColors.danger, fontSize: 12)),
           )
-        else if (helper != null)
+        else if (widget.helper != null)
           Padding(
             padding: const EdgeInsets.only(left: 4, top: 7),
-            child: Text(helper!, style: TextStyle(color: p.muted, fontSize: 12, height: 1.5)),
+            child: Text(widget.helper!, style: TextStyle(color: p.muted, fontSize: 12, height: 1.5)),
           ),
       ],
     );

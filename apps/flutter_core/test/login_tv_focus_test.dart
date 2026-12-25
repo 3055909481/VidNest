@@ -35,14 +35,16 @@ void main() {
       }
       return http.Response('{}', 200, headers: {'content-type': 'application/json'});
     });
+    final storage = AppStorage(MemoryStore());
+    await storage.setServerUrl('http://192.168.1.10:8080');
     final state = VidNestAppState(
-      storage: AppStorage(MemoryStore()),
+      storage: storage,
       isTv: true,
       api: VidNestApi(baseUrl: 'http://192.168.1.10:8080', client: client),
       servers: _NoopServers(),
       storageGateway: _NoopStorage(),
     );
-    await tester.pumpWidget(MaterialApp(home: LoginPage(state: state)));
+    await tester.pumpWidget(MaterialApp(home: LoginPage(state: state, autoPreparePairOnEntry: false)));
     await tester.pumpAndSettle();
 
     expect(find.text('生成配对二维码'), findsOneWidget);
