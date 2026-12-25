@@ -2789,15 +2789,15 @@
 :root[data-platform="desktop"] .vp-root .vh-player-popup.vp-pop-left { left: 24px; right: auto; }
 :root[data-platform="mobile"] .vp-root .vh-player-popup.vp-popup { left: 10px !important; right: 10px !important; }
 
-/* 单选菜单选中项高亮（不打勾、无对勾占位）：对齐 VidHub 单选列表选中底色 */
+/* 单选菜单选中项高亮（不打勾）：与其他选中按钮一致显示品牌绿底白字 */
 .vh-menu-item.selected,
 .vh-menu-item.selected:hover {
-  background: rgba(255, 255, 255, .14); color: #fff; font-weight: 600;
+  background: var(--brand-pill, #008252) !important; color: #fff !important; font-weight: 600;
   border-radius: 8px; border-bottom: none; margin: 2px 0;
 }
 :root[data-platform="desktop"][data-theme="light"] .vh-menu-item.selected,
 :root[data-platform="desktop"][data-theme="light"] .vh-menu-item.selected:hover {
-  background: rgba(0, 130, 82, .13); color: #00693f;
+  background: var(--brand-pill, #008252) !important; color: #ffffff !important;
 }
 
 /* ==========================================================================
