@@ -17,7 +17,7 @@ import {
 import { enqueueDownload } from './downloads'
 import { makeItem, parseName, tmdbSearch } from './scraper'
 import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
-import { appendDiag, clearDiag, formatDiag, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
+import { appendDiag, clearDiag, formatDiag, mapLimit, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
 import { applyServerName, serverDisplayName, serverNameApplied } from './storageCatalog'
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
@@ -531,11 +531,14 @@ export default function App() {
     let okCount = 0
     try {
       setRefreshSt('all', { status: 'loading', progress: 0, text: "全部来源刷新中：0/" + list.length + " 个服务器", updatedAt: Date.now() })
-      for (let i = 0; i < list.length; i++) {
-        const r = await refreshServer(list[i], { force: true, silent: true, keepTab: true, quiet: true })
-        if (r.ok) okCount++
-        setRefreshSt('all', { status: 'loading', progress: Math.round(((i + 1) / list.length) * 100), text: "全部来源刷新中：" + (i + 1) + "/" + list.length + " 个服务器", updatedAt: Date.now() })
-      }
+      let doneCount = 0
+      const results = await mapLimit(list, 3, async (ms) => {
+        const r = await refreshServer(ms, { force: true, silent: true, keepTab: true, quiet: true })
+        doneCount += 1
+        setRefreshSt('all', { status: 'loading', progress: Math.round((doneCount / list.length) * 100), text: "全部来源刷新中：" + doneCount + "/" + list.length + " 个服务器", updatedAt: Date.now() })
+        return r
+      })
+      okCount = results.filter((r) => r.ok).length
       setRefreshSt('all', { status: okCount ? "done" : "error", progress: 100, text: okCount ? ("全部刷新完成（" + okCount + "/" + list.length + " 个服务器）") : "刷新失败", updatedAt: Date.now() })
       notify("刷新完成：" + okCount + "/" + list.length + " 个服务器")
     } catch (e) {
@@ -551,12 +554,9 @@ export default function App() {
     const list = cfgRef.current.media_servers.filter((m) => m.enabled !== false)
     if (!list.length) { notify('还没有启用的影视服务器，请先到「服务器」页添加'); return }
     if (importing.current) { notify('正在读取中，请稍候…'); return }
-    notify(`正在刷新 ${list.length} 个影视服务器媒体库…`)
-    let failed = 0
-    for (const ms of list) {
-      const r = await refreshServer(ms, { force: true, silent: true, keepTab: true, quiet: true })
-      if (!r.ok) failed++
-    }
+    notify(`正在刷新 ${list.length} 个影视服务器媒体库（最多 3 台并行，单台与全局并发已限流保护）…`)
+    const results = await mapLimit(list, 3, (ms) => refreshServer(ms, { force: true, silent: true, keepTab: true, quiet: true }))
+    const failed = results.filter((r) => !r.ok).length
     const cur = cfgRef.current.library_index
     const tagged = cur.filter((i) => (i.genres?.length ?? 0) > 0).length
     const kinds = new Set<string>()

@@ -51,7 +51,7 @@ let mode: BridgeMode = 'auto'
 export function setBridgeMode(m: BridgeMode) { mode = m }
 export function getBridgeMode(): BridgeMode { return mode }
 
-interface Call { url: string; method: 'GET' | 'POST' | 'PROPFIND'; headers?: Record<string, string>; body?: string }
+interface Call { url: string; method: 'GET' | 'POST' | 'PROPFIND'; headers?: Record<string, string>; body?: string; timeoutMs?: number }
 interface Reply { status: number; headers: Record<string, string>; body: string; json: () => any }
 
 function cfgStr(s: FileSource, k: string): string {
@@ -142,10 +142,10 @@ async function viaBridge(c: Call, timeout = BRIDGE_TIMEOUT): Promise<Reply> {
 async function call(c: Call): Promise<Reply> {
   const headers = { ...identityHeaders(), ...c.headers }
   const req = { ...c, headers }
-  if (mode === 'direct') return direct(req)
-  if (mode === 'bridge') return viaBridge(req)
+  if (mode === 'direct') return direct(req, req.timeoutMs)
+  if (mode === 'bridge') return viaBridge(req, req.timeoutMs)
   try {
-    return await direct(req)
+    return await direct(req, req.timeoutMs)
   } catch (e) {
     diag('error', '直连失败', `${shortUrl(c.url)}：${String(e)}`)
     // 直连失败（CORS / 原生通道权限 / 网络）：尝试同源连接桥，并把两者原因一起抛出便于排查
@@ -566,6 +566,54 @@ export function serverHeaders(ms: MediaServer, token = ''): Record<string, strin
   }
 }
 
+// ---------------- 分页并发信号量：多台服务器同时同步时既不挤爆单机、也不让全局请求失控 ----------------
+export const GLOBAL_PAGE_CONCURRENCY = 6 // 全应用同时最多 6 个 /Items 分页请求在飞
+export const SERVER_PAGE_CONCURRENCY = 4 // 每台服务器内部最多同时 4 个分页请求
+
+class Semaphore {
+  private count: number
+  private queue: Array<() => void> = []
+  constructor(n: number) { this.count = n }
+  acquire(): Promise<() => void> {
+    return new Promise((resolve) => {
+      const give = () => {
+        let released = false
+        resolve(() => {
+          if (released) return
+          released = true
+          this.count++
+          const next = this.queue.shift()
+          if (next) next()
+        })
+      }
+      if (this.count > 0) { this.count--; give() }
+      else this.queue.push(() => { this.count--; give() })
+    })
+  }
+}
+
+const globalPageSemaphore = new Semaphore(GLOBAL_PAGE_CONCURRENCY)
+const serverPageSemaphores = new Map<string, Semaphore>()
+function serverPageSemaphore(ms: MediaServer): Semaphore {
+  const key = `${ms.id}|${serverBase(ms)}`
+  let sem = serverPageSemaphores.get(key)
+  if (!sem) { sem = new Semaphore(SERVER_PAGE_CONCURRENCY); serverPageSemaphores.set(key, sem) }
+  return sem
+}
+
+/** 固定顺序先取全局信号量再取单台信号量（无死锁），统一释放 */
+async function withPagePermits<T>(ms: MediaServer, fn: () => Promise<T>): Promise<T> {
+  const releaseGlobal = await globalPageSemaphore.acquire()
+  let releaseServer: (() => void) | undefined
+  try {
+    releaseServer = await serverPageSemaphore(ms).acquire()
+    return await fn()
+  } finally {
+    releaseServer?.()
+    releaseGlobal()
+  }
+}
+
 // 限流冷却：按服务器记录 429 后的冷却截止时间，期间直接提示剩余秒数，避免继续打服务器触发风控
 const cooldowns = new Map<string, number>()
 const cooldownKey = (ms: MediaServer) => `${ms.id}|${serverBase(ms)}`
@@ -577,17 +625,18 @@ function retryAfterOf(r: Reply): string | undefined {
   return r.headers['retry-after'] ?? r.headers['Retry-After'] ?? r.headers['x-ratelimit-reset'] ?? r.headers['X-RateLimit-Reset']
 }
 
-async function serverCall(ms: MediaServer, path: string, token = '', init?: { method?: 'GET' | 'POST'; body?: string }): Promise<Reply> {
+async function serverCall(ms: MediaServer, path: string, token = '', init?: { method?: 'GET' | 'POST'; body?: string; timeoutMs?: number }): Promise<Reply> {
   assertNotCooling(ms)
   const method = init?.method || 'GET'
   const headers = { ...serverHeaders(ms, token), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) }
-  const r = await call({ url: serverBase(ms) + path, method, headers, body: init?.body })
-  if (r.status === 429 || r.status === 503) {
+  const r = await call({ url: serverBase(ms) + path, method, headers, body: init?.body, timeoutMs: init?.timeoutMs })
+  // 仅真正的 429（请求过多）写入全服务器冷却；公益服偶发 503/网关过载不拉黑整台服务器，交由单页退避重试处理
+  if (r.status === 429) {
     const until = parseRetryAfter(retryAfterOf(r))
     cooldowns.set(cooldownKey(ms), until)
     const left = cooldownRemaining(until)
-    diag('error', '限流冷却', `${shortUrl(serverBase(ms) + path)} → HTTP ${r.status}，冷却 ${left} 秒`)
-    if (r.status === 429) throw new Error(rateLimitMessage(ms.kind, left))
+    diag('error', '限流冷却', `${shortUrl(serverBase(ms) + path)} → HTTP 429，冷却 ${left} 秒`)
+    throw new Error(rateLimitMessage(ms.kind, left))
   }
   return checked(r, '影视服务器请求')
 }
@@ -876,17 +925,38 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       }]
     })
   }
-  // 完整分页读取：按服务器 TotalRecordCount 拉完所有页（单页 1000），不再限制最多 2000 条导致大库/长剧集漏集
-  const PAGE_SIZE = 1000
+  // 小页（150 条/页）+ 长超时（30 秒）+ 单页失败退避重试：
+  // 带 MediaSources/Chapters 的 1000 条大页在公益服上可达 12MB 以上，极易 9 秒超时或触发 503；小页约 1~2MB 秒回，
+  // 单页瞬时失败（超时/503/网关 5xx）最多重试 3 次再判失败，确保按 TotalRecordCount 把整库拉完而不中途丢库。
+  const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const fetchPage = async (q: URLSearchParams): Promise<{ Items?: EmbyItem[]; TotalRecordCount?: number }> => {
+    let lastErr: unknown
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        // 单次请求在全局+单机信号量内执行；退避 sleep 在循环中不持有信号量许可，避免重试等待阻塞其他并发
+        const r = await withPagePermits(ms, () => serverCall(ms, '/Items?' + q.toString(), token, { timeoutMs: 30_000 }))
+        return r.json() as { Items?: EmbyItem[]; TotalRecordCount?: number }
+      } catch (e) {
+        lastErr = e
+        const msg = String(e)
+        // 429 限流/冷却或鉴权 401/403 错误立即抛出、绝不重试（限流重试只会硬打服务器并干扰冷却计时）
+        if (/429|限流|冷却|过于频繁/.test(msg) || /HTTP\s+40[13]|HTTP\s+40[13]\b/i.test(msg)) throw e
+        if (attempt < 3) await sleepMs(attempt === 1 ? 1000 : 2200)
+      }
+    }
+    throw lastErr
+  }
+  // 兼顾速度与稳定：Limit=500（单页约 4MB / 1.6s，总页数比 150 减少 3.3 倍），
+  // Fields 去掉列表中不使用的重型 Chapters（保留 MediaSources 保证字幕轨与 mediaSourceId 完整可用）。
+  const PAGE_SIZE = 500
   const rawItems: EmbyItem[] = []
-  for (let page = 0, start = 0; page < 1000; page++) {
+  for (let page = 0, start = 0; page < 2000; page++) {
     const q = new URLSearchParams({
       Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-      Fields: 'Path,MediaSources,Overview,Genres,Chapters', Limit: String(PAGE_SIZE), StartIndex: String(start),
+      Fields: 'Path,MediaSources,Overview,Genres,Tags', Limit: String(PAGE_SIZE), StartIndex: String(start),
     })
     if (folderId) q.set('ParentId', folderId)
-    const r = await serverCall(ms, '/Items?' + q.toString(), token)
-    const data = r.json() as { Items?: EmbyItem[]; TotalRecordCount?: number }
+    const data = await fetchPage(q)
     const pageItems = data.Items ?? []
     rawItems.push(...pageItems)
     if (!pageItems.length) break
@@ -901,11 +971,10 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
       for (let page = 0, start = 0; page < 500; page++) {
         const q = new URLSearchParams({
           Recursive: 'true', IncludeItemTypes: 'Series', Fields: 'Genres',
-          Limit: String(PAGE_SIZE), StartIndex: String(start),
+          Limit: '300', StartIndex: String(start),
         })
         if (folderId) q.set('ParentId', folderId)
-        const r = await serverCall(ms, '/Items?' + q.toString(), token)
-        const data = r.json() as { Items?: EmbyItem[]; TotalRecordCount?: number }
+        const data = await fetchPage(q)
         const list = data.Items ?? []
         for (const s of list) {
           const gs = embyGenres(s)
@@ -913,11 +982,13 @@ export async function serverItems(ms: MediaServer, token: string, folderId?: str
         }
         if (!list.length) break
         start += list.length
-        if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : list.length < PAGE_SIZE) break
+        if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : list.length < 300) break
       }
     } catch { /* 分类补全失败不影响剧集导入 */ }
   }
-  return rawItems.map((x): VideoFile => {
+  // 过滤掉合集 BoxSet / 文件夹 Folder / 播放列表等非电影剧集实体（防止库级大拉取异常时把「合集」库的几条盒集当电影导入）
+  const mediaOnlyItems = rawItems.filter((x) => !x.Type || x.Type === 'Movie' || x.Type === 'Episode')
+  return mediaOnlyItems.map((x): VideoFile => {
     const isEp = x.Type === 'Episode'
     const seriesId = x.SeriesId || ''
     const seriesName = x.SeriesName || ''
