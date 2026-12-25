@@ -499,6 +499,29 @@ class MediaServerUrls {
   }
 }
 
+class ServerImportProgress {
+  final int doneFolders;
+  final int totalFolders;
+  final int loadedItems;
+  final double partialFolders;
+  final String currentFolder;
+  final int folderLoaded;
+  final int folderTotal;
+  const ServerImportProgress({
+    required this.doneFolders,
+    required this.totalFolders,
+    required this.loadedItems,
+    this.partialFolders = 0,
+    this.currentFolder = '',
+    this.folderLoaded = 0,
+    this.folderTotal = 0,
+  });
+  int get percent {
+    if (totalFolders <= 0) return 5;
+    return (((doneFolders + partialFolders) / totalFolders) * 100).round().clamp(5, 96);
+  }
+}
+
 class _Ctx {
   MediaServer server;
   String token;
@@ -597,25 +620,67 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
   }
 
   @override
-  Future<LibraryImport> importLibrary(MediaServer ms) async {
+  Future<LibraryImport> importLibrary(MediaServer ms) => importLibraryWithProgress(ms);
+
+  /// 带实时分页与媒体库级进度回调的导入（供移动端/TV 端卡片进度条实时展示）
+  Future<LibraryImport> importLibraryWithProgress(
+    MediaServer ms, {
+    void Function(ServerImportProgress)? onProgress,
+  }) async {
     final ctx = await _prepare(ms);
     final seen = <String>{};
     final items = <LibraryItem>[];
     final errors = <String>[];
     final failedFolderNames = <String>[];
     final folders = ctx.folders.isEmpty ? [const MediaFolder('', '')] : ctx.folders;
+    var doneFolders = 0;
+    var completedItems = 0;
+    final inFlight = <int, ({String name, int loaded, int total})>{};
+
+    void emitProgress({String currentFolder = '', int folderLoaded = 0, int folderTotal = 0}) {
+      if (onProgress == null) return;
+      var inFlightItems = 0;
+      var partial = 0.0;
+      for (final st in inFlight.values) {
+        inFlightItems += st.loaded;
+        if (st.total > 0) partial += (st.loaded / st.total).clamp(0.0, 0.99);
+      }
+      onProgress(ServerImportProgress(
+        doneFolders: doneFolders,
+        totalFolders: folders.length,
+        loadedItems: completedItems + inFlightItems,
+        partialFolders: partial,
+        currentFolder: currentFolder,
+        folderLoaded: folderLoaded,
+        folderTotal: folderTotal,
+      ));
+    }
+
+    emitProgress();
     // 各媒体库并发拉取（上限 4 路，降低大服务器多库分页往返总时长，减少单库 15s/30s 超时的概率）
     const concurrency = 4;
     for (var base = 0; base < folders.length; base += concurrency) {
       final end = (base + concurrency < folders.length) ? base + concurrency : folders.length;
       final slice = folders.sublist(base, end);
-      final batches = await Future.wait(slice.map((folder) async {
+      final batches = await Future.wait(slice.asMap().entries.map((entry) async {
+        final fIdx = base + entry.key;
+        final folder = entry.value;
         try {
           final batch = ctx.protocol == 'plex'
               ? await _fetchPlexItems(ctx, folder)
-              : await _fetchEmbyItems(ctx, folder);
+              : await _fetchEmbyItems(ctx, folder, onPage: (loaded, total) {
+                  inFlight[fIdx] = (name: folder.name, loaded: loaded, total: total);
+                  emitProgress(currentFolder: folder.name, folderLoaded: loaded, folderTotal: total);
+                });
+          inFlight.remove(fIdx);
+          doneFolders += 1;
+          completedItems += batch.length;
+          emitProgress(currentFolder: folder.name);
           return (ok: true, folder: folder, batch: batch);
         } catch (e) {
+          inFlight.remove(fIdx);
+          doneFolders += 1;
+          emitProgress(currentFolder: folder.name);
           return (ok: false, folder: folder, batch: const <LibraryItem>[]);
         }
       }));
@@ -944,7 +1009,11 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     return _Ctx(ms, token, '', 'plex', 'Plex Media Server', version, serverName, folders);
   }
 
-  Future<List<LibraryItem>> _fetchEmbyItems(_Ctx ctx, MediaFolder folder) async {
+  Future<List<LibraryItem>> _fetchEmbyItems(
+    _Ctx ctx,
+    MediaFolder folder, {
+    void Function(int loaded, int total)? onPage,
+  }) async {
     final ms = ctx.server;
     final base = MediaServerUrls.base(ms);
     final headers = MediaServerUrls.headers(ms, token: ctx.token, deviceId: deviceId);
@@ -982,6 +1051,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
       }
       start += items.length;
       final total = j['TotalRecordCount'] == null ? 0 : asInt(j['TotalRecordCount'], 0);
+      onPage?.call(rawItems.length, total);
       if (total > 0 ? start >= total : items.length < pageSize) break;
     }
     // Emby 的 Episode 往往不带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填

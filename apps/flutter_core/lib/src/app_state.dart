@@ -21,6 +21,14 @@ class ImportOutcome {
   const ImportOutcome({required this.server, required this.imported, this.warnings = const []});
 }
 
+class ServerRefreshStatus {
+  final String status; // 'loading' | 'done' | 'error'
+  final int progress; // 0..100
+  final String text;
+  final int updatedAt;
+  const ServerRefreshStatus({required this.status, required this.progress, required this.text, required this.updatedAt});
+}
+
 class VidNestAppState extends ChangeNotifier {
   final AppStorage storage;
   final VidNestApi api;
@@ -36,6 +44,8 @@ class VidNestAppState extends ChangeNotifier {
   bool syncing = false;
   bool importing = false;
   String? importStep;
+  final Map<String, ServerRefreshStatus> serverRefreshMap = {};
+  final Map<String, Timer> _refreshClearTimers = {};
   Timer? _saveTimer;
   Timer? _sessionRetryTimer;
   Completer<void>? _sessionRetryWaiter;
@@ -517,20 +527,91 @@ class VidNestAppState extends ChangeNotifier {
     );
   }
 
+  void _setServerRefresh(String key, ServerRefreshStatus? val) {
+    _refreshClearTimers.remove(key)?.cancel();
+    if (val == null) {
+      serverRefreshMap.remove(key);
+    } else {
+      serverRefreshMap[key] = val;
+      if (val.status != 'loading') {
+        _refreshClearTimers[key] = Timer(Duration(seconds: val.status == 'done' ? 6 : 8), () {
+          if (_disposed) return;
+          serverRefreshMap.remove(key);
+          _refreshClearTimers.remove(key);
+          notifyListeners();
+        });
+      }
+    }
+  }
+
   Future<ImportOutcome> refreshServer(MediaServer ms) async {
     if (importing) throw StateError('已有媒体库刷新任务正在进行，请稍候');
+    final rKey = 'server:${ms.id}';
     importing = true;
     importStep = '正在刷新「${serverDisplayName(ms)}」…';
+    _setServerRefresh(
+      rKey,
+      ServerRefreshStatus(
+        status: 'loading',
+        progress: 5,
+        text: '正在连接服务器…',
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
     notifyListeners();
+    var lastPaint = 0;
     try {
-      final imported = await servers.importLibrary(ms);
+      final LibraryImport imported;
+      if (servers is HttpMediaServerGateway) {
+        imported = await (servers as HttpMediaServerGateway).importLibraryWithProgress(
+          ms,
+          onProgress: (p) {
+            final now = DateTime.now().millisecondsSinceEpoch;
+            if (p.doneFolders < p.totalFolders && now - lastPaint < 220) return;
+            lastPaint = now;
+            final pct = p.percent;
+            final hint = p.folderTotal > 500 && p.currentFolder.isNotEmpty
+                ? ' · ${p.currentFolder} ${p.folderLoaded}/${p.folderTotal}'
+                : '';
+            final txt = '刷新中 $pct% · ${p.doneFolders}/${p.totalFolders} 个媒体库 · 已读 ${p.loadedItems} 部$hint';
+            importStep = txt;
+            _setServerRefresh(
+              rKey,
+              ServerRefreshStatus(status: 'loading', progress: pct, text: txt, updatedAt: now),
+            );
+            notifyListeners();
+          },
+        );
+      } else {
+        imported = await servers.importLibrary(ms);
+      }
       final updated = imported.server.copyWith(name: _nameIfAuto(imported.server, previous: ms));
       final idx = cfg.mediaServers.indexWhere((m) => m.id == ms.id);
       if (idx >= 0) cfg.mediaServers[idx] = updated;
       cfg.libraryIndex = _mergeServerLibraryItems(ms.id, imported);
       await _persist(libraryChanged: true);
       unawaited(_syncQuietly(['media_servers', 'library_index']));
+      _setServerRefresh(
+        rKey,
+        ServerRefreshStatus(
+          status: imported.items.isNotEmpty ? 'done' : 'error',
+          progress: 100,
+          text: imported.items.isNotEmpty ? '已刷新完成 · 共 ${imported.items.length} 部影片' : '未读取到影片',
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
       return ImportOutcome(server: updated, imported: imported.items.length, warnings: imported.errors);
+    } catch (e) {
+      _setServerRefresh(
+        rKey,
+        ServerRefreshStatus(
+          status: 'error',
+          progress: 100,
+          text: '刷新失败：$e',
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      rethrow;
     } finally {
       importing = false;
       importStep = null;
@@ -890,6 +971,10 @@ class VidNestAppState extends ChangeNotifier {
     _disposed = true;
     _saveTimer?.cancel();
     _sessionRetryTimer?.cancel();
+    for (final t in _refreshClearTimers.values) {
+      t.cancel();
+    }
+    _refreshClearTimers.clear();
     final waiter = _sessionRetryWaiter;
     if (waiter != null && !waiter.isCompleted) waiter.complete();
     updater.dispose();

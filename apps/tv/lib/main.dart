@@ -1029,6 +1029,26 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
                 child: Text(sourceName, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, height: 1.1)),
               ),
+              ...() {
+                ServerRefreshStatus? st;
+                if (_sourceFilter != null && _sourceFilter!.startsWith('server:')) {
+                  st = state.serverRefreshMap[_sourceFilter!];
+                } else {
+                  for (final v in state.serverRefreshMap.values) {
+                    if (v.status == 'loading') {
+                      st = v;
+                      break;
+                    }
+                  }
+                }
+                if (st == null || st.status != 'loading') return const <Widget>[];
+                return <Widget>[
+                  const SizedBox(width: 8),
+                  const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: kTvBrandBright)),
+                  const SizedBox(width: 5),
+                  Text('${st.progress}%', style: const TextStyle(color: kTvBrandBright, fontSize: 12, fontWeight: FontWeight.w700)),
+                ];
+              }(),
             ]),
           ),
         ),

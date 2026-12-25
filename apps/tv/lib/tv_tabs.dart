@@ -558,10 +558,16 @@ class _TvHomeTabState extends State<_TvHomeTab> {
         else
           const SliverToBoxAdapter(child: SizedBox(height: 150)),
         if (continueList.isNotEmpty) ...[
-          const SliverToBoxAdapter(child: _TvSectionTitle('继续观看')),
+          SliverToBoxAdapter(
+            child: _TvSectionTitle(
+              '继续观看',
+              actionLabel: '查看全部 ›',
+              onAction: () => _openBrowse(context, '继续观看', continueList, prefs.showRatingBadge),
+            ),
+          ),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 126,
+              height: 164,
               child: ListView.separated(
                 clipBehavior: Clip.none,
                 scrollDirection: Axis.horizontal,
@@ -571,9 +577,45 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                 separatorBuilder: (_, __) => const SizedBox(width: 14),
                 itemBuilder: (context, i) {
                   final it = continueList[i];
-                  return _TvContinueCard(item: it, progress: cfg.playback[it.id]?.progress ?? 0, onTap: () => onOpenDetail(it), onFocusImage: onAmbient);
+                  return _TvContinueCard(
+                    item: it,
+                    playback: cfg.playback[it.id],
+                    onTap: () => onOpenDetail(it),
+                    onFocusImage: onAmbient,
+                  );
                 },
               ),
+            ),
+          ),
+        ],
+        if (genreRows.isNotEmpty) ...[
+          const SliverToBoxAdapter(child: _TvSectionTitle('媒体库', hint: '点击分类卡片，快速浏览该分类的全部影片')),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 98,
+              child: Builder(builder: (context) {
+                final libOnly = genreRows.where((r) => r.source == 'library').toList();
+                final tiles = libOnly.isNotEmpty ? libOnly : genreRows;
+                return ListView.separated(
+                  clipBehavior: Clip.none,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: kTvPageX),
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: tiles.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: (context, i) {
+                    final row = tiles[i];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: _TvLibraryTileCard(
+                        row: row,
+                        onTap: () => _openBrowse(context, row.name, row.items, prefs.showRatingBadge),
+                        onFocusImage: onAmbient,
+                      ),
+                    );
+                  },
+                );
+              }),
             ),
           ),
         ],
@@ -626,85 +668,293 @@ class _TvHomeTabState extends State<_TvHomeTab> {
       ],
     );
   }
+
+  void _openBrowse(BuildContext context, String title, List<LibraryItem> list, bool showRatingBadge) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => _TvCategoryBrowseScreen(
+        title: title,
+        items: list,
+        onOpenDetail: onOpenDetail,
+        showRatingBadge: showRatingBadge,
+      ),
+    ));
+  }
 }
 
 class _TvSectionTitle extends StatelessWidget {
   final String title;
-  const _TvSectionTitle(this.title);
+  final String? hint;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  const _TvSectionTitle(this.title, {this.hint, this.actionLabel, this.onAction});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(kTvPageX, 20, kTvPageX, 10),
-      child: Text(title, style: const TextStyle(color: Color(0xFFF2F5F8), fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
+      child: Row(
+        children: [
+          Text(title, style: const TextStyle(color: Color(0xFFF2F5F8), fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
+          const Spacer(),
+          if (actionLabel != null && onAction != null)
+            TvFocusable(
+              onTap: onAction!,
+              builder: (context, focused) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: focused ? const Color(0x26FFFFFF) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(actionLabel!, style: TextStyle(color: focused ? Colors.white : const Color(0xFF9AA4B2), fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            )
+          else if (hint != null)
+            Text(hint!, style: const TextStyle(color: Color(0xFF8C96A4), fontSize: 12)),
+        ],
+      ),
     );
   }
 }
 
+String _fmtTvClock(int ms) {
+  if (ms <= 0) return '00:00';
+  final totalSec = ms ~/ 1000;
+  final h = totalSec ~/ 3600;
+  final m = (totalSec % 3600) ~/ 60;
+  final s = totalSec % 60;
+  String pad(int n) => n < 10 ? '0$n' : '$n';
+  return h > 0 ? '$h:${pad(m)}:${pad(s)}' : '${pad(m)}:${pad(s)}';
+}
+
 class _TvContinueCard extends StatelessWidget {
   final LibraryItem item;
-  final double progress;
+  final PlaybackRecord? playback;
   final VoidCallback onTap;
   final ValueChanged<String?> onFocusImage;
-  const _TvContinueCard({required this.item, required this.progress, required this.onTap, required this.onFocusImage});
+  const _TvContinueCard({required this.item, required this.playback, required this.onTap, required this.onFocusImage});
 
   @override
   Widget build(BuildContext context) {
     final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
+    final progress = playback?.progress ?? 0.0;
+    final posMs = playback?.positionMs ?? 0;
+    final durMs = playback?.durationMs ?? 0;
+    final timeLabel = durMs > 0 ? '${_fmtTvClock(posMs)} / ${_fmtTvClock(durMs)}' : '';
+    final sub = item.kind == 'episode'
+        ? '第${item.season ?? 1}季 · 第${item.episode ?? 1}集'
+        : (item.year != null ? '${item.year}' : (item.libraryName ?? '电影'));
     return TvFocusable(
       onTap: onTap,
       ensureVisibleOnFocus: true,
       onFocusChange: (f) => onFocusImage(f ? url : null),
-      builder: (context, focused) => AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          width: 216,
+      builder: (context, focused) => SizedBox(
+        width: 228,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              height: 118,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.4),
+                boxShadow: focused
+                    ? [BoxShadow(color: kTvBrandBright.withValues(alpha: 0.42), blurRadius: 20), BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 18)]
+                    : null,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (url.isNotEmpty)
+                      Image.network(url, fit: BoxFit.cover, cacheWidth: 456, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+                    else
+                      const ColoredBox(color: Color(0xFF171C27)),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: 0.72)]),
+                      ),
+                    ),
+                    if (timeLabel.isNotEmpty)
+                      Positioned(
+                        right: 8,
+                        bottom: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: const Color(0xB8000000), borderRadius: BorderRadius.circular(5)),
+                          child: Text(timeLabel, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: LinearProgressIndicator(
+                        value: progress.clamp(0.02, 1.0),
+                        minHeight: 3.2,
+                        backgroundColor: Colors.white.withValues(alpha: 0.22),
+                        valueColor: const AlwaysStoppedAnimation(kTvBrandBright),
+                      ),
+                    ),
+                    if (focused) const Center(child: Icon(Icons.play_circle_fill_rounded, color: Color(0xD9FFFFFF), size: 34)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: focused ? Colors.white : const Color(0xFFE6ECF2), fontSize: 13.5, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF8C96A4), fontSize: 11.5)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TvLibraryTileCard extends StatelessWidget {
+  final GenreRow row;
+  final VoidCallback onTap;
+  final ValueChanged<String?> onFocusImage;
+  const _TvLibraryTileCard({required this.row, required this.onTap, required this.onFocusImage});
+
+  @override
+  Widget build(BuildContext context) {
+    final rep = row.items.isNotEmpty ? row.items.first : null;
+    final url = (rep?.backdrop ?? '').isNotEmpty ? rep!.backdrop! : (rep?.poster ?? '');
+    return TvFocusable(
+      onTap: onTap,
+      ensureVisibleOnFocus: true,
+      onFocusChange: (f) => onFocusImage(f ? url : null),
+      builder: (context, focused) => AnimatedScale(
+        scale: focused ? 1.05 : 1.0,
+        duration: const Duration(milliseconds: 150),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 158,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.4),
+            border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.08), width: focused ? 2.2 : 1),
             boxShadow: focused
-                ? [BoxShadow(color: kTvBrandBright.withValues(alpha: 0.42), blurRadius: 20), BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 18)]
+                ? [BoxShadow(color: kTvBrandBright.withValues(alpha: 0.36), blurRadius: 16), BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 14)]
                 : null,
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(10.5),
             child: Stack(
               fit: StackFit.expand,
               children: [
                 if (url.isNotEmpty)
-                  Image.network(url, fit: BoxFit.cover, cacheWidth: 432, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+                  Image.network(url, fit: BoxFit.cover, cacheWidth: 320, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF1A222D)))
                 else
-                  const ColoredBox(color: Color(0xFF171C27)),
+                  const ColoredBox(color: Color(0xFF1A222D)),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: 0.84)]),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.black.withValues(alpha: 0.14), Colors.black.withValues(alpha: 0.82)],
+                    ),
                   ),
                 ),
                 Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 10,
+                  left: 11,
+                  right: 11,
+                  bottom: 9,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: progress.clamp(0.02, 1.0),
-                          minHeight: 3,
-                          backgroundColor: Colors.white.withValues(alpha: 0.24),
-                          valueColor: const AlwaysStoppedAnimation(kTvBrandBright),
-                        ),
-                      ),
+                      Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text('${row.items.length} 部', style: const TextStyle(color: Color(0xFFB7C2CF), fontSize: 11.5, fontWeight: FontWeight.w500)),
                     ],
                   ),
                 ),
-                if (focused) const Center(child: Icon(Icons.play_circle_fill_rounded, color: Color(0xD9FFFFFF), size: 32)),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _TvCategoryBrowseScreen extends StatelessWidget {
+  final String title;
+  final List<LibraryItem> items;
+  final ValueChanged<LibraryItem> onOpenDetail;
+  final bool showRatingBadge;
+  const _TvCategoryBrowseScreen({
+    required this.title,
+    required this.items,
+    required this.onOpenDetail,
+    required this.showRatingBadge,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0D12),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(kTvPageX, 18, kTvPageX, 14),
+              child: Row(
+                children: [
+                  TvFocusable(
+                    autofocus: true,
+                    onTap: () => Navigator.of(context).pop(),
+                    builder: (context, focused) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: focused ? kTvPill : const Color(0x18FFFFFF),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 1.5),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.arrow_back_rounded, color: Colors.white, size: 18),
+                          SizedBox(width: 6),
+                          Text('返回', style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Text(title, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+                  const SizedBox(width: 10),
+                  Text('共 ${items.length} 部', style: const TextStyle(color: VidColors.muted, fontSize: 14)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: GridView.builder(
+                padding: const EdgeInsets.fromLTRB(kTvPageX, 6, kTvPageX, 36),
+                physics: const BouncingScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: width >= 1300 ? 7 : 6,
+                  mainAxisSpacing: 20,
+                  crossAxisSpacing: 14,
+                  childAspectRatio: 0.53,
+                ),
+                itemCount: items.length,
+                itemBuilder: (context, i) => TvPosterCard(
+                  item: items[i],
+                  onTap: () => onOpenDetail(items[i]),
+                  onFocusImage: (_) {},
+                  showRatingBadge: showRatingBadge,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -995,6 +1245,7 @@ class _TvServersTab extends StatelessWidget {
                             server: ms,
                             movies: state.countKindForSource('server:${ms.id}', 'movie'),
                             shows: state.countKindForSource('server:${ms.id}', 'episode'),
+                            refreshStatus: state.serverRefreshMap['server:${ms.id}'],
                             onTap: () => _actions(context, ms),
                           ),
                       ],
@@ -1062,12 +1313,22 @@ class _TvServerCard extends StatelessWidget {
   final MediaServer server;
   final int movies;
   final int shows;
+  final ServerRefreshStatus? refreshStatus;
   final VoidCallback onTap;
-  const _TvServerCard({required this.server, required this.movies, required this.shows, required this.onTap});
+  const _TvServerCard({
+    required this.server,
+    required this.movies,
+    required this.shows,
+    this.refreshStatus,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final sp = serverSpecOf(server.kind);
+    final st = refreshStatus;
+    final isErr = st?.status == 'error';
+    final isLoading = st?.status == 'loading';
     return TvFocusable(
       onTap: onTap,
       builder: (context, focused) => AnimatedScale(
@@ -1078,12 +1339,12 @@ class _TvServerCard extends StatelessWidget {
           width: 420,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: const Color(0xFF282828),
+            color: server.enabled ? const Color(0xFF192D21) : const Color(0xFF282828),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.06), width: focused ? 2 : 1),
+            border: Border.all(color: focused ? Colors.white : (server.enabled ? const Color(0x3327E29C) : Colors.white.withValues(alpha: 0.06)), width: focused ? 2 : 1),
           ),
           child: Opacity(
-            opacity: server.enabled ? 1 : 0.55,
+            opacity: server.enabled ? 1 : 0.65,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1115,6 +1376,43 @@ class _TvServerCard extends StatelessWidget {
                     Flexible(child: Text('${sp.label} · ${server.enabled ? '已启用' : '已隐藏'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VidColors.muted, fontSize: 11.5))),
                   ],
                 ),
+                if (st != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: isErr ? const Color(0x28FF5252) : const Color(0x2200A66C),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        if (isLoading)
+                          const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: kTvBrandBright))
+                        else
+                          Icon(isErr ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded, size: 14, color: isErr ? const Color(0xFFFF8A80) : kTvBrandBright),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            st.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: isErr ? const Color(0xFFFF8A80) : kTvBrandBright, fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: (st.progress / 100.0).clamp(0.03, 1.0),
+                      minHeight: 3.5,
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                      valueColor: AlwaysStoppedAnimation(isErr ? const Color(0xFFFF8A80) : kTvBrandBright),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
