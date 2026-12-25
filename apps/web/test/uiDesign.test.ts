@@ -291,3 +291,16 @@ test('UI 红线：Hero 背景与遮罩显式声明宽度避免固定 width 下 l
   assert.ok(/\.vh-hero-bg\.vh-hero-item,\s*:root\[data-platform="desktop"\] \.home > \.vh-hero \.vh-hero-shade \{\s*width: calc\(100% \+ 96px\) !important;\s*left: -48px !important;/.test(d), '背景与遮罩应同时显式设置 width: calc(100% + 96px) 与 left: -48px，确保覆盖 [-48, vw+48]')
   assert.ok(d.includes('font-size: 18.5px !important;') && d.includes('height: 34px !important;'), '右上角时钟应加大提亮，丝带 Logo 高度与双行字标块对齐')
 })
+
+test('UI 红线：来源下拉菜单选中项与其他按钮一致使用品牌绿高亮而非灰底', () => {
+  const d = readSrc('desktop.css')
+  assert.ok(/\.vh-menu-item\.selected,\s*\.vh-menu-item\.selected:hover \{[^}]*background: var\(--brand-pill, #008252\) !important;[^}]*color: #fff !important;/.test(d), '来源菜单选中项应为品牌绿底白字')
+})
+
+test('UI 红线：继续观看等直接进播放器后返回也先回详情页（不再要求 playFromDetailRef 条件）', () => {
+  const app = readSrc('App.tsx')
+  const s = app.indexOf('const closePlayer = () => {')
+  const block = app.slice(s, s + 360)
+  assert.ok(s > 0 && block.includes('setDetail(it)') && !block.includes('if (playFromDetailRef.current &&'), 'closePlayer 应无条件优先定位当前播放项详情页')
+  assert.ok(app.includes('<DetailView item={detail} items={cfg.library_index}'), '详情页仍需使用全量片库')
+})

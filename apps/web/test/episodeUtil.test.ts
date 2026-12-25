@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { LibraryItem } from '../src/config.ts'
 import {
   adjacentEpisode, chunkEpisodeRanges, collectSeriesEpisodes, episodeCaption, episodeTitleOf,
-  episodesInSeason, playlistItemLabel, playerTitleLabel, qualityTagOf, seasonListOf, seriesTitleOf,
+  episodeDisplayNo, episodesInSeason, playlistItemLabel, playerTitleLabel, qualityTagOf, seasonListOf, seriesTitleOf,
 } from '../src/episodeUtil.ts'
 
 function ep(id: string, s: number, e: number, extra: Partial<LibraryItem> = {}): LibraryItem {
@@ -59,18 +59,32 @@ test('画质标签从文件名提取 4K H.264 · MP4 风格文案', () => {
   assert.deepEqual(qualityTagOf(ep('q2', 1, 2, { name: 'ep2.1080p.x265.mkv' })), { short: '1080p H.265', full: '1080p H.265 · MKV' })
 })
 
-test('剧集收集：全量库下补齐 showId 缺失的同剧集，并对同季同集多版本去重保留当前集', () => {
-  const items = [
-    ep('s2e1', 2, 1),
-    ep('s2e3', 2, 3),
-    ep('s2e2-noshowid', 2, 2, { showId: undefined, sourceId: 'nas-webdav', name: 'S02E02.第2集.mkv' }),
-    ep('s2e2-dup-current', 2, 2, { id: 'cur-e2' }),
-    ep('other-show-e4', 2, 4, { showId: 'other:999' }), // 另一平台不同 showId 不混入
-  ]
-  const cur = items.find((i) => i.id === 'cur-e2')!
+
+test('剧集收集：跨来源不同 showId 与 episode 缺失的大批量剧集绝不丢集或合并错乱', () => {
+  const items: LibraryItem[] = []
+  // 模拟《仙逆》100 集：一部分在服务器 A（showId 前缀不同），一部分在服务器 B，且多数 episode 字段缺失只有官方集名
+  for (let n = 1; n <= 100; n++) {
+    const srcA = n % 2 === 1
+    items.push({
+      id: 'xj-' + n,
+      sourceId: srcA ? 'server:msA' : 'server:msB',
+      path: 'p' + n, name: '仙逆 第' + n + '集.mkv', size: 1e9,
+      kind: 'episode', title: '仙逆', showId: srcA ? 'server:msA:serA' : 'server:msB:serB',
+      season: 1, episode: n % 3 === 0 ? undefined : n, episodeTitle: '第' + n + '篇', addedAt: n,
+    })
+  }
+  const cur = items[8]
   const all = collectSeriesEpisodes(items, cur)
-  const s2 = episodesInSeason(all, 2)
-  assert.deepEqual(s2.map((e) => e.episode), [1, 2, 3], '应补齐缺失 showId 的同剧集并按季内集号升序')
-  assert.equal(s2.filter((e) => e.episode === 2).length, 1, '同季同集多版本不应重复出现两张卡')
-  assert.equal(s2.find((e) => e.episode === 2)?.id, 'cur-e2', '同集多版本时优先保留当前正在浏览的这一集')
+  assert.equal(all.length, 100, '跨 showId 与 episode 缺失的 100 集必须全部收集到，一集不丢')
+  assert.equal(new Set(all.map((e) => e.id)).size, 100, '所有剧集 id 唯一')
+  // 文件名含「第N集」的标准集号排序应 1..100 依次排列
+  const nums = all.map((e) => episodeDisplayNo(e))
+  for (let i = 0; i < 100; i++) assert.equal(nums[i], i + 1)
+})
+
+test('剧集编号：有集号显示编号，无集号直接显示名字不强行编号', () => {
+  const a = ep('noep', 1, 0, { episode: undefined, name: '仙逆 入门.mp4', episodeTitle: '入门' })
+  assert.equal(episodeCaption(a, 4), '入门')
+  const b = ep('withep', 1, 3, { episodeTitle: '拜师' })
+  assert.equal(episodeCaption(b, 0), '3. 拜师')
 })

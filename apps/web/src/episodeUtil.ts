@@ -37,10 +37,29 @@ export function episodeTitleOf(ep: LibraryItem): string {
   return cleaned
 }
 
-/** 详情页剧集卡片标题：1. 脑子有病（与 VidHub 编号+剧名格式一致） */
-export function episodeCaption(ep: LibraryItem, fallbackIndex?: number): string {
-  const num = ep.episode ?? ((fallbackIndex ?? 0) + 1)
-  return `${num}. ${episodeTitleOf(ep)}`
+/** 从文件名提取标准季集号（S01E02 / 1x02 / 第2集 / EP02） */
+function fileSeasonEp(name: string): { s?: number; e?: number } {
+  const base = (name || '').replace(/\.[^.]+$/, '')
+  const se = base.match(/[Ss](\d{1,2})\s*[Ee](\d{1,4})/) || base.match(/\b(\d{1,2})[xX](\d{1,3})\b/)
+  if (se) return { s: Number(se[1]), e: Number(se[2]) }
+  const cn = base.match(/第\s*(\d{1,4})\s*集/) || base.match(/[Ee][Pp]\.?\s*(\d{1,4})(?!\d)/)
+  if (cn) return { e: Number(cn[1]) }
+  return {}
+}
+
+/** 展示/排序用可靠集号：优先文件名标准集号，其次正整数 episode 字段；解析不出则 undefined 由位置序号兜底 */
+export function episodeDisplayNo(ep: LibraryItem): number | undefined {
+  const f = fileSeasonEp(ep.name).e
+  if (f != null && f > 0) return f
+  if (Number.isInteger(ep.episode) && (ep.episode as number) > 0) return ep.episode
+  return undefined
+}
+
+/** 详情页剧集卡片标题：有可靠集号显示「1. 脑子有病」，没有集号直接显示名字、不强行编号 */
+export function episodeCaption(ep: LibraryItem, _fallbackIndex = 0): string {
+  const num = episodeDisplayNo(ep)
+  const title = episodeTitleOf(ep)
+  return num != null ? `${num}. ${title}` : title
 }
 
 /** 播放器播放列表项：第一序列 第1季 第1集 - 脑子有病 */
@@ -57,36 +76,44 @@ function normSeriesKey(t: string): string {
   return t.replace(/[\s_\-·.()[\]【】()（）]/g, '').toLowerCase()
 }
 
-/** 同剧候选：同 showId，或 showId 缺失但剧名规范化一致的剧集（覆盖文件源导入未带 showId 的集）；不同 showId 的平台剧不混并 */
+/** 同剧候选：同 showId，或规范化剧名一致（覆盖跨服务器/文件源 showId 前缀不同或缺失的同部剧集） */
 function isSameSeries(i: LibraryItem, current: LibraryItem): boolean {
-  const isEp = i.kind === 'episode' || !!i.episode || !!i.showId
+  const isEp = i.kind === 'episode' || i.episode != null || !!i.showId
   if (!isEp) return false
-  if (current.showId && i.showId) return i.showId === current.showId
+  if (current.showId && i.showId && i.showId === current.showId) return true
   const ck = normSeriesKey(seriesTitleOf(current))
   return ck !== '' && normSeriesKey(seriesTitleOf(i)) === ck
 }
 
+/**
+ * 收集整部剧的选集列表（详情页与播放器共用）：
+ * - 数据源须为全量片库；同 showId 或同规范化剧名均归入，避免跨来源漏集；
+ * - 只按 id 去重，绝不按 season:episode 合并删除不同条目（防止 episode 缺失/误解析导致上百集被合并只剩几集）；
+ * - 排序：优先文件名标准季集号，其次有效 episode 字段；无可靠集号的保持原顺序稳定排后。
+ */
 export function collectSeriesEpisodes(items: LibraryItem[], current: LibraryItem): LibraryItem[] {
   if (current.kind !== 'episode' && !current.showId) return []
-  const score = (i: LibraryItem): number => {
-    let s = 0
-    if (i.id === current.id) s += 1000 // 当前集优先，确保「当前」高亮落在正在浏览的这一集上
-    if (i.sourceId === current.sourceId) s += 40
-    if (i.episodeTitle) s += 8
-    if (i.thumb) s += 4
-    s += Number(i.rating || 0)
-    return s
+  const byId = new Map<string, { it: LibraryItem; idx: number; s: number; no: number; rank: number }>()
+  let seq = 0
+  const push = (it: LibraryItem, origIdx: number) => {
+    const f = fileSeasonEp(it.name)
+    const s = it.season ?? f.s ?? 1
+    const no = episodeDisplayNo(it)
+    const rank = f.e != null ? 3 : (it.episode != null ? 2 : 0)
+    const entry = { it, idx: origIdx, s, no: no ?? Number.MAX_SAFE_INTEGER, rank }
+    const prev = byId.get(it.id)
+    if (!prev || rank > prev.rank) byId.set(it.id, entry)
   }
-  const byKey = new Map<string, LibraryItem>()
-  for (const i of items) {
-    if (!isSameSeries(i, current)) continue
-    const key = `${i.season ?? 1}:${i.episode ?? 0}`
-    const prev = byKey.get(key)
-    if (!prev || score(i) > score(prev)) byKey.set(key, i)
-  }
-  if (!byKey.size && current.id) byKey.set(`${current.season ?? 1}:${current.episode ?? 0}`, current)
-  return [...byKey.values()]
-    .sort((a, b) => (a.season ?? 1) - (b.season ?? 1) || (a.episode ?? 0) - (b.episode ?? 0) || a.title.localeCompare(b.title))
+  items.forEach((it) => { if (isSameSeries(it, current)) push(it, seq++) })
+  if (!byId.size) push(current, seq++)
+  return [...byId.values()]
+    .sort((a, b) => {
+      if (a.s !== b.s) return a.s - b.s
+      // 都有可靠集号时按集号排；一方无可靠集号保持原始相对顺序
+      if (a.rank > 0 && b.rank > 0 && a.no !== b.no) return a.no - b.no
+      return a.idx - b.idx
+    })
+    .map((e) => e.it)
 }
 
 export function seasonListOf(episodes: LibraryItem[]): number[] {
@@ -108,9 +135,12 @@ export function chunkEpisodeRanges(seasonEps: LibraryItem[], size = 10): Episode
   const out: EpisodeRange[] = []
   for (let i = 0; i < seasonEps.length; i += size) {
     const chunk = seasonEps.slice(i, i + size)
-    const first = chunk[0]?.episode ?? (i + 1)
-    const last = chunk[chunk.length - 1]?.episode ?? (i + chunk.length)
-    out.push({ key: `${first}-${last}`, label: `${first}-${last}`, items: chunk })
+    const firstNo = episodeDisplayNo(chunk[0])
+    const lastNo = episodeDisplayNo(chunk[chunk.length - 1])
+    const first = firstNo ?? (i + 1)
+    const last = lastNo ?? (i + chunk.length)
+    const label = firstNo != null && lastNo != null && lastNo > firstNo ? `${first}-${last}` : `${i + 1}-${i + chunk.length}`
+    out.push({ key: `${i}-${label}`, label, items: chunk })
   }
   return out
 }

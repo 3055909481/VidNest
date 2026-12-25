@@ -413,7 +413,8 @@ export default function App() {
   const playFromDetailRef = useRef(false)
   const closePlayer = () => {
     const cur = player
-    if (playFromDetailRef.current && cur?.itemId) {
+    // 无论是否从「继续观看」直接进入播放器，退出播放都先回到当前播放内容的详情页
+    if (cur?.itemId) {
       const it = cfg.library_index.find((x) => x.id === cur.itemId)
       if (it) setDetail(it)
     }
@@ -1782,6 +1783,7 @@ function DetailView(props: {
                     onClick={() => setSeasonMenuOpen((v) => !v)}>
                     <span>第 {season} 季</span><span className="vd-season-caret">▾</span>
                   </button>
+                  <span className="vd-ep-count">共 {seasonEps.length} 集</span>
                   {seasonMenuOpen && <>
                     <div className="vd-menu-catch" onClick={() => setSeasonMenuOpen(false)} />
                     <div className="vd-season-menu" role="menu" aria-label="选择季">
@@ -1802,7 +1804,7 @@ function DetailView(props: {
                 </div>
               </div>
               <div ref={epTrackRef} className="vd-ep-track">
-                {shownEps.map((ep, i) => renderEpCard(ep, ranges.length > 1 ? (ranges[curRangeIdx]?.items.indexOf(ep) ?? 0) + curRangeIdx * 10 : i))}
+                {shownEps.map((ep) => renderEpCard(ep, Math.max(0, seasonEps.indexOf(ep))))}
               </div>
               {ranges.length > 1 && (
                 <div className="vd-ep-ranges" role="tablist" aria-label="集数分段">
