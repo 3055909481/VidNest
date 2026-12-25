@@ -3132,3 +3132,21 @@
 .vh-menu-item .mi-sub.st-done { color: #27e29c; }
 .vh-menu-item .mi-sub.st-error { color: #ff8a80; }
 .vh-menu-item.selected .mi-sub { color: rgba(255, 255, 255, .93); }
+
+/* ==========================================================================
+   Hero 背景与遮罩视口恒等铺满（终极）：
+   JS 在挂载与窗口尺寸变化时写入 --vh-hero-left = -heroRect.left、--vh-hero-vw = innerWidth（像素值），
+   使背景与遮罩水平方向恒有：左边缘 = heroRect.left + left = 0，右边缘 = 0 + innerWidth = 视口右边缘；
+   垂直方向保持普通 absolute 文档流（top:0 / bottom:-hero-ext），滚动零延迟、交叉溶解 opacity 不受影响。
+   ========================================================================== */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-bg-next,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  top: 0 !important;
+  bottom: calc(-1 * var(--hero-ext)) !important;
+  left: var(--vh-hero-left, 0px) !important;
+  right: auto !important;
+  width: var(--vh-hero-vw, 100vw) !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}

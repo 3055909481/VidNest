@@ -355,3 +355,11 @@ test('UI 红线：全部刷新与单卡刷新不并发覆盖 importing 锁，媒
   assert.ok(app.includes('const denom = Math.max(totalFolders, b.total || 0, 1)'), '媒体库进度分母应取 onBatch 真实总数')
   assert.ok(app.includes('const fileSourcesSt') && app.includes("sourceFilter === 'files' ? fileSourcesSt"), '文件源选中时来源胶囊应显示扫描状态')
 })
+
+test('UI 红线：Hero 背景与遮罩通过视口恒等变量 --vh-hero-left / --vh-hero-vw 精确铺满视口左右', () => {
+  const app = readSrc('App.tsx')
+  const d = readSrc('desktop.css')
+  assert.ok(app.includes("node.style.setProperty('--vh-hero-left', `${(-r.left).toFixed(2)}px`)"), '应写入负 heroRect.left 抵消任何父级水平偏移')
+  assert.ok(app.includes("node.style.setProperty('--vh-hero-vw', `${Math.ceil(w).toFixed(2)}px`)"), '应写入 innerWidth 像素值作为背景精确宽度')
+  assert.ok(d.includes('left: var(--vh-hero-left, 0px) !important;') && d.includes('width: var(--vh-hero-vw, 100vw) !important;'), '背景与遮罩应使用恒等变量 left/width')
+})
