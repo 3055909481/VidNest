@@ -2955,3 +2955,37 @@
 }
 :root[data-platform="desktop"][data-theme="light"] .vd-root .vd-ep-cap { color: rgba(15, 23, 42, .82); }
 :root[data-platform="desktop"][data-theme="light"] .vd-root .vd-ep-card.active .vd-ep-cap { color: #0f172a; }
+
+/* ==========================================================================
+   Hero 边缘竖条根治 v4（显式宽度防左移）+ 右上角时钟与 Logo 比例协调
+   原因：旧规则对 .vh-hero-bg 有固定 width 时，绝对定位下 right 会被忽略，单独 left:-56px 会把整盒左移 56px 导致右缘露底色。
+   修复：显式声明 width: calc(100% + 96px) 配合 left: -48px，盒子必然覆盖视口 [-48, vw+48] 对称区域，不再依赖 right 生效。
+   ========================================================================== */
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-bg.vh-hero-item,
+:root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
+  width: calc(100% + 96px) !important;
+  left: -48px !important;
+  right: -48px !important;
+}
+:root[data-platform="desktop"] .topbar .tv-right-group {
+  gap: 16px !important;
+  align-items: center !important;
+}
+:root[data-platform="desktop"] .topbar .tv-clock {
+  font-size: 18.5px !important;
+  font-weight: 600 !important;
+  color: rgba(255, 255, 255, .92) !important;
+  font-variant-numeric: tabular-nums !important;
+  letter-spacing: .03em !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, .45) !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+:root[data-platform="desktop"][data-theme="light"] .topbar .tv-clock {
+  color: #1e293b !important;
+  text-shadow: none !important;
+}
+:root[data-platform="desktop"] .topbar .tv-logo-icon {
+  height: 34px !important;
+}
