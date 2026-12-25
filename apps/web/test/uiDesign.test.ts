@@ -128,18 +128,18 @@ test('UI 红线：海报与横幅清晰度走高清档（TMDB original/w780，Em
 })
 
 test('UI 红线：详情页剧集区置顶且含选季下拉、横版缩略图卡、10集分段与查看全部网格（对齐 VidHub）', () => {
-  const app = readSrc('App.tsx')
+  const det = readSrc('DetailView.tsx')
   const d = readSrc('desktop.css')
-  const posEpSection = app.indexOf('vd-ep-section')
-  const posCast = app.indexOf('演职人员')
+  const posEpSection = det.indexOf('vd-ep-section')
+  const posCast = det.indexOf('演职人员')
   assert.ok(posEpSection > 0 && posCast > posEpSection, '剧集区应位于演职人员/相关影片之前（正文首块）')
-  assert.ok(app.includes('vd-season-menu') && app.includes('vd-season-btn'), '应有第 X 季胶囊下拉选季')
-  assert.ok(app.includes('EpisodeThumb') && app.includes('ep.thumb'), '剧集卡片应使用单集缩略图 thumb 并带回退链')
-  assert.ok(app.includes('vd-ep-ranges') && app.includes('chunkEpisodeRanges'), '应有 1-10 / 11-16 分段切换')
-  assert.ok(app.includes('vd-all-grid') && app.includes('查看全部'), '查看全部应打开全屏剧集网格')
-  assert.ok(app.includes('vd-play-pill') && app.includes('继续播放'), '主按钮应为白胶囊并支持「继续播放 mm:ss」')
+  assert.ok(det.includes('vd-season-menu') && det.includes('vd-season-btn'), '应有第 X 季胶囊下拉选季')
+  assert.ok(det.includes('EpisodeThumb') && det.includes('ep.thumb'), '剧集卡片应使用单集缩略图 thumb 并带回退链')
+  assert.ok(det.includes('vd-ep-ranges') && det.includes('chunkEpisodeRanges'), '应有 1-10 / 11-16 分段切换')
+  assert.ok(det.includes('vd-all-grid') && det.includes('查看全部'), '查看全部应打开全屏剧集网格')
+  assert.ok(det.includes('vd-play-pill') && det.includes('继续播放'), '主按钮应为白胶囊并支持「继续播放 mm:ss」')
   assert.ok(d.includes('.vd-all-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));'), '全览剧集网格应为 4 列')
-  assert.equal(app.includes('剧集快速选择'), false, '旧的文字按钮 ep-grid 快速选择应已替换')
+  assert.equal(det.includes('剧集快速选择'), false, '旧的文字按钮 ep-grid 快速选择应已替换')
 })
 
 test('UI 红线：播放器底栏按用户习惯左右分区（左播放控制+时间，右设置工具，全屏最右）', () => {
@@ -220,10 +220,11 @@ test('UI 红线：首页零顶距仅限 is-fullbleed，搜索/分类页不显示
 
 test('UI 红线：左右布局开关收进设置页不放在主页顶栏，且 mirrorLayout 镜像 CSS 完整生效', () => {
   const app = readSrc('App.tsx')
+  const settings = readSrc('SettingsPage.tsx')
   const d = readSrc('desktop.css')
   assert.equal(app.includes('tv-mirror-btn'), false, '主页顶栏不应再放低使用频率的左右布局切换按钮（对齐 VidHub 纯净时钟+Logo 右侧）')
-  assert.ok(app.includes('左右镜像布局（导航靠右、标题右下）'), '设置页外观与播放区块应有镜像布局开关')
-  assert.ok(app.includes('d.preferences.mirrorLayout = e.target.checked'), '设置页开关必须持久化 mirrorLayout')
+  assert.ok(settings.includes('左右镜像布局（导航靠右、标题右下）'), '设置页外观与播放区块应有镜像布局开关')
+  assert.ok(settings.includes('d.preferences.mirrorLayout = e.target.checked'), '设置页开关必须持久化 mirrorLayout')
   assert.ok(d.includes('[data-mirror="1"] .topbar { direction: rtl; }'), '镜像态应通过顶栏 direction:rtl 整组镜像（对齐项目 TV Directionality）')
   assert.equal(d.includes('[data-mirror="1"] .topbar .tv-top-row { flex-direction: row-reverse; }'), false, '镜像态不应只翻转 tv-top-row 导致两组错位')
   assert.ok(d.includes('[data-mirror="1"] .home > .vh-hero .vh-hero-shade { transform: scaleX(-1); }'), '镜像态应有 Hero 压暗翻转规则')
@@ -273,12 +274,13 @@ test('UI 红线：桌面 Hero 左右对称出血防竖条并向下延伸至媒�
 
 test('UI 红线：详情页选集使用全量片库且海报背景层收在 Hero 内无下层露出', () => {
   const app = readSrc('App.tsx')
+  const det = readSrc('DetailView.tsx')
   const d = readSrc('desktop.css')
   assert.ok(app.includes('<DetailView item={detail} items={cfg.library_index}'), '详情页选集数据源应为全量片库 cfg.library_index，不能被来源过滤切掉部分集')
   assert.ok(app.includes('items={cfg.library_index} notify={notify}'), '播放器播放列表 items 也应传全量片库避免选集断档')
-  const heroIdx = app.indexOf('className="vh-detail-hero vd-hero"')
-  const bgIdx = app.indexOf('className="vh-detail-bg vd-bg"')
-  const bodyIdx = app.indexOf('vd-body')
+  const heroIdx = det.indexOf('className="vh-detail-hero vd-hero"')
+  const bgIdx = det.indexOf('className="vh-detail-bg vd-bg"')
+  const bodyIdx = det.indexOf('vd-body')
   assert.ok(heroIdx > 0 && bgIdx > heroIdx && bgIdx < bodyIdx, '详情页背景图应挂载在 Hero 内部而非 fixed 全屏铺底')
   assert.ok(d.includes('--vd-surface') && d.includes('inset: 0 !important; width: 100%; height: 100%;'), '背景与遮罩应在 Hero 内同矩形收束')
 })
@@ -330,12 +332,13 @@ test('UI 红线：桌面隐藏原生滚动条轨道消除右缘槽位竖带，�
   const d = readSrc('desktop.css')
   const app = readSrc('App.tsx')
   const srv = readSrc('ServersPage.tsx')
+  const srcPage = readSrc('SourcesPage.tsx')
   assert.ok(d.includes('scrollbar-width: none !important;') && d.includes('width: 0 !important;'), '桌面应隐藏原生滚动条轨道槽避免右缘竖带')
   assert.ok(app.includes('const [refreshMap, setRefreshMap]'), '应有 refreshMap 跟踪刷新状态')
   assert.ok(app.includes('refreshAllTracked') && !app.includes('onClick={() => cfg.media_servers.forEach((ms) => void refreshServer(ms, { force: true }))}'), '顶栏刷新按钮应走串行防锁刷新而非并发撞锁')
   assert.ok(app.includes('className={`tv-source${activeSourceSt'), '顶栏来源胶囊应显示刷新中/完成状态')
   assert.ok(srv.includes('srv-refresh-status') && srv.includes('srv-refresh-btn'), '服务器卡片应展示刷新状态条与就地刷新按钮')
-  assert.ok(app.includes('fs-status-text'), '文件源行应展示扫描状态提示')
+  assert.ok(srcPage.includes('fs-status-text'), '文件源行应展示扫描状态提示')
 })
 
 test('UI 红线：来源胶囊刷新时保留原源名并在右侧显示百分比环形进度条而非替换源名', () => {

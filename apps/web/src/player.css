@@ -79,7 +79,7 @@
   width: 0; height: 4px; margin: 0; padding: 0; border: none; opacity: 0; overflow: hidden;
   accent-color: #fff; cursor: pointer; transition: width .2s ease, opacity .2s ease, margin .2s ease;
 }
-.vp-vol:hover .vp-vol-range, .vp-vol:focus-within .vp-vol-range { width: 86px; opacity: 1; margin: 0 8px 0 4px; }
+.vp-vol:hover .vp-vol-range, .vp-vol:focus-within .vp-vol-range, .vp-vol[data-open="1"] .vp-vol-range { width: 86px; opacity: 1; margin: 0 8px 0 4px; }
 
 /* 进度条 */
 .vp-progress {

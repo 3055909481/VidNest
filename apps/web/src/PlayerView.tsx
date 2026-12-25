@@ -21,6 +21,7 @@ import type { EngineKind, EnginePreference, EngineTrack, PlayerEngine } from './
 import {
   adjacentEpisode, collectSeriesEpisodes, episodeNoOf, episodeSeasonOf, episodeTitleOf, playlistItemLabel, playerTitleLabel,
 } from './episodeUtil'
+import { useLayoutMode } from './hooks/useLayoutMode'
 
 export type PlayerState = {
   url: string
@@ -95,7 +96,9 @@ export default function PlayerView(props: Props) {
   const [hud, setHud] = useState('')
   const [volume, setVolume] = useState(1)
   const [muted, setMuted] = useState(false)
+  const [volOpen, setVolOpen] = useState(false)
   const [isFs, setIsFs] = useState(false)
+  const layout = useLayoutMode()
   const [dragMs, setDragMs] = useState<number | null>(null)
   const [hoverMs, setHoverMs] = useState<number | null>(null)
 
@@ -813,56 +816,67 @@ export default function PlayerView(props: Props) {
             )}
             <span className="vp-time">{fmtClock(shownMs)}<em>/</em>{fmtClock(dur)}</span>
           </div>
-          {/* 右侧顺序：1.0x → 视频 → 音频 → 字幕 → 弹幕 → 选集 → 音量 → ··· → 全屏 */}
+          {/* 右侧顺序：桌面条件渲染文字胶囊，移动端条件渲染紧凑图标组，避免双套 DOM 常驻 */}
           <div className="vp-group vp-group-right">
-            <button type="button" className={`vp-pill vp-dsk ${popup === 'speed' ? 'on' : ''}`} title="倍速 ( [ / ] )"
-              onClick={(e) => { e.stopPropagation(); openPopup('speed', 'right', e.currentTarget) }}>
-              {formatRate(speed)}
-            </button>
-            <button type="button" className={`vp-pill vp-dsk ${panel === 'video' ? 'on' : ''}`}
-              onClick={(e) => { e.stopPropagation(); openPanel('video') }}>视频</button>
-            <button type="button" className={`vp-pill vp-dsk ${panel === 'audio' ? 'on' : ''}`}
-              onClick={(e) => { e.stopPropagation(); openPanel('audio') }}>音频</button>
-            <button type="button" className={`vp-pill vp-dsk ${panel === 'subtitle' ? 'on' : ''}`}
-              onClick={(e) => { e.stopPropagation(); openPanel('subtitle') }}>字幕</button>
-            <button type="button" className={`vp-pill vp-dsk vp-dm-pill ${panel === 'danmaku' ? 'on' : ''}`}
-              onClick={(e) => { e.stopPropagation(); openPanel('danmaku') }}>弹幕</button>
-            {seriesEps.length > 1 && (
-              <button type="button" className={`vp-pill vp-dsk vp-playlist-pill ${panel === 'playlist' ? 'on' : ''}`}
-                title="播放列表 / 选集" onClick={(e) => { e.stopPropagation(); openPanel('playlist') }}>
-                选集
+            {layout === 'desktop' ? (
+              <>
+                <button type="button" className={`vp-pill vp-dsk ${popup === 'speed' ? 'on' : ''}`} title="倍速 ( [ / ] )"
+                  onClick={(e) => { e.stopPropagation(); openPopup('speed', 'right', e.currentTarget) }}>
+                  {formatRate(speed)}
+                </button>
+                <button type="button" className={`vp-pill vp-dsk ${panel === 'video' ? 'on' : ''}`}
+                  onClick={(e) => { e.stopPropagation(); openPanel('video') }}>视频</button>
+                <button type="button" className={`vp-pill vp-dsk ${panel === 'audio' ? 'on' : ''}`}
+                  onClick={(e) => { e.stopPropagation(); openPanel('audio') }}>音频</button>
+                <button type="button" className={`vp-pill vp-dsk ${panel === 'subtitle' ? 'on' : ''}`}
+                  onClick={(e) => { e.stopPropagation(); openPanel('subtitle') }}>字幕</button>
+                <button type="button" className={`vp-pill vp-dsk vp-dm-pill ${panel === 'danmaku' ? 'on' : ''}`}
+                  onClick={(e) => { e.stopPropagation(); openPanel('danmaku') }}>弹幕</button>
+                {seriesEps.length > 1 && (
+                  <button type="button" className={`vp-pill vp-dsk vp-playlist-pill ${panel === 'playlist' ? 'on' : ''}`}
+                    title="播放列表 / 选集" onClick={(e) => { e.stopPropagation(); openPanel('playlist') }}>
+                    选集
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="vp-mob-tools">
+                {seriesEps.length > 1 && (
+                  <button type="button" className={`vp-btn vp-mob-ep ${panel === 'playlist' ? 'on' : ''}`}
+                    onClick={(e) => { e.stopPropagation(); openPanel('playlist') }} aria-label="播放列表" title="播放列表（选集）">
+                    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h10" /><path d="M17 15l4 3-4 3z" fill="currentColor" stroke="none" /></svg>
+                  </button>
+                )}
+                <button className={`vp-btn vp-mob ${subReady ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPanel('subtitle') }}
+                  aria-label="字幕" title="字幕"><IconCc size={22} /></button>
+                <button className="vp-chip vp-mob" onClick={(e) => { e.stopPropagation(); openPopup('speed') }} title="倍速 ( [ / ] )">
+                  {formatRate(speed)}
+                </button>
+                <button className={`vp-btn vp-mob ${dmOn && danmaku.length ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPanel('danmaku') }}
+                  aria-label="弹幕" title="弹幕 (D)"><IconDanmaku size={22} /></button>
+              </div>
+            )}
+            {layout === 'desktop' && (
+              <div className="vp-vol" data-open={volOpen ? '1' : '0'} onMouseLeave={() => setVolOpen(false)}>
+                <button className="vp-btn"
+                  onPointerDown={(e) => { if (e.pointerType === 'touch') { e.stopPropagation(); setVolOpen((v) => !v) } }}
+                  onClick={(e) => { e.stopPropagation(); if ((e.nativeEvent as PointerEvent).pointerType === 'touch') return; toggleMute() }}
+                  aria-label={muted ? '取消静音' : '静音'} aria-expanded={volOpen} title="音量 (M)">
+                  {muted || volume === 0 ? <IconVolumeMute size={21} /> : <IconVolumeHigh size={21} />}
+                </button>
+                <div className="vp-vol-pop">
+                  <input className="vp-vol-range" type="range" min={0} max={1} step={0.05}
+                    value={muted ? 0 : volume} aria-label="音量滑条"
+                    onChange={(e) => onVolumeInput(Number(e.target.value))} onClick={(e) => e.stopPropagation()} />
+                </div>
+              </div>
+            )}
+            {layout === 'desktop' && (
+              <button type="button" className="vp-btn vp-dsk-more vp-dsk-only" onClick={(e) => { e.stopPropagation(); openPopup('more', 'right', e.currentTarget) }}
+                aria-label="更多播放设置" title="更多（章节 / 版本 / 下载 / 快捷键）">
+                <IconMore size={21} />
               </button>
             )}
-            {/* 移动端紧凑图标组（桌面隐藏；display:contents 让内部按钮直接参与移动端 flex 排布） */}
-            <div className="vp-mob-tools">
-              {seriesEps.length > 1 && (
-                <button type="button" className={`vp-btn vp-mob-ep ${panel === 'playlist' ? 'on' : ''}`}
-                  onClick={(e) => { e.stopPropagation(); openPanel('playlist') }} aria-label="播放列表" title="播放列表（选集）">
-                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h10" /><path d="M17 15l4 3-4 3z" fill="currentColor" stroke="none" /></svg>
-                </button>
-              )}
-              <button className={`vp-btn vp-mob ${subReady ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPanel('subtitle') }}
-                aria-label="字幕" title="字幕"><IconCc size={22} /></button>
-              <button className="vp-chip vp-mob" onClick={(e) => { e.stopPropagation(); openPopup('speed') }} title="倍速 ( [ / ] )">
-                {formatRate(speed)}
-              </button>
-              <button className={`vp-btn vp-mob ${dmOn && danmaku.length ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); openPanel('danmaku') }}
-                aria-label="弹幕" title="弹幕 (D)"><IconDanmaku size={22} /></button>
-            </div>
-            <div className="vp-vol">
-              <button className="vp-btn" onClick={(e) => { e.stopPropagation(); toggleMute() }} aria-label={muted ? '取消静音' : '静音'} title="音量 (M)">
-                {muted || volume === 0 ? <IconVolumeMute size={21} /> : <IconVolumeHigh size={21} />}
-              </button>
-              <div className="vp-vol-pop">
-                <input className="vp-vol-range" type="range" min={0} max={1} step={0.05}
-                  value={muted ? 0 : volume} aria-label="音量滑条"
-                  onChange={(e) => onVolumeInput(Number(e.target.value))} onClick={(e) => e.stopPropagation()} />
-              </div>
-            </div>
-            <button type="button" className="vp-btn vp-dsk-more vp-dsk-only" onClick={(e) => { e.stopPropagation(); openPopup('more', 'right', e.currentTarget) }}
-              aria-label="更多播放设置" title="更多（章节 / 版本 / 下载 / 快捷键）">
-              <IconMore size={21} />
-            </button>
             <button className="vp-btn vp-fullscreen-btn" onClick={(e) => { e.stopPropagation(); toggleFullscreen() }}
               aria-label={isFs ? '退出全屏' : '全屏'} title={isFs ? '退出全屏 (F)' : '全屏 (F)'}>
               {isFs ? <IconExitFullscreen size={21} /> : <IconFullscreen size={21} />}
