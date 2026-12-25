@@ -391,7 +391,7 @@ class Preferences {
     this.backgroundStyle = 'landscape',
     this.seekSeconds = 10,
     this.hideSpoiler = false,
-    this.mirrorLayout = true,
+    this.mirrorLayout = false,
     this.hiddenGenres = const [],
   });
 
@@ -402,7 +402,7 @@ class Preferences {
         backgroundStyle: str(j['backgroundStyle'], 'landscape'),
         seekSeconds: asInt(j['seekSeconds'], 10),
         hideSpoiler: asBool(j['hideSpoiler']),
-        mirrorLayout: asBool(j['mirrorLayout'], true),
+        mirrorLayout: asBool(j['mirrorLayout'], false),
         hiddenGenres: j['hiddenGenres'] is List ? (j['hiddenGenres'] as List).map((e) => '$e').toList() : const [],
       );
 
