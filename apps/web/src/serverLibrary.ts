@@ -13,7 +13,7 @@ export const serverIdOf = (it: LibraryItem): string => it.sourceId.slice('server
 export type ImportStep = (step: string) => void
 
 /** 板块并发上限：多板块一起刷新，但不过度冲击 NAS / 影视服务器 */
-export const FOLDER_CONCURRENCY = 4
+export const FOLDER_CONCURRENCY = 2
 
 function serverMeta(v: VideoFile): MetaResult | null {
   const genres = (v.genres ?? []).map((g) => g.trim()).filter(Boolean)
