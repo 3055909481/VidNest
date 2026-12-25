@@ -127,7 +127,7 @@ test('buildGenreRows：无任何 genres 时回退 电影 / 电视剧，空列表
   assert.deepEqual(buildGenreRows([]), [])
 })
 
-test('buildCategoryRows：Emby 多媒体库优先按库名分行（VidHub 效果），不展示电影细分类型', () => {
+test('buildCategoryRows：Emby 多媒体库名与类型 genres 分类并存展示，不再因多个库吞掉类型分类', () => {
   const items = [
     mk('m1', ['喜剧', '动作'], { libraryName: '动画电影', libraryOrder: 0 }),
     mk('m2', ['动作'], { libraryName: '动画电影', libraryOrder: 0 }),
@@ -136,13 +136,14 @@ test('buildCategoryRows：Emby 多媒体库优先按库名分行（VidHub 效果
     mk('s2', ['悬疑'], { kind: 'episode', showId: 'server:ms1:tv1', title: '某剧', season: 1, episode: 2, libraryName: '国产剧', libraryOrder: 2 }),
   ]
   const rows = buildCategoryRows(items)
-  assert.deepEqual(rows.map((r) => r.name), ['动画电影', '华语电影', '国产剧'])
-  assert.ok(rows.every((r) => r.source === 'library'))
-  assert.equal(rows[2].items.length, 1) // 同剧多集合并为一卡
-  assert.ok(!rows.some((r) => ['喜剧', '动作', '剧情', '悬疑'].includes(r.name)))
+  assert.deepEqual(rows.slice(0, 3).map((r) => r.name), ['动画电影', '华语电影', '国产剧'])
+  assert.ok(rows.slice(0, 3).every((r) => r.source === 'library'))
+  assert.equal(rows[2].items.length, 1)
+  const genreRows = rows.filter((r) => r.source === 'genre')
+  assert.ok(genreRows.some((r) => r.name === '动作') && genreRows.some((r) => r.name === '悬疑'), '多媒体库下也应包含动作/悬疑等类型分类')
   assert.equal(categoryBrowseItems(items, '华语电影', 'library').length, 1)
   assert.equal(categoryBrowseItems(items, '国产剧', 'library').length, 1)
-  assert.equal(buildCategoryRows(items, 2).length, 2)
+  assert.equal(buildCategoryRows(items, 2).filter((r) => r.source === 'genre').length <= 2, true)
 })
 
 test('buildCategoryRows：单库 / 无库时先回退标签（过滤技术标签）再回退 genres', () => {

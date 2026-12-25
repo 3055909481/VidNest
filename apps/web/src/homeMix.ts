@@ -150,11 +150,16 @@ export function buildCategoryRows(items: LibraryItem[], maxRows = 24): GenreRow[
     if (!cur || prefer(it, cur)) row.items.set(key, it)
   }
   if (libs.size >= 2) {
-    const rows = [...libs.entries()].map(([name, r]) => ({
+    // 媒体库（库文件夹名）与影片类型 genres 并存：库分类在前作入口，类型分类紧随其后，不再因存在多个库就吞掉丰富的类型分类
+    const libRows = [...libs.entries()].map(([name, r]) => ({
       name, source: 'library' as const, order: r.order, items: [...r.items.values()].sort(byQuality),
     }))
-    rows.sort((a, b) => (a.order - b.order) || (b.items.length - a.items.length) || a.name.localeCompare(b.name, 'zh-CN'))
-    return rows.slice(0, maxRows).map(({ name, source, items }) => ({ name, source, items }))
+    libRows.sort((a, b) => (a.order - b.order) || (b.items.length - a.items.length) || a.name.localeCompare(b.name, 'zh-CN'))
+    const libNames = new Set(libRows.map((r) => r.name))
+    const gRows = buildGenreRows(items, maxRows).filter((r) => !libNames.has(r.name))
+    const libPart = libRows.slice(0, Math.min(libRows.length, 12)).map(({ name, source, items }) => ({ name, source, items }))
+    const genrePart = gRows.slice(0, maxRows)
+    return [...libPart, ...genrePart]
   }
   const tagRows = buildTagRows(items, maxRows)
   if (tagRows.length >= 2) return tagRows
