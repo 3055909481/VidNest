@@ -276,3 +276,12 @@ test('UI 红线：详情页选集使用全量片库且海报背景层收在 Hero
   assert.ok(heroIdx > 0 && bgIdx > heroIdx && bgIdx < bodyIdx, '详情页背景图应挂载在 Hero 内部而非 fixed 全屏铺底')
   assert.ok(d.includes('--vd-surface') && d.includes('inset: 0 !important; width: 100%; height: 100%;'), '背景与遮罩应在 Hero 内同矩形收束')
 })
+
+test('UI 红线：详情页进入播放器后返回应先回到当前集详情页（切集不关闭底层详情）', () => {
+  const app = readSrc('App.tsx')
+  assert.ok(app.includes('onClose={closePlayer}'), '播放器返回按钮与 Esc 应走统一的 closePlayer 回调')
+  assert.ok(app.includes('playFromDetailRef.current = true; setDetail(it)'), '详情页发起播放时应同步底层详情并标记返回详情来源')
+  assert.ok(app.includes('if (playFromDetailRef.current || detail) setDetail(it)'), '播放器内切换剧集应同步底层详情而不是 setDetail(null)')
+  const swIdx = app.indexOf('onSwitch={(it) =>')
+  assert.ok(swIdx > 0 && !app.slice(swIdx, swIdx + 120).includes('setDetail(null)'), '播放器 onSwitch 不应再清空详情页')
+})

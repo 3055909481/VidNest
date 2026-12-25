@@ -410,7 +410,19 @@ export default function App() {
 
   const openDetail = (it: LibraryItem) => { setDetail(it); setSection(null); setSearchOpen(false) }
 
+  const playFromDetailRef = useRef(false)
+  const closePlayer = () => {
+    const cur = player
+    if (playFromDetailRef.current && cur?.itemId) {
+      const it = cfg.library_index.find((x) => x.id === cur.itemId)
+      if (it) setDetail(it)
+    }
+    setPlayer(null)
+    playFromDetailRef.current = false
+  }
+
   const startPlay = async (it: LibraryItem) => {
+    playFromDetailRef.current = playFromDetailRef.current || !!detail
     // 断点续播：未看完且播放进度超过 10s 时带上起点（VidHub「继续播放 mm:ss」）
     const pb = cfg.playback[it.id]
     const startMs = pb && !pb.played && pb.positionMs > 10_000 && !(pb.durationMs > 0 && pb.positionMs >= pb.durationMs * 0.95)
@@ -1062,7 +1074,8 @@ export default function App() {
 
       {detail && (
         <DetailView item={detail} items={cfg.library_index} playback={playback} onClose={() => setDetail(null)}
-          onPlay={() => void startPlay(detail)} onPlayItem={(it) => { void startPlay(it) }} onOpen={setDetail}
+          onPlay={() => { playFromDetailRef.current = true; void startPlay(detail) }}
+          onPlayItem={(it) => { playFromDetailRef.current = true; setDetail(it); void startPlay(it) }} onOpen={setDetail}
           notify={notify}
           onMark={(played) => update((d) => {
             const cur = d.playback[detail.id] || { positionMs: 0, durationMs: 0, played: false, favorite: false }
@@ -1074,10 +1087,10 @@ export default function App() {
           }, ['playback'])} />
       )}
       {player && (
-        <PlayerView state={player} rate={cfg.preferences.rate} onClose={() => setPlayer(null)}
+        <PlayerView state={player} rate={cfg.preferences.rate} onClose={closePlayer}
           items={cfg.library_index} notify={notify} autoSkipIntro={cfg.preferences.autoSkipIntro}
           preferEngine={cfg.preferences.playerEngine === 'html5' ? 'html5' : 'auto'}
-          onSwitch={(it) => { void startPlay(it); setDetail(null) }}
+          onSwitch={(it) => { void startPlay(it); if (playFromDetailRef.current || detail) setDetail(it) }}
           onDownload={() => { enqueueDownload({ itemId: player.itemId, title: player.title, url: player.url }); notify('已加入下载队列，可在 设置 → 下载 查看') }}
           onServerSubtitle={async (item, index) => {
             const ms = cfg.media_servers.find((m) => m.id === serverIdOf(item))
