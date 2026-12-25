@@ -633,9 +633,12 @@ export default function App() {
           }
         },
       })
-      writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
-      // 记录轻量库指纹，供后续切换来源时判断是否有变化（有变化才拉取，无变化直接跳过）
-      void probeServerFingerprint(ms, r.token || ms.token).then((fp) => { if (fp) writeServerFp(ms.id, fp) })
+      // 只有全部媒体库完整拉取成功才记录同步时间与库指纹：部分库失败若提前写入，会让后续启动/切源误判为已最新而不再补拉缺失库
+      if (!r.errors.length) {
+        writeSyncMeta(ms.id, { at: Date.now(), count: r.items.length, base: r.base })
+        // 记录轻量库指纹，供后续切换来源时判断是否有变化（有变化才拉取，无变化直接跳过）
+        void probeServerFingerprint(ms, r.token || ms.token).then((fp) => { if (fp) writeServerFp(ms.id, fp) })
+      }
       // 增量合并：未变化条目复用原引用（保留原 addedAt 与海报 URL 不重闪），完整拉取成功才安全移除已删除项
       let deltaInfo = ''
       if (r.items.length) {
