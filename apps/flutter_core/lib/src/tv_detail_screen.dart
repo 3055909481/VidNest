@@ -3,7 +3,6 @@
 // - 剧集区：第 N 季胶囊（弹选择季框） + 左右滚动键 + 查看全部（四列网格页） + 16:9 剧集缩略图横排 + 1-10/11-16 区间胶囊；
 // - 下方演职人员 / 相关影片 / 影片详情全部可聚焦；方向键平滑滚动，遥控器上下左右均可到达。
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +11,38 @@ import 'app_state.dart';
 import 'models.dart';
 import 'player_screen.dart';
 import 'server_gateway.dart';
+
+/// 清洗单集展示标题：去掉扩展名、分辨率/编码/音频参数与重复剧名前缀
+String _cleanEpisodeCaption(LibraryItem ep) {
+  var raw = ep.name.trim();
+  if (raw.isEmpty) raw = ep.title.trim();
+  raw = raw.replaceFirst(RegExp(r'\.(mkv|mp4|avi|mov|ts|m2ts|wmv|flv|webm|iso|strm)$', caseSensitive: false), '');
+  raw = raw
+      .replaceAll(RegExp(r'[\[\(【（][^\]\)】）]{0,36}(2160p|1080p|720p|480p|4k|8k|hdr|dv|dolby|web[- ]?dl|webrip|bluray|remux|x26[45]|h\.?26[45]|hevc|avc|ddp|aac|dts|atmos|hq|60fps)[^\]\)】）]*[\]\)】）]', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'(?:^|[\s._\-])(2160p|1080p|720p|480p|4k|8k|hdr10\+?|hdr|dovi|dv|web[- ]?dl|webrip|bluray|bdrip|remux|hdtv|x26[45]|h\.?26[45]|hevc|avc|10bit|60fps|ddp\d?(?:\.\d)?|aac\d?(?:\.\d)?|dts(?:-hd)?|atmos|flac|truehd)(?=$|[\s._\-])', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'[._]+'), ' ')
+      .replaceAll(RegExp(r'\s{2,}'), ' ')
+      .trim();
+  final titleNorm = ep.title.trim();
+  if (titleNorm.isNotEmpty && raw.toLowerCase().startsWith(titleNorm.toLowerCase())) {
+    raw = raw.substring(titleNorm.length).replaceFirst(RegExp(r'^[\s\-·:：]+'), '');
+  }
+  raw = raw.replaceFirst(RegExp(r'^(?:S\d{1,3}\s*E\d{1,4}|E[Pp]?\.?\s*\d{1,4}|第\s*\d{1,4}\s*集)[\s\-·:：]*', caseSensitive: false), '').trim();
+  if (ep.episode != null && ep.episode! > 0) {
+    if (raw.isEmpty || RegExp(r'^\d+$').hasMatch(raw)) return '第 ${ep.episode} 集';
+    return '${ep.episode}. $raw';
+  }
+  return raw.isNotEmpty ? raw : (ep.title.isNotEmpty ? ep.title : '未命名');
+}
+
+/// 从文件名提取简明画质标签
+String? _qualityBadgeOf(LibraryItem item) {
+  final s = '${item.name} ${item.path}'.toLowerCase();
+  if (s.contains('2160p') || s.contains('4k') || s.contains('uhd')) return '4K';
+  if (s.contains('1080p')) return '1080P';
+  if (s.contains('720p')) return '720P';
+  return null;
+}
 
 const _kBrandGreen = Color(0xFF00B574);
 const _kPillGreen = Color(0xFF008B56);
@@ -164,6 +195,9 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
   int? _season;
   int _rangeIdx = 0;
   bool _rangeInitialized = false;
+  bool _spoilerRevealed = false;
+  int? _relatedSig;
+  List<LibraryItem> _relatedCache = const [];
   final ScrollController _vScroll = ScrollController();
   final ScrollController _epScroll = ScrollController();
 
@@ -176,39 +210,18 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
     super.dispose();
   }
 
-  String _showKeyOf(LibraryItem e) {
-    final sid = (e.showId ?? '').trim();
-    if (sid.isNotEmpty) return sid;
-    return e.title.trim();
-  }
-
-  List<LibraryItem> _siblingEpisodes(LibraryItem live) {
-    if (live.kind != 'episode') return const [];
-    final key = _showKeyOf(live);
-    final byId = <String, LibraryItem>{};
-    for (final e in state.cfg.libraryIndex) {
-      if (e.kind != 'episode' || e.sourceId != live.sourceId) continue;
-      if (_showKeyOf(e) == key) byId[e.id] = e;
-    }
-    byId[live.id] = live;
-    final list = byId.values.toList()
-      ..sort((a, b) {
-        final sa = a.season ?? 1, sb = b.season ?? 1;
-        if (sa != sb) return sa.compareTo(sb);
-        final ea = a.episode ?? 0, eb = b.episode ?? 0;
-        if (ea != eb) return ea.compareTo(eb);
-        return a.name.compareTo(b.name);
-      });
-    return list;
-  }
+  List<LibraryItem> _siblingEpisodes(LibraryItem live) => state.siblingEpisodes(live);
 
   List<LibraryItem> _relatedItems(LibraryItem live, List<LibraryItem> eps) {
     if (eps.isNotEmpty) return const [];
+    final sig = Object.hash(live.id, state.librarySig);
+    if (_relatedSig == sig) return _relatedCache;
+    _relatedSig = sig;
     final lib = (live.libraryName ?? '').trim();
     final genres = (live.genres ?? []).toSet();
     final out = <LibraryItem>[];
     final seen = <String>{live.id};
-    for (final e in state.cfg.libraryIndex) {
+    for (final e in state.dedupedLibrary) {
       if (e.kind == 'episode' || seen.contains(e.id) || e.sourceId != live.sourceId) continue;
       final sameLib = lib.isNotEmpty && (e.libraryName ?? '').trim() == lib;
       final sharedGenre = genres.isNotEmpty && (e.genres ?? []).any(genres.contains);
@@ -218,6 +231,7 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
         if (out.length >= 14) break;
       }
     }
+    _relatedCache = out;
     return out;
   }
 
@@ -271,11 +285,12 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.58),
       builder: (ctx) {
+        // 根节点用 FocusScope（而非抢焦点的普通 Focus），避免外层吞掉焦点导致遥控器方向键无法移动
         return Dialog(
           alignment: Alignment.center,
           backgroundColor: Colors.transparent,
           elevation: 0,
-          child: Focus(
+          child: FocusScope(
             autofocus: true,
             onKeyEvent: (_, e) {
               if (_backKey(e)) {
@@ -284,41 +299,55 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
               }
               return KeyEventResult.ignored;
             },
-            child: Container(
-              width: 320,
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E2128),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('选择季', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 16),
-                  for (final s in seasons) ...[
-                    _TvFocusRing(
-                      autofocus: s == curSeason,
-                      onTap: () => Navigator.of(ctx).pop(s),
-                      borderRadius: 10,
-                      builder: (_, focused) {
-                        final active = s == curSeason;
-                        return Container(
-                          height: 42,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: active ? (focused ? _kPillFocus : _kPillGreen) : (focused ? const Color(0x33FFFFFF) : const Color(0xFF2C3038)),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: focused && !active ? Colors.white : Colors.transparent, width: 1.4),
-                          ),
-                          child: Text('第 $s 季', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500)),
-                        );
-                      },
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(requestFocusCallback: _detailFocusRequest),
+              child: Container(
+                width: 320,
+                padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E2128),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 36, offset: const Offset(0, 14))],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('选择季', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 14),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 340),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final s in seasons) ...[
+                              _TvFocusRing(
+                                autofocus: s == curSeason,
+                                onTap: () => Navigator.of(ctx).pop(s),
+                                borderRadius: 10,
+                                builder: (_, focused) {
+                                  final active = s == curSeason;
+                                  return Container(
+                                    height: 42,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: active ? (focused ? _kPillFocus : _kPillGreen) : (focused ? const Color(0x3DFFFFFF) : const Color(0xFF2C3038)),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 1.8 : 1),
+                                    ),
+                                    child: Text('第 $s 季', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500)),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 8),
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -410,21 +439,45 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
           if (live.libraryName?.isNotEmpty == true) live.libraryName!,
         ];
 
+        final qualityBadge = _qualityBadgeOf(live);
+        final hideSpoiler = state.cfg.preferences.hideSpoiler && !_spoilerRevealed;
+        final castList = (live.cast ?? const <String>[]).where((c) => c.trim().isNotEmpty).take(12).toList();
         return Scaffold(
           backgroundColor: const Color(0xFF0B0D12),
           body: Stack(
             fit: StackFit.expand,
             children: [
-              // 模糊压暗的氛围背景：保留大片感但绝不出现近距离放大的人脸特写
+              // 对齐 VidHub TV 详情页：清晰剧照铺满右上区域，用左向 + 底向渐变柔化融入深底（去掉全屏 BackdropFilter 模糊，画质更清且 TV GPU 帧率大幅提升）
               if (bgUrl.isNotEmpty)
-                Positioned.fill(
-                  child: Image.network(bgUrl, fit: BoxFit.cover, cacheWidth: 960,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: MediaQuery.sizeOf(context).height * 0.72,
+                  child: Image.network(
+                    bgUrl,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0.15, -0.22),
+                    cacheWidth: 1280,
+                    filterQuality: FilterQuality.medium,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
                 ),
               Positioned.fill(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: ColoredBox(color: Colors.black.withValues(alpha: 0.56)),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        const Color(0xFF0B0D12).withValues(alpha: 0.94),
+                        const Color(0xFF0B0D12).withValues(alpha: 0.72),
+                        const Color(0xFF0B0D12).withValues(alpha: 0.28),
+                        const Color(0xFF0B0D12).withValues(alpha: 0.14),
+                      ],
+                      stops: const [0, 0.36, 0.68, 1],
+                    ),
+                  ),
                 ),
               ),
               Positioned.fill(
@@ -434,11 +487,12 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Colors.black.withValues(alpha: 0.42),
-                        const Color(0xFF0B0D12).withValues(alpha: 0.86),
+                        const Color(0xFF0B0D12).withValues(alpha: 0.32),
+                        const Color(0xFF0B0D12).withValues(alpha: 0.16),
+                        const Color(0xFF0B0D12).withValues(alpha: 0.82),
                         const Color(0xFF0B0D12),
                       ],
-                      stops: const [0, 0.5, 1],
+                      stops: const [0, 0.25, 0.56, 0.74],
                     ),
                   ),
                 ),
@@ -479,15 +533,30 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                       style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800, height: 1.15)),
                                   const SizedBox(height: 10),
                                   Wrap(
-                                    spacing: 12,
-                                    runSpacing: 4,
+                                    spacing: 10,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
                                       if (live.rating != null && live.rating! > 0)
-                                        Text('★ ${live.rating!.toStringAsFixed(1)}', style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 14, fontWeight: FontWeight.w700)),
-                                      if (live.year != null) Text('${live.year}', style: const TextStyle(color: Color(0xE0FFFFFF), fontSize: 13.5)),
-                                      Text(live.kind == 'episode' ? '剧集' : '电影', style: const TextStyle(color: Color(0xE0FFFFFF), fontSize: 13.5)),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(color: const Color(0x2EFBBF24), borderRadius: BorderRadius.circular(5)),
+                                          child: Text('★ ${live.rating!.toStringAsFixed(1)}', style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 13, fontWeight: FontWeight.w700)),
+                                        ),
+                                      if (live.year != null) Text('${live.year}', style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 13.5, fontWeight: FontWeight.w500)),
+                                      Text(live.kind == 'episode' ? '剧集' : '电影', style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 13.5)),
                                       if (live.season != null && live.episode != null)
-                                        Text('S${live.season} E${live.episode}', style: const TextStyle(color: Color(0xE0FFFFFF), fontSize: 13.5)),
+                                        Text('S${live.season} E${live.episode}', style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 13.5)),
+                                      if (qualityBadge != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.14),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                                          ),
+                                          child: Text(qualityBadge, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                                        ),
                                       Text(sourceLabel, style: const TextStyle(color: _kPillFocus, fontSize: 13.5, fontWeight: FontWeight.w600)),
                                     ],
                                   ),
@@ -552,12 +621,27 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                     Text(summaryBits.join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 13, fontWeight: FontWeight.w500, height: 1.4)),
                                   const SizedBox(height: 10),
-                                  Text(
-                                    (live.overview ?? '').trim().isNotEmpty ? live.overview!.trim() : '暂无简介',
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white.withValues(alpha: 0.76), fontSize: 13.5, height: 1.55),
-                                  ),
+                                  if (hideSpoiler && (live.overview ?? '').trim().isNotEmpty)
+                                    _TvFocusRing(
+                                      onTap: () => setState(() => _spoilerRevealed = true),
+                                      borderRadius: 8,
+                                      builder: (_, focused) => Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                        decoration: BoxDecoration(
+                                          color: focused ? Colors.white.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.14)),
+                                        ),
+                                        child: const Text('已隐藏剧透 · 按 OK 展开简介', style: TextStyle(color: Color(0xD9FFFFFF), fontSize: 13)),
+                                      ),
+                                    )
+                                  else
+                                    Text(
+                                      (live.overview ?? '').trim().isNotEmpty ? live.overview!.trim() : '暂无简介',
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13.5, height: 1.55),
+                                    ),
                                 ],
                               ),
                             ),
@@ -711,6 +795,44 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                             ),
                           ),
                         ],
+                        if (castList.isNotEmpty) ...[
+                          const SizedBox(height: 22),
+                          const Text('演职人员', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            height: 44,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              clipBehavior: Clip.none,
+                              itemCount: castList.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: 10),
+                              itemBuilder: (_, i) {
+                                final name = castList[i];
+                                return _TvFocusRing(
+                                  onTap: () {},
+                                  borderRadius: 22,
+                                  builder: (_, focused) => Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: focused ? Colors.white.withValues(alpha: 0.22) : const Color(0x991B1E26),
+                                      borderRadius: BorderRadius.circular(22),
+                                      border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.1), width: focused ? 1.8 : 1),
+                                    ),
+                                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                      CircleAvatar(
+                                        radius: 11,
+                                        backgroundColor: _kPillGreen.withValues(alpha: 0.65),
+                                        child: Text(name.substring(0, 1), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(name, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
+                                    ]),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 22),
                         const Text('影片详情', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 10),
@@ -809,7 +931,8 @@ class _EpisodeCardBody extends StatefulWidget {
   final double progress;
   final String? thumbUrl;
   final VoidCallback onTap;
-  const _EpisodeCardBody({required this.ep, required this.current, required this.progress, required this.thumbUrl, required this.onTap});
+  final bool autofocus;
+  const _EpisodeCardBody({required this.ep, required this.current, required this.progress, required this.thumbUrl, required this.onTap, this.autofocus = false});
 
   @override
   State<_EpisodeCardBody> createState() => _EpisodeCardBodyState();
@@ -819,8 +942,9 @@ class _EpisodeCardBodyState extends State<_EpisodeCardBody> {
   @override
   Widget build(BuildContext context) {
     final ep = widget.ep;
-    final labelTitle = ep.name.trim().isNotEmpty ? ep.name.trim() : ep.title;
+    final caption = _cleanEpisodeCaption(ep);
     return _TvFocusRing(
+      autofocus: widget.autofocus,
       onTap: widget.onTap,
       borderRadius: 10,
       builder: (_, focused) {
@@ -884,7 +1008,7 @@ class _EpisodeCardBodyState extends State<_EpisodeCardBody> {
             ),
             const SizedBox(height: 6),
             Text(
-              ep.episode != null ? '${ep.episode}. $labelTitle' : labelTitle,
+              caption,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: focused || widget.current ? Colors.white : const Color(0xD9FFFFFF), fontSize: 12.5, fontWeight: focused ? FontWeight.w700 : FontWeight.w500),
@@ -916,10 +1040,12 @@ class _TvEpisodeGridPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final initialIdx = episodes.indexWhere((e) => e.id == currentId);
+    final focusIdx = initialIdx >= 0 ? initialIdx : 0;
     return Scaffold(
       backgroundColor: const Color(0xFF070809),
       body: SafeArea(
-        child: Focus(
+        child: FocusScope(
           autofocus: true,
           onKeyEvent: (_, e) {
             if (_backKey(e)) {
@@ -944,11 +1070,14 @@ class _TvEpisodeGridPage extends StatelessWidget {
                     itemCount: episodes.length,
                     itemBuilder: (context, i) {
                       final ep = episodes[i];
+                      final epPb = state.cfg.playback[ep.id];
+                      final prog = epPb != null && epPb.durationMs > 0 ? (epPb.positionMs / epPb.durationMs).clamp(0.0, 1.0) : 0.0;
                       return _EpisodeCardBody(
                         ep: ep,
                         current: ep.id == currentId,
-                        progress: 0,
+                        progress: prog,
                         thumbUrl: thumbUrlOf(ep),
+                        autofocus: i == focusIdx,
                         onTap: () => onPlay(ep),
                       );
                     },

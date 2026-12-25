@@ -714,6 +714,8 @@ class _LoginPageState extends State<LoginPage> {
         backgroundColor: Colors.transparent,
         body: SafeArea(
           child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
             onKeyEvent: _onTvOuterKey,
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(22, 2, 22, 20),

@@ -521,13 +521,13 @@ export default function App() {
     }
   }
 
-  // 顶栏「刷新首页」按钮：串行刷新所有启用的服务器（避免并发撞 importing 锁导致后续服务器被跳过），实时更新进度与完成状态
+  // 顶栏「刷新首页」按钮：限流并行刷新所有启用的服务器，实时更新全局进度与每张服务器卡片的进度
   const refreshingAllRef = useRef(false)
+  const refreshingServersRef = useRef<Set<string>>(new Set())
   const refreshAllTracked = async () => {
     const list = cfgRef.current.media_servers.filter((m) => m.enabled !== false)
     if (!list.length) { notify("还没有启用的影视服务器"); return }
     if (refreshingAllRef.current) { notify("正在刷新中，请稍候…"); return }
-    // 单服务器刷新（非 silent）已持有 importing 锁时不能再开跑：循环里的 force 会覆盖锁导致两路导入并发写库
     if (importing.current) { notify("正在读取中，请稍候…"); return }
     refreshingAllRef.current = true
     let okCount = 0
@@ -568,20 +568,29 @@ export default function App() {
   }
 
   // 服务器媒体库导入：并行读板块、每批立即上屏；有缓存时启动直接展示，过期才后台静默刷新
-  const refreshServer = async (ms: MediaServer, opts: { force?: boolean; silent?: boolean; keepTab?: boolean; quiet?: boolean } = {}): Promise<{ ok: boolean; count: number }> => {
-    if (importing.current) {
-      if (!opts.force) { if (!opts.silent) notify('正在读取中，请稍候…'); return { ok: false, count: 0 } }
+  const refreshServer = async (ms: MediaServer, opts: { force?: boolean; silent?: boolean; keepTab?: boolean; quiet?: boolean; trackCard?: boolean } = {}): Promise<{ ok: boolean; count: number }> => {
+    if (refreshingServersRef.current.has(ms.id)) {
+      if (!opts.silent) notify('该服务器正在刷新中，请稍候…')
+      return { ok: false, count: 0 }
     }
+    if (importing.current && !opts.force) {
+      if (!opts.silent) notify('正在读取中，请稍候…')
+      return { ok: false, count: 0 }
+    }
+    refreshingServersRef.current.add(ms.id)
     importing.current += 1
     // 导入前快照：结束时增量 diff 必须与导入前的旧对象比较，才能复用未变旧引用并保留原 addedAt
     const preImportItems = cfgRef.current.library_index
     const silent = !!opts.silent
+    const trackCard = opts.trackCard !== false
     const rKey = `server:${ms.id}`
     let received = 0
     let totalFolders = 0
     let doneFolders = 0
+    if (trackCard) {
+      setRefreshSt(rKey, { status: 'loading', progress: 0, text: '正在连接服务器，准备刷新…', updatedAt: Date.now() })
+    }
     if (!silent) {
-      setRefreshSt(rKey, { status: 'loading', text: '正在连接服务器，准备刷新…', updatedAt: Date.now() })
       setImportState({ phase: 'loading', step: '准备连接', text: '', startedAt: Date.now() })
       setServerError('')
       setDiag(appendDiag([{ at: Date.now(), level: 'info', step: '开始读取', detail: `${serverDisplayName(ms)}（${ms.scheme}://${ms.host}:${ms.port}${ms.path || ''}）` }]))
@@ -611,9 +620,9 @@ export default function App() {
               if (info.serverName) applyServerName(x, info.serverName)
             }
           }, ['media_servers'])
-          if (!silent) {
+          if (trackCard) {
             totalFolders = Math.max(1, info.folders || 1)
-            setRefreshSt(rKey, { status: 'loading', progress: 0, text: "刷新中 0% · 0/" + totalFolders + " 个媒体库", updatedAt: Date.now() })
+            setRefreshSt(rKey, { status: 'loading', progress: 5, text: "刷新中 5% · 0/" + totalFolders + " 个媒体库", updatedAt: Date.now() })
           }
           if (info.fixed) setDiag(appendDiag([{ at: Date.now(), level: 'ok', step: '地址修正', detail: info.base }]))
         },
@@ -623,12 +632,14 @@ export default function App() {
             received += b.items.length
             mergeBatch(b.items)
           }
-          if (!silent) {
+          if (trackCard) {
             // info.folders 可能为 0（未返回统计），取 onBatch 携带的真实总数，避免分母恒为 1 让进度虚高
             const denom = Math.max(totalFolders, b.total || 0, 1)
-            const pct = Math.min(96, Math.round((doneFolders / denom) * 100))
+            const pct = Math.min(96, Math.max(5, Math.round((doneFolders / denom) * 100)))
             const txt = `刷新中 ${pct}% · ${doneFolders}/${denom} 个媒体库 · 已读 ${received} 部`
             setRefreshSt(rKey, { status: 'loading', progress: pct, text: txt, updatedAt: Date.now() })
+          }
+          if (!silent) {
             setImportState((p) => ({ ...p, phase: 'loading', step: `已显示 ${received} 部 · ${b.folder}` }))
           }
         },
@@ -661,9 +672,11 @@ export default function App() {
       const text = r.items.length
         ? `已从 ${r.folders} 个媒体库导入 ${r.items.length} 部影片${proto}${r.fixed ? `；地址已自动修正为 ${r.base}` : ''}${r.errors.length ? `（${r.errors.length} 个媒体库读取失败）` : ''}`
         : `服务器返回 ${r.folders} 个媒体库、0 个可导入条目${proto}；请检查账号权限，或到「影视服务器」页编辑配置`
-      if (!silent) {
+      if (trackCard) {
         const doneTxt = r.items.length ? `已刷新完成 · 共 ${r.items.length} 部影片` : '未读取到影片'
         setRefreshSt(rKey, { status: r.items.length ? 'done' : 'error', progress: 100, text: doneTxt, updatedAt: Date.now() })
+      }
+      if (!silent) {
         setImportState({ phase: r.items.length ? 'ok' : 'error', step: '完成', text })
         setServerError(r.items.length ? '' : text)
         notify(r.items.length ? `已同步 ${r.items.length} 部影片${deltaInfo}${r.protocolInfo ? `（${r.protocolInfo}）` : ''}` : '未读取到影片，首页已显示诊断信息')
@@ -675,8 +688,10 @@ export default function App() {
       return { ok: r.items.length > 0, count: r.items.length }
     } catch (e) {
       const text = String(e)
+      if (trackCard) {
+        setRefreshSt(rKey, { status: 'error', progress: 100, text: '刷新失败：' + text.slice(0, 50), updatedAt: Date.now() })
+      }
       if (!silent) {
-        setRefreshSt(rKey, { status: 'error', text: '刷新失败：' + text.slice(0, 50), updatedAt: Date.now() })
         setServerError(text)
         setImportState({ phase: 'error', step: '失败', text })
         notify(`读取失败：${text.slice(0, 120)}`)
@@ -684,6 +699,7 @@ export default function App() {
       setDiag(appendDiag([{ at: Date.now(), level: 'error', step: silent ? '后台刷新失败' : '导入失败', detail: text }]))
       return { ok: false, count: 0 }
     } finally {
+      refreshingServersRef.current.delete(ms.id)
       importing.current = Math.max(0, importing.current - 1)
     }
   }
@@ -1257,12 +1273,9 @@ export default function App() {
               notify(old ? '服务器配置已更新' : '影视服务器已添加')
               void refreshServer(ms)
             }}
-            onRefresh={(ms) => void refreshServer(ms)}
+            onRefresh={(ms) => void refreshServer(ms, { force: true, keepTab: true })}
             refreshMap={refreshMap}
-            onRefreshKeep={(ms) => {
-              if (importing.current) { notify('正在刷新中，请稍候…'); return }
-              void refreshServer(ms, { force: true, keepTab: true })
-            }}
+            onRefreshKeep={(ms) => void refreshServer(ms, { force: true, keepTab: true })}
             onToggleEnabled={(id) => update((d) => {
               const x = d.media_servers.find((m) => m.id === id)
               if (x) x.enabled = x.enabled === false

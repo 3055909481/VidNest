@@ -787,16 +787,14 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
                             onKeyEvent: (node, e) => _onContentKey(e),
                             child: Padding(
                               padding: EdgeInsets.only(top: bodyTab == 0 ? 0 : 112),
-                              child: IndexedStack(
-                                index: bodyTab,
-                                children: [
-                                  ExcludeFocus(excluding: bodyTab != 0, child: _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter)),
-                                  ExcludeFocus(excluding: bodyTab != 1, child: _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast)),
-                                  ExcludeFocus(excluding: bodyTab != 2, child: _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast)),
-                                  ExcludeFocus(excluding: bodyTab != 3, child: _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient)),
-                                  const SizedBox.shrink(),
-                                ],
-                              ),
+                              // 仅构建当前可见标签页，避免 IndexedStack 在遥控器每次移动焦点/取色 setState 时全量重建发现页与服务器页
+                              child: switch (bodyTab) {
+                                0 => _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter),
+                                1 => _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast),
+                                2 => _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
+                                3 => _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
+                                _ => const SizedBox.shrink(),
+                              },
                             ),
                           ),
                         ),
@@ -1148,7 +1146,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     await showDialog<void>(
       context: context,
       builder: (_) => _TvSearchDialog(
-        items: state.cfg.libraryIndex,
+        items: state.dedupedLibrary,
         showRecommend: state.cfg.preferences.searchShowRecommend,
         showRatingBadge: state.cfg.preferences.showRatingBadge,
         onOpen: (it) {
@@ -1206,7 +1204,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
   }
 
   Future<void> _mediaManage() async {
-    final rows = buildCategoryRows(state.cfg.libraryIndex, maxRows: 30);
+    final rows = buildCategoryRows(state.dedupedLibrary, maxRows: 30);
     if (rows.isEmpty) {
       _toast('媒体库为空，先添加服务器或文件源');
       return;
@@ -1730,7 +1728,7 @@ class _TvHomeTabState extends State<_TvHomeTab> {
     final genreRows = _genreRowsCache;
     final deduped = _dedupedCache;
     final heroItems = _heroItemsCache;
-    final continueList = continueWatching(cfg);
+    final continueList = state.continueWatchingFast();
     final width = MediaQuery.of(context).size.width;
 
     if (items.isEmpty && cfg.libraryIndex.isEmpty) {
@@ -1961,10 +1959,17 @@ class _TvDiscoverTab extends StatefulWidget {
 
 class _TvDiscoverTabState extends State<_TvDiscoverTab> {
   String _filter = 'all';
+  int? _cacheSig;
+  List<LibraryItem> _itemsCache = const [];
 
   List<LibraryItem> _items() {
     final cfg = widget.state.cfg;
-    Iterable<LibraryItem> list = cfg.libraryIndex;
+    final pbLen = (_filter == 'unwatched' || _filter == 'fav') ? cfg.playback.length : 0;
+    final sig = Object.hash(widget.state.librarySig, _filter, pbLen);
+    if (_cacheSig == sig) return _itemsCache;
+    _cacheSig = sig;
+    // 基于去重后的剧/电影列表筛选排序，避免 10w+ 单集每次重排卡顿
+    Iterable<LibraryItem> list = widget.state.dedupedLibrary;
     switch (_filter) {
       case 'movie':
         list = list.where((i) => i.kind != 'episode');
@@ -1976,10 +1981,11 @@ class _TvDiscoverTabState extends State<_TvDiscoverTab> {
         list = list.where((i) => !(cfg.playback[i.id]?.played ?? false));
         break;
       case 'fav':
-        list = favoriteItems(cfg);
+        list = list.where((i) => cfg.playback[i.id]?.favorite ?? false);
         break;
     }
     final out = list.toList()..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    _itemsCache = out;
     return out;
   }
 
@@ -2223,8 +2229,8 @@ class _TvServersTab extends StatelessWidget {
                         for (final ms in servers)
                           _TvServerCard(
                             server: ms,
-                            movies: countKindBySource(state.cfg, 'server:${ms.id}', 'movie'),
-                            shows: countKindBySource(state.cfg, 'server:${ms.id}', 'episode'),
+                            movies: state.countKindForSource('server:${ms.id}', 'movie'),
+                            shows: state.countKindForSource('server:${ms.id}', 'episode'),
                             onTap: () => _actions(context, ms),
                           ),
                       ],
@@ -2898,7 +2904,10 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
             },
           ),
           _section('关于'),
-          _settingRow(title: '关于 VidRidge TV', subtitle: '版本信息、检查更新与设备信息', arrow: true, onTap: () => setState(() => _page = 'about')),
+          _settingRow(title: '关于 VidRidge TV', subtitle: '版本信息、检查更新与设备信息', arrow: true, onTap: () {
+            setState(() => _page = 'about');
+            _restorePanelFocus();
+          }),
         ],
       );
     }
@@ -3057,7 +3066,8 @@ class _TvDialog extends StatelessWidget {
       insetPadding: EdgeInsets.zero,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      child: Focus(
+      child: FocusScope(
+        autofocus: true,
         onKeyEvent: (node, e) {
           if (_isBackKey(e)) {
             Navigator.of(context).pop();
@@ -3065,8 +3075,7 @@ class _TvDialog extends StatelessWidget {
           }
           return KeyEventResult.ignored;
         },
-        child: FocusScope(
-          child: _TvSidePanelShell(
+        child: _TvSidePanelShell(
             title: title,
             subtitle: subtitle,
             onBack: () => Navigator.of(context).pop(),
@@ -3111,7 +3120,6 @@ class _TvDialog extends StatelessWidget {
               },
             ),
           ),
-        ),
       ),
     );
   }
@@ -3137,6 +3145,18 @@ class _TvSearchDialog extends StatefulWidget {
 class _TvSearchDialogState extends State<_TvSearchDialog> {
   final TextEditingController _ctrl = TextEditingController();
   String _query = '';
+  late final List<LibraryItem> _recommendCache;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showRecommend) {
+      final copy = [...widget.items]..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
+      _recommendCache = copy.take(24).toList();
+    } else {
+      _recommendCache = const [];
+    }
+  }
 
   @override
   void dispose() {
@@ -3156,8 +3176,7 @@ class _TvSearchDialogState extends State<_TvSearchDialog> {
           .toList();
       groupTitle = '搜索结果（${list.length}）';
     } else if (widget.showRecommend) {
-      list = [...widget.items]..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
-      list = list.take(24).toList();
+      list = _recommendCache;
       groupTitle = '推荐观看';
     } else {
       list = const [];
@@ -3167,7 +3186,8 @@ class _TvSearchDialogState extends State<_TvSearchDialog> {
       insetPadding: EdgeInsets.zero,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      child: Focus(
+      child: FocusScope(
+        autofocus: true,
         onKeyEvent: (node, e) {
           if (_isBackKey(e)) {
             Navigator.of(context).pop();
@@ -3175,8 +3195,7 @@ class _TvSearchDialogState extends State<_TvSearchDialog> {
           }
           return KeyEventResult.ignored;
         },
-        child: FocusScope(
-          child: _TvSidePanelShell(
+        child: _TvSidePanelShell(
             title: '搜索',
             onBack: () => Navigator.of(context).pop(),
             backgroundColor: const Color(0xFA222428),
@@ -3186,6 +3205,7 @@ class _TvSearchDialogState extends State<_TvSearchDialog> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
                   child: TextField(
+                    autofocus: true,
                     controller: _ctrl,
                     onChanged: (v) => setState(() => _query = v),
                     onSubmitted: (_) => FocusScope.of(context).nextFocus(),
@@ -3241,7 +3261,7 @@ class _TvSearchDialogState extends State<_TvSearchDialog> {
                                             child: SizedBox(
                                               width: 72, height: 44,
                                               child: poster.isNotEmpty
-                                                  ? Image.network(poster, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF26282C)))
+                                                  ? Image.network(poster, fit: BoxFit.cover, cacheWidth: 160, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF26282C)))
                                                   : const ColoredBox(color: Color(0xFF26282C)),
                                             ),
                                           ),
@@ -3273,7 +3293,6 @@ class _TvSearchDialogState extends State<_TvSearchDialog> {
               ],
             ),
           ),
-        ),
       ),
     );
   }

@@ -3108,13 +3108,27 @@
 }
 .srv-refresh-btn:hover { background: var(--brand-pill, #008252); color: #fff; }
 .srv-refresh-btn.spinning { color: var(--brand-strong, #00c67b); animation: vhRefreshSpin .9s linear infinite; }
-.srv-refresh-status {
-  display: inline-flex; align-items: center; gap: 2px; margin-top: 8px; padding: 4px 10px; border-radius: 7px;
-  font-size: 12px; font-weight: 600; line-height: 1.2; width: fit-content;
+.vh-server-card.disabled.is-refresh-loading { opacity: .92 !important; }
+.srv-refresh-wrap {
+  display: flex; flex-direction: column; gap: 5px; margin-top: 8px; width: 100%;
 }
+.srv-refresh-status {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 7px;
+  font-size: 12px; font-weight: 600; line-height: 1.25; width: fit-content; max-width: 100%;
+}
+.srv-refresh-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv-refresh-status.st-loading { background: rgba(0, 181, 116, .16); color: var(--brand-strong, #00c67b); }
 .srv-refresh-status.st-done { background: var(--brand-pill, #008252); color: #fff; }
 .srv-refresh-status.st-error { background: rgba(229, 72, 77, .18); color: #ff7b73; }
+.srv-refresh-bar {
+  width: 100%; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden;
+}
+.srv-refresh-fill {
+  height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--brand, #00b574), var(--brand-strong, #00c67b));
+  transition: width .25s ease;
+}
+.srv-refresh-fill.is-indet { animation: vhRefreshBarPulse 1.2s ease-in-out infinite; }
+@keyframes vhRefreshBarPulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 
 .fs-status-text {
   display: inline-flex; align-items: center; flex: none; margin-left: 12px; padding: 4px 10px; border-radius: 7px;

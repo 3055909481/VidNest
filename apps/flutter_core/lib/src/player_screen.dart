@@ -227,6 +227,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (_error != null || _controller == null) return KeyEventResult.ignored;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final k = event.logicalKey;
     if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter || k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.mediaPlayPause) {
@@ -307,7 +308,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     final content = Scaffold(
       backgroundColor: Colors.black,
-      body: Focus(autofocus: true, onKeyEvent: _onKey, child: body),
+      body: Focus(
+        autofocus: _error == null,
+        canRequestFocus: _error == null,
+        skipTraversal: _error != null,
+        onKeyEvent: _onKey,
+        child: body,
+      ),
     );
     if (widget.tvMode) return content;
     return PopScope(

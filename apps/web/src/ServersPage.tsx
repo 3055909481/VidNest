@@ -31,7 +31,7 @@ export default function ServersPage(props: {
   onGoSources?: () => void
   onSave: (draft: Omit<MediaServer, 'id' | 'addedAt'>, id?: string) => void
   onRefresh: (ms: MediaServer) => void
-  refreshMap?: Record<string, { status: 'loading' | 'done' | 'error'; text: string; updatedAt: number }>
+  refreshMap?: Record<string, { status: 'loading' | 'done' | 'error'; progress?: number; text: string; updatedAt: number }>
   onRefreshKeep?: (ms: MediaServer) => void
   onToggleEnabled: (id: string) => void; onToggleSync: (id: string) => void
   onToggleAggregate: (id: string) => void; onDelete: (id: string) => void; onMoveTop: (id: string) => void
@@ -451,8 +451,15 @@ export default function ServersPage(props: {
                   {detailMode ? <div className="url">{serverBase(s)}</div> : null}
                   {detailMode ? <div className="nums">电影: {movies.toLocaleString()} 剧集: {shows.toLocaleString()}</div> : null}
                   {st ? (
-                    <div className={`srv-refresh-status st-${st.status}`} role="status">
-                      {st.status === 'loading' && <i className="inline-spinner" aria-hidden="true" />}{st.text}
+                    <div className="srv-refresh-wrap" role="status">
+                      <div className={`srv-refresh-status st-${st.status}`}>
+                        {st.status === 'loading' && <i className="inline-spinner" aria-hidden="true" />}<span>{st.text}</span>
+                      </div>
+                      {st.status === 'loading' ? (
+                        <div className="srv-refresh-bar" aria-hidden="true">
+                          <div className={`srv-refresh-fill${st.progress == null ? ' is-indet' : ''}`} style={{ width: `${Math.max(6, Math.min(100, st.progress ?? 28))}%` }} />
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                   <div className="foot">

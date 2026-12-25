@@ -7,6 +7,7 @@ import 'api.dart';
 import 'app_storage.dart';
 import 'catalog.dart';
 import 'config_logic.dart';
+import 'home_sections.dart';
 import 'models.dart';
 import 'server_gateway.dart';
 import 'storage_gateway.dart';
@@ -39,6 +40,55 @@ class VidNestAppState extends ChangeNotifier {
   Completer<void>? _sessionRetryWaiter;
   Future<void>? _initFuture;
   bool _disposed = false;
+
+  // 大媒体库（10w+ 集）内存索引缓存：仅在 libraryIndex 身份或长度变化时重建一次，避免 TV 遥控器移动焦点时反复 O(N) 扫描
+  int? _cacheSig;
+  Map<String, LibraryItem> _byIdCache = const {};
+  Map<String, List<LibraryItem>> _episodesByShowCache = const {};
+  List<LibraryItem> _dedupedCache = const [];
+  Map<String, ({int movies, int shows})> _sourceCountsCache = const {};
+
+  int get librarySig => Object.hash(identityHashCode(cfg.libraryIndex), cfg.libraryIndex.length);
+
+  void _ensureLibraryCache() {
+    final sig = librarySig;
+    if (_cacheSig == sig) return;
+    _cacheSig = sig;
+    final list = cfg.libraryIndex;
+    final byId = <String, LibraryItem>{};
+    final epsByShow = <String, List<LibraryItem>>{};
+    final movieKeysBySrc = <String, Set<String>>{};
+    final showKeysBySrc = <String, Set<String>>{};
+    for (final it in list) {
+      byId[it.id] = it;
+      if (it.kind == 'episode') {
+        final sk = (it.showId ?? '').trim().isNotEmpty ? it.showId!.trim() : it.title.trim();
+        final mapKey = '${it.sourceId}\u0000$sk';
+        epsByShow.putIfAbsent(mapKey, () => []).add(it);
+        showKeysBySrc.putIfAbsent(it.sourceId, () => <String>{}).add(browseKeyOf(it));
+      } else if (it.kind == 'movie') {
+        movieKeysBySrc.putIfAbsent(it.sourceId, () => <String>{}).add(browseKeyOf(it));
+      }
+    }
+    for (final eps in epsByShow.values) {
+      eps.sort((a, b) {
+        final sa = a.season ?? 1, sb = b.season ?? 1;
+        if (sa != sb) return sa.compareTo(sb);
+        final ea = a.episode ?? 0, eb = b.episode ?? 0;
+        if (ea != eb) return ea.compareTo(eb);
+        return a.name.compareTo(b.name);
+      });
+    }
+    final srcCounts = <String, ({int movies, int shows})>{};
+    final allSrc = <String>{...movieKeysBySrc.keys, ...showKeysBySrc.keys};
+    for (final s in allSrc) {
+      srcCounts[s] = (movies: movieKeysBySrc[s]?.length ?? 0, shows: showKeysBySrc[s]?.length ?? 0);
+    }
+    _byIdCache = byId;
+    _episodesByShowCache = epsByShow;
+    _dedupedCache = dedupeBrowseItems(list);
+    _sourceCountsCache = srcCounts;
+  }
 
   VidNestAppState({
     required this.storage,
@@ -709,10 +759,43 @@ class VidNestAppState extends ChangeNotifier {
   List<MediaServer> get enabledServers => cfg.mediaServers.where((m) => m.enabled).toList();
 
   LibraryItem? itemById(String id) {
-    for (final it in cfg.libraryIndex) {
-      if (it.id == id) return it;
-    }
-    return null;
+    _ensureLibraryCache();
+    return _byIdCache[id];
+  }
+
+  /// 去重后的全库剧集/电影列表（每部剧只保留 1 条代表项），已缓存
+  List<LibraryItem> get dedupedLibrary {
+    _ensureLibraryCache();
+    return _dedupedCache;
+  }
+
+  /// O(1) 获取同剧全部剧集（已按季/集排序）
+  List<LibraryItem> siblingEpisodes(LibraryItem live) {
+    if (live.kind != 'episode') return const [];
+    _ensureLibraryCache();
+    final sk = (live.showId ?? '').trim().isNotEmpty ? live.showId!.trim() : live.title.trim();
+    final list = _episodesByShowCache['${live.sourceId}\u0000$sk'];
+    if (list == null || list.isEmpty) return [live];
+    return list;
+  }
+
+  /// O(1) 获取某来源的去重电影/剧集数量
+  int countKindForSource(String sourceId, String kind) {
+    _ensureLibraryCache();
+    final c = _sourceCountsCache[sourceId];
+    if (c == null) return 0;
+    return kind == 'episode' ? c.shows : c.movies;
+  }
+
+  /// O(playback.length) 快速获取继续观看列表，避免每次 build 重建 10w+ 哈希表
+  List<LibraryItem> continueWatchingFast({int limit = 12}) {
+    if (cfg.playback.isEmpty) return const [];
+    _ensureLibraryCache();
+    final entries = cfg.playback.entries
+        .where((e) => e.value.positionMs > 10000 && !e.value.played && _byIdCache.containsKey(e.key))
+        .toList();
+    entries.sort((a, b) => b.value.positionMs.compareTo(a.value.positionMs));
+    return entries.take(limit).map((e) => _byIdCache[e.key]!).toList();
   }
 
   Future<void> saveNow() async {
