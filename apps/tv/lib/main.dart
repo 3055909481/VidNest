@@ -184,56 +184,76 @@ class _TvShellState extends State<TvShell> {
   VidNestAppState get state => widget.state;
 
   @override
-  void initState() {
-    super.initState();
-    // 直接挂在焦点作用域节点上：无论焦点在 scope 自身还是内部子按钮/卡片，方向键都会经过这里
-    _topBarScope.onKeyEvent = (node, e) {
-      if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowDown && _tab != 4) {
-        _focusContent();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    };
-    _contentScope.onKeyEvent = (node, e) => _onContentKey(e);
-  }
-
-  @override
   void dispose() {
     _topBarScope.dispose();
     _contentScope.dispose();
     super.dispose();
   }
 
+  // 顶栏按方向键下：无论焦点在 scope 自身还是内部子按钮，都回到内容区上次焦点（首次则首个可见可聚焦项）
+  KeyEventResult _onTopBarKey(FocusNode node, KeyEvent e) {
+    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowDown && _tab != 4) {
+      _focusContent();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// 焦点节点当前是否真正可用：排除掉隐藏 IndexedStack 页、被 ExcludeFocus 禁用或未挂载/零尺寸的节点
+  bool _isUsableFocus(FocusNode? node) {
+    if (node == null || node is FocusScopeNode) return false;
+    if (!node.canRequestFocus || node.skipTraversal) return false;
+    final ctx = node.context;
+    if (ctx == null || !ctx.mounted) return false;
+    for (final a in [node, ...node.ancestors]) {
+      if (!a.canRequestFocus || !a.descendantsAreFocusable) return false;
+    }
+    final ro = ctx.findRenderObject();
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize || ro.size.isEmpty) return false;
+    return true;
+  }
+
   FocusNode? _firstLeafFocus(FocusNode node) {
     for (final child in node.children) {
-      if (!child.canRequestFocus || child.skipTraversal) continue;
-      if (child.children.isEmpty) return child;
-      final deep = _firstLeafFocus(child);
-      if (deep != null) return deep;
+      if (child is FocusScopeNode || child.children.isNotEmpty) {
+        final deep = _firstLeafFocus(child);
+        if (deep != null) return deep;
+        if (child is! FocusScopeNode && _isUsableFocus(child)) return child;
+        continue;
+      }
+      if (_isUsableFocus(child)) return child;
     }
     return null;
   }
 
-  void _focusTopBar() {
-    if (_tab == 4) return;
-    final target = _topBarScope.focusedChild ?? _firstLeafFocus(_topBarScope);
-    (target ?? _topBarScope).requestFocus();
+  FocusNode? _resolveRemembered(FocusNode? node) {
+    if (node == null) return null;
+    if (node is FocusScopeNode) return _resolveRemembered(node.focusedChild);
+    return _isUsableFocus(node) ? node : null;
   }
 
-  void _focusContent() {
+  void _focusScope(FocusScopeNode scope) {
     if (_tab == 4) return;
-    final target = _contentScope.focusedChild ?? _firstLeafFocus(_contentScope);
-    (target ?? _contentScope).requestFocus();
+    final target = _resolveRemembered(scope.focusedChild) ?? _firstLeafFocus(scope);
+    (target ?? scope).requestFocus();
   }
+
+  void _focusTopBar() => _focusScope(_topBarScope);
+
+  void _focusContent() => _focusScope(_contentScope);
 
   KeyEventResult _onContentKey(KeyEvent e) {
     if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowUp && _tab != 4) {
       final node = FocusManager.instance.primaryFocus;
-      final ro = node?.context?.findRenderObject();
+      final ctx = node?.context;
+      final ro = ctx?.findRenderObject();
       if (ro is RenderBox && ro.hasSize) {
         final top = ro.localToGlobal(Offset.zero).dy;
-        // 焦点已在 Hero 大图（高 >240dp）或首屏顶部区域：再按上键直接回到顶栏上次聚焦的按钮
-        if (ro.size.height >= 240 || top <= 170) {
+        // 仅当焦点在 Hero 大图（高 >=240dp）或内容真正滚到最顶部且焦点处于首屏顶部区域时才回顶栏；
+        // 列表已向下滚动时按上键应交给方向遍历回到上一行，不能直接跳回顶栏
+        final scroll = ctx?.findAncestorStateOfType<ScrollableState>();
+        final atTop = scroll == null || scroll.position.pixels <= 4;
+        if (ro.size.height >= 240 || (atTop && top <= 170)) {
           _focusTopBar();
           return KeyEventResult.handled;
         }
@@ -257,20 +277,24 @@ class _TvShellState extends State<TvShell> {
   }
 
   Future<void> _showExitConfirm() async {
-    if (_exitDialogOpen) return;
+    if (_exitDialogOpen || !mounted) return;
     _exitDialogOpen = true;
-    final choice = await showDialog<int>(
-      context: context,
-      builder: (_) => const _TvDialog(
-        title: '退出 VidRidge TV？',
-        subtitle: '确认要退出应用并返回电视桌面吗？',
-        options: [
-          _TvDialogOption(icon: Icons.exit_to_app_rounded, label: '退出应用', danger: true),
-          _TvDialogOption(icon: Icons.close_rounded, label: '继续使用'),
-        ],
-      ),
-    );
-    _exitDialogOpen = false;
+    int? choice;
+    try {
+      choice = await showDialog<int>(
+        context: context,
+        builder: (_) => const _TvDialog(
+          title: '退出 VidRidge TV？',
+          subtitle: '确认要退出应用并返回电视桌面吗？',
+          options: [
+            _TvDialogOption(icon: Icons.exit_to_app_rounded, label: '退出应用', danger: true),
+            _TvDialogOption(icon: Icons.close_rounded, label: '继续使用'),
+          ],
+        ),
+      );
+    } finally {
+      _exitDialogOpen = false;
+    }
     if (choice == 0 && mounted) {
       SystemNavigator.pop();
     }
@@ -419,15 +443,16 @@ class _TvShellState extends State<TvShell> {
                     Positioned.fill(
                       child: FocusScope(
                         node: _contentScope,
+                        onKeyEvent: (node, e) => _onContentKey(e),
                         child: Padding(
                           padding: EdgeInsets.only(top: bodyTab == 0 ? 0 : 108),
                           child: IndexedStack(
                             index: bodyTab,
                             children: [
-                              _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter),
-                              _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast),
-                              _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
-                              _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
+                              ExcludeFocus(excluding: bodyTab != 0, child: _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter)),
+                              ExcludeFocus(excluding: bodyTab != 1, child: _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast)),
+                              ExcludeFocus(excluding: bodyTab != 2, child: _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast)),
+                              ExcludeFocus(excluding: bodyTab != 3, child: _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient)),
                               const SizedBox.shrink(),
                             ],
                           ),
@@ -451,6 +476,7 @@ class _TvShellState extends State<TvShell> {
                         ),
                         child: FocusScope(
                           node: _topBarScope,
+                          onKeyEvent: _onTopBarKey,
                           child: _buildTopBar(context),
                         ),
                       ),

@@ -124,4 +124,69 @@ void main() {
     expect((rTab.center.dy - rSub.center.dy).abs(), lessThan(6), reason: '主 tab 与子 tab 同一行');
     expect(rTab.overlaps(rSub), isFalse, reason: '主 tab 与子 tab 不重叠');
   });
+
+  testWidgets('审核回归：重建后作用域方向键处理器不丢失，切到服务器页按上键回顶栏、下键进入可见服务器页焦点', (WidgetTester tester) async {
+    final state = await _pumpTv(tester);
+
+    FocusScopeNode? findScopeNode(String label) {
+      FocusScopeNode? found;
+      void visit(FocusNode n) {
+        if (n is FocusScopeNode && n.debugLabel == label) found = n;
+        for (final c in n.children) visit(c);
+      }
+      visit(FocusManager.instance.rootScope);
+      return found;
+    }
+
+    // 触发父组件重建多次（notifyListeners → AnimatedBuilder 重建 FocusScope），验证 onKeyEvent 没被覆盖为 null
+    for (var i = 0; i < 3; i++) {
+      await state.updatePreferences((p) => p.rate = 1.0 + i * 0.1);
+      await tester.pumpAndSettle();
+    }
+    final topScope = findScopeNode('TvTopBarScope')!;
+    final contentScope = findScopeNode('TvContentScope')!;
+    expect(topScope.onKeyEvent, isNotNull, reason: 'FocusScope 重建后顶栏方向键处理不能丢');
+    expect(contentScope.onKeyEvent, isNotNull, reason: 'FocusScope 重建后内容区方向键处理不能丢');
+
+    // 切换前记录首页 CustomScrollView 元素（切走后该页在 IndexedStack 中隐藏）
+    final homeScroll = tester.element(find.byType(CustomScrollView).first);
+
+    // 切到「影视服务器」页：顶栏按下键应进入当前可见页的焦点，而不是 IndexedStack 里隐藏的首页卡片
+    await tester.tap(find.text('影视服务器').first);
+    await tester.pumpAndSettle();
+    topScope.requestFocus();
+    await tester.pumpAndSettle();
+    expect(_inTopBar(FocusManager.instance.primaryFocus), isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    final focused = FocusManager.instance.primaryFocus;
+    expect(_inContent(focused), isTrue, reason: '顶栏按下键应进入服务器页内容区');
+
+    // 断言焦点不在隐藏的首页 CustomScrollView 子树中
+    var inHiddenHome = false;
+    (focused!.context! as Element).visitAncestorElements((ancestor) {
+      if (identical(ancestor, homeScroll)) {
+        inHiddenHome = true;
+        return false;
+      }
+      return true;
+    });
+    expect(inHiddenHome, isFalse, reason: '焦点不能落到被隐藏的首页子树');
+
+    // 再按上键应回到顶栏上次停留的按钮
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(_inTopBar(FocusManager.instance.primaryFocus), isTrue);
+  });
+
+  testWidgets('审核回归：非首页 tab 物理返回先回媒体库首页，不弹退出确认', (WidgetTester tester) async {
+    await _pumpTv(tester);
+    await tester.tap(find.text('文件源').first);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('退出 VidRidge TV？'), findsNothing, reason: '子页面返回应先回首页而不是退出确认');
+    expect(find.text('媒体库'), findsWidgets);
+  });
 }
