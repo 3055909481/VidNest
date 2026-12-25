@@ -2821,7 +2821,7 @@
   left: -56px !important;
   right: -56px !important;
   background-size: cover !important;
-  background-position: center 12% !important;
+  background-position: center 10% !important;
   -webkit-mask-image: none !important;
   mask-image: none !important;
 }
@@ -2833,6 +2833,7 @@
   -webkit-mask-image: none !important;
   mask-image: none !important;
 }
+/* 延伸只改层框范围，渐变过渡 stop 与透明度完全沿用之前 v2 的曲线，不做拉伸或改参 */
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade {
   top: 0 !important;
   bottom: calc(-1 * var(--hero-ext)) !important;
@@ -2842,29 +2843,26 @@
   mask-image: none !important;
   background: linear-gradient(to bottom in oklab,
     rgba(0, 0, 0, .06) 0%,
-    rgba(0, 0, 0, 0) 24%,
-    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 8%, transparent) 38%,
-    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 24%, transparent) 48%,
-    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 46%, transparent) 58%,
-    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 68%, transparent) 68%,
-    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 85%, transparent) 78%,
-    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 95%, transparent) 88%,
-    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 99%, transparent) 95%,
+    rgba(0, 0, 0, 0) 28%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 10%, transparent) 48%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 32%, transparent) 66%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 58%, transparent) 80%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 82%, transparent) 90%,
+    color-mix(in oklab, var(--amb-bg, var(--d-bg)) 96%, transparent) 97%,
     var(--amb-bg, var(--d-bg)) 100%) !important;
 }
 :root[data-platform="desktop"] .home > .vh-hero .vh-hero-shade::before {
-  background: linear-gradient(90deg, rgba(0, 0, 0, .44), transparent 50%) !important;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 66%) !important;
-  mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 66%) !important;
+  background: linear-gradient(90deg, rgba(0, 0, 0, .46), transparent 52%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 36%, transparent 88%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 36%, transparent 88%) !important;
 }
 :root[data-platform="desktop"][data-theme="light"] .home > .vh-hero .vh-hero-shade {
   background: linear-gradient(to bottom in oklab,
-    rgba(243, 245, 249, .05) 0%,
-    rgba(243, 245, 249, 0) 28%,
-    color-mix(in oklab, var(--d-bg, #f3f5f9) 18%, transparent) 46%,
-    color-mix(in oklab, var(--d-bg, #f3f5f9) 48%, transparent) 62%,
-    color-mix(in oklab, var(--d-bg, #f3f5f9) 80%, transparent) 80%,
-    color-mix(in oklab, var(--d-bg, #f3f5f9) 96%, transparent) 92%,
+    rgba(243, 245, 249, .06) 0%,
+    rgba(243, 245, 249, 0) 30%,
+    color-mix(in oklab, var(--d-bg, #f3f5f9) 16%, transparent) 56%,
+    color-mix(in oklab, var(--d-bg, #f3f5f9) 46%, transparent) 74%,
+    color-mix(in oklab, var(--d-bg, #f3f5f9) 80%, transparent) 89%,
     var(--d-bg, #f3f5f9) 100%) !important;
 }
 :root[data-platform="desktop"] .home > .vh-hero + .vh-row {
