@@ -948,19 +948,22 @@
 :root[data-platform="desktop"] .home .vh-row-head .link:hover { color: var(--d-text); background: var(--d-hover); }
 
 :root[data-platform="desktop"] .home .row-scroll {
+  align-items: flex-start;
   padding: 4px clamp(32px, 4vw, 72px) 14px; gap: clamp(10px, 1vw, 16px);
 }
 :root[data-platform="desktop"] .home .row-scroll::-webkit-scrollbar { display: none; }
 
-/* 继续观看：横版大卡 */
+/* 继续观看：横版大卡（锁定卡片宽度与 min-width:0，防止超长单行标题把 flex 项撑大导致卡片大小不一） */
 :root[data-platform="desktop"] .home .vh-continue {
-  flex: 0 0 clamp(260px, 23vw, 350px); width: auto; background: transparent; border: none;
+  flex: 0 0 clamp(260px, 22vw, 340px); width: clamp(260px, 22vw, 340px);
+  min-width: 0; max-width: clamp(260px, 22vw, 340px);
+  background: transparent; border: none;
   border-radius: 10px; overflow: visible;
   transition: transform .2s cubic-bezier(.32, .72, 0, 1);
 }
 :root[data-platform="desktop"] .home .vh-continue:hover { transform: translateY(-3px); border-color: transparent; }
 :root[data-platform="desktop"] .home .vh-continue-box {
-  border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9;
+  width: 100%; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9;
   border: 1px solid rgba(255, 255, 255, .08);
   box-shadow: 0 10px 26px rgba(0, 0, 0, .34);
 }
@@ -973,10 +976,11 @@
 :root[data-platform="desktop"] .home .vh-continue-info,
 :root[data-platform="desktop"] .vh-continue-info {
   display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  width: 100%; min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box;
   padding: 10px 2px 0;
 }
 :root[data-platform="desktop"] .vh-continue-info strong {
-  width: 100%; font-size: 13.5px; font-weight: 600; color: var(--d-text);
+  display: block; width: 100%; max-width: 100%; font-size: 13.5px; font-weight: 600; color: var(--d-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 :root[data-platform="desktop"][data-theme="light"] .vh-continue-info small { color: #475569; font-size: 12px; }
@@ -1913,7 +1917,7 @@
   font-size: 16px; color: var(--d-muted);
 }
 :root[data-platform="desktop"] .sources-page .vh-group .vh-row-item .chev:hover { background: var(--d-hover); color: var(--d-text); }
-:root[data-platform="desktop"] .vh-discover .vh-continue { flex: 0 0 300px; }
+:root[data-platform="desktop"] .vh-discover .vh-continue { flex: 0 0 300px; width: 300px; min-width: 0; max-width: 300px; }
 
 /* ==========================================================================
    Web 端「发现新版本，点击刷新」提示条（不打断播放、不自动 reload）
