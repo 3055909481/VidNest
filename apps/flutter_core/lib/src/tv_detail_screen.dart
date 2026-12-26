@@ -1057,15 +1057,28 @@ class _TvCircleAction extends StatelessWidget {
     return _TvFocusRing(
       onTap: onTap,
       borderRadius: 99,
-      builder: (_, focused) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: focused ? Colors.white.withValues(alpha: 0.28) : (active ? _kBrandGreen.withValues(alpha: 0.28) : Colors.black.withValues(alpha: 0.42)),
-          border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.2), width: focused ? 2 : 1.2),
+      builder: (_, focused) => AnimatedScale(
+        scale: focused ? 1.10 : 1.0,
+        duration: const Duration(milliseconds: 200),
+        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: _kEaseTv,
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: focused ? Colors.white.withValues(alpha: 0.30) : (active ? _kBrandGreen.withValues(alpha: 0.28) : Colors.black.withValues(alpha: 0.42)),
+            border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.2), width: focused ? 2.2 : 1.2),
+            boxShadow: focused
+                ? [
+                    BoxShadow(color: _kPillFocus.withValues(alpha: 0.52), blurRadius: 16, spreadRadius: 0.8),
+                    BoxShadow(color: Colors.white.withValues(alpha: 0.28), blurRadius: 6),
+                  ]
+                : null,
+          ),
+          child: Icon(icon, color: active || focused ? Colors.white : Colors.white.withValues(alpha: 0.88), size: size * 0.5),
         ),
-        child: Icon(icon, color: active || focused ? Colors.white : Colors.white.withValues(alpha: 0.88), size: size * 0.5),
       ),
     );
   }

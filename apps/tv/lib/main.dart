@@ -53,38 +53,64 @@ ScrollableState? _verticalScrollableOf(BuildContext ctx) {
   return found;
 }
 
-const _smoothCurve = Cubic(0.25, 0.8, 0.25, 1.0);
+const _smoothCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
-/// 仅当焦点项超出安全可视边界时才对竖向容器做平滑减速滚动（保留舒适边距避免每次只挪一点点造成碎步顿挫）
-void _smoothVerticalReveal(BuildContext ctx, {double Function()? topInset, double bottomInset = 84}) {
+/// TV 端统一醒目焦点光圈：亮绿外光晕 + 柔和白光，遥控器移动时一眼锁定当前焦点位置
+List<BoxShadow> tvFocusGlow({bool strong = false}) => [
+      BoxShadow(
+        color: kTvBrandBright.withValues(alpha: strong ? 0.56 : 0.46),
+        blurRadius: strong ? 18 : 14,
+        spreadRadius: strong ? 1.0 : 0.5,
+      ),
+      BoxShadow(
+        color: Colors.white.withValues(alpha: strong ? 0.30 : 0.22),
+        blurRadius: 6,
+      ),
+    ];
+
+/// 顺滑纵向焦点跟随：焦点行平滑滑入视口中上舒适区（约 42% 位置），Hero 自动回顶，
+/// 消除以往触碰底边才突然大步跳动造成的顿挫感。
+void _smoothVerticalReveal(BuildContext ctx, {double Function()? topInset, double bottomInset = 72}) {
   final st = _verticalScrollableOf(ctx);
   final itemRO = ctx.findRenderObject();
   final vpRO = st?.context.findRenderObject();
   if (st == null || itemRO is! RenderBox || vpRO is! RenderBox) return;
   if (!itemRO.attached || !vpRO.attached || !itemRO.hasSize || !vpRO.hasSize || vpRO.size.height <= 0) return;
 
-  final vpTop = vpRO.localToGlobal(Offset.zero).dy;
-  final vpBottom = vpTop + vpRO.size.height;
-  final itemTop = itemRO.localToGlobal(Offset.zero).dy;
-  final itemBottom = itemTop + itemRO.size.height;
-  final safeTop = vpTop + (topInset?.call() ?? 24.0);
-  final safeBottom = vpBottom - bottomInset;
-
   final pos = st.position;
-  double? target;
-  if (itemTop < safeTop) {
-    target = pos.pixels - (safeTop - itemTop);
-  } else if (itemBottom > safeBottom) {
-    target = pos.pixels + (itemBottom - safeBottom);
+  final vpTop = vpRO.localToGlobal(Offset.zero).dy;
+  final vpHeight = vpRO.size.height;
+  final itemTop = itemRO.localToGlobal(Offset.zero).dy;
+  final itemHeight = itemRO.size.height;
+
+  // 大 Hero 区域聚焦时平滑滚回顶部，让完整海报与顶栏自然呈现
+  if (itemHeight >= 280) {
+    if (pos.pixels > 1.5) {
+      pos.animateTo(0.0, duration: const Duration(milliseconds: 340), curve: _smoothCurve);
+    }
+    return;
   }
-  if (target == null) return;
-  final clamped = target.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
-  if ((clamped - pos.pixels).abs() > 1.5) {
-    pos.animateTo(clamped, duration: const Duration(milliseconds: 260), curve: _smoothCurve);
+
+  final topMargin = topInset?.call() ?? 48.0;
+  final usableHeight = (vpHeight - topMargin - bottomInset).clamp(120.0, vpHeight);
+  // 期望焦点项停在舒适中上区，同时保证上下两行都有预告可见
+  final desiredTop = vpTop + topMargin + ((usableHeight - itemHeight).clamp(0.0, usableHeight) * 0.42);
+  final delta = itemTop - desiredTop;
+  // 已在舒适区附近（±24dp 内）且未越界时不做多余微调
+  final vpBottom = vpTop + vpHeight;
+  final itemBottom = itemTop + itemHeight;
+  final outOfBounds = itemTop < vpTop + topMargin || itemBottom > vpBottom - bottomInset;
+  if (!outOfBounds && delta.abs() < 24.0) return;
+
+  final target = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
+  final travel = (target - pos.pixels).abs();
+  if (travel > 1.5) {
+    final ms = (240 + (travel * 0.28)).round().clamp(240, 380);
+    pos.animateTo(target, duration: Duration(milliseconds: ms), curve: _smoothCurve);
   }
 }
 
-/// 横向海报行聚焦时的平滑跟随：仅在越出左右可视边界时滚动最小距离，不强行居中
+/// 横向海报行聚焦时的平滑跟随：预留左右舒适边距，消除切卡跳动
 void _smoothHorizontalReveal(BuildContext ctx) {
   final st = Scrollable.maybeOf(ctx, axis: Axis.horizontal);
   final itemRO = ctx.findRenderObject();
@@ -99,15 +125,17 @@ void _smoothHorizontalReveal(BuildContext ctx) {
 
   final pos = st.position;
   double? target;
-  if (itemLeft < vpLeft + 12) {
-    target = pos.pixels - (vpLeft + 12 - itemLeft);
-  } else if (itemRight > vpRight - 12) {
-    target = pos.pixels + (itemRight - (vpRight - 12));
+  if (itemLeft < vpLeft + 24) {
+    target = pos.pixels - (vpLeft + 24 - itemLeft);
+  } else if (itemRight > vpRight - 24) {
+    target = pos.pixels + (itemRight - (vpRight - 24));
   }
   if (target == null) return;
   final clamped = target.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
-  if ((clamped - pos.pixels).abs() > 1.5) {
-    pos.animateTo(clamped, duration: const Duration(milliseconds: 280), curve: _smoothCurve);
+  final travel = (clamped - pos.pixels).abs();
+  if (travel > 1.5) {
+    final ms = (220 + (travel * 0.25)).round().clamp(220, 340);
+    pos.animateTo(clamped, duration: Duration(milliseconds: ms), curve: _smoothCurve);
   }
 }
 
@@ -115,7 +143,7 @@ void _smoothHorizontalReveal(BuildContext ctx) {
 /// 焦点移动后统一以缓动曲线平滑滚动到舒适可视区域，消除方向键一顿一顿的跳变。
 TraversalRequestFocusCallback _makeSmoothFocusRequest({
   double Function()? topInset,
-  double bottomInset = 84,
+  double bottomInset = 72,
 }) {
   return (node, {alignmentPolicy, alignment, duration, curve}) {
     node.requestFocus();
@@ -292,6 +320,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
   // 顶栏与内容区独立焦点作用域：互相记忆各自上次聚焦的子按钮/卡片，保证遥控器上下键双向精准切换
   final FocusScopeNode _topBarScope = FocusScopeNode(debugLabel: 'TvTopBarScope');
   final FocusScopeNode _contentScope = FocusScopeNode(debugLabel: 'TvContentScope');
+  late final OrderedTraversalPolicy _traversalPolicy;
   bool _exitDialogOpen = false;
   bool _topBarHidden = false; // 首页下滚后顶栏整组收起（对齐 VidHub TV / Windows），回顶才唤回
   double _lastScrollY = 0;
@@ -308,6 +337,11 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _traversalPolicy = OrderedTraversalPolicy(
+      requestFocusCallback: _makeSmoothFocusRequest(
+        topInset: () => _tab == 0 ? 56.0 : 32.0,
+      ),
+    );
     WidgetsBinding.instance.addObserver(this);
     // 恢复上次选中的影视服务器/来源过滤与「收藏」视图（仅存本机，不参与云同步）
     final savedSource = state.storage.tvSourceFilter;
@@ -547,37 +581,135 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     return false;
   }
 
-  KeyEventResult _onContentKey(KeyEvent e) {
-    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowUp && _tab != 4) {
-      final node = FocusManager.instance.primaryFocus;
-      final ctx = node?.context;
-      final ro = ctx?.findRenderObject();
-      if (node != null && ro is RenderBox && ro.hasSize) {
-        final top = ro.localToGlobal(Offset.zero).dy;
-        final scroll = ctx == null ? null : _verticalScrollOf(ctx);
-        final atTop = scroll == null || scroll.position.pixels <= 24;
-        // 已到顶且位于顶部区域，或内容区上方已无其他可聚焦控件（例如空态引导页/无 Hero 首行）时，按上键切回顶栏
-        if (atTop && (top <= 200 || !_hasContentLeafAbove(node, top))) {
-          if (_topBarHidden && _tab == 0) {
-            setState(() {
-              _topBarHidden = false;
-              _scrollAccum = 0;
-            });
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _focusTopBar();
-            });
-          } else {
-            _focusTopBar();
-          }
-          return KeyEventResult.handled;
-        }
-        // 焦点在大 Hero 上但列表尚未回顶：先把 Hero 平滑滚回顶部，顶栏随回顶自动唤回
-        // （Hero 高度 clamp 在 330~600dp，普通海报行卡片 <240dp，用 >=300 严格区分避免误判海报卡）
-        if (!atTop && ro.size.height >= 300) {
-          scroll.position.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
-          return KeyEventResult.handled;
+  /// 首页内容区按「视觉行」严格逐行上下移动：
+  /// 解决 Flutter 默认斜向几何遍历从 Hero 跳到右上「查看全部」再跨过「继续观看」直落到「媒体库」最右侧卡片的问题，
+  /// 并统一触发平滑滚动动画。
+  KeyEventResult _stepContentVerticalRow(FocusNode current, RenderBox currentBox, bool isDown) {
+    final leaves = <FocusNode>[];
+    _collectLeafFocus(_contentScope, leaves);
+    if (leaves.isEmpty) return KeyEventResult.ignored;
+
+    final entries = <({FocusNode node, double top, double bottom, double left, double right, double cx, double cy, double w, double h})>[];
+    for (final leaf in leaves) {
+      final ro = leaf.context?.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize || ro.size.isEmpty) continue;
+      final tl = ro.localToGlobal(Offset.zero);
+      entries.add((
+        node: leaf,
+        top: tl.dy,
+        bottom: tl.dy + ro.size.height,
+        left: tl.dx,
+        right: tl.dx + ro.size.width,
+        cx: tl.dx + ro.size.width / 2,
+        cy: tl.dy + ro.size.height / 2,
+        w: ro.size.width,
+        h: ro.size.height,
+      ));
+    }
+    if (entries.isEmpty) return KeyEventResult.ignored;
+
+    // 按垂直位置分组为视觉行：纵向区间重叠 >= 10dp 归为同一行
+    entries.sort((a, b) => a.top.compareTo(b.top));
+    final rows = <List<({FocusNode node, double top, double bottom, double left, double right, double cx, double cy, double w, double h})>>[];
+    final rowTops = <double>[];
+    final rowBottoms = <double>[];
+    for (final item in entries) {
+      var placed = false;
+      for (var i = rows.length - 1; i >= 0; i--) {
+        if (item.top < rowBottoms[i] - 10 && item.bottom > rowTops[i] + 10) {
+          rows[i].add(item);
+          if (item.top < rowTops[i]) rowTops[i] = item.top;
+          if (item.bottom > rowBottoms[i]) rowBottoms[i] = item.bottom;
+          placed = true;
+          break;
         }
       }
+      if (!placed) {
+        rows.add([item]);
+        rowTops.add(item.top);
+        rowBottoms.add(item.bottom);
+      }
+    }
+
+    var curRow = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].any((e) => identical(e.node, current))) {
+        curRow = i;
+        break;
+      }
+    }
+    if (curRow < 0) return KeyEventResult.ignored;
+
+    final nextRowIdx = isDown ? curRow + 1 : curRow - 1;
+    if (nextRowIdx < 0 || nextRowIdx >= rows.length) {
+      // 已到达当前已构建的末尾行：交回系统默认遍历以触发懒加载网格继续下滚
+      return KeyEventResult.ignored;
+    }
+
+    final targetRow = rows[nextRowIdx];
+    final screenW = MediaQuery.sizeOf(context).width;
+    final visible = targetRow.where((e) => e.right > 16 && e.left < screenW - 16).toList();
+    final pool = visible.isNotEmpty ? visible : targetRow;
+    pool.sort((a, b) => a.left.compareTo(b.left));
+
+    final curTl = currentBox.localToGlobal(Offset.zero);
+    final curW = currentBox.size.width;
+    final curCx = curTl.dx + curW / 2;
+    // 从全幅 Hero 或单元素窄行（例如仅 1 张卡的继续观看/标题操作键）切到下一行时，优先落到新行最左可视卡片，不跳到最右端
+    final preferFirst = curW > screenW * 0.5 || rows[curRow].length == 1;
+    final chosen = preferFirst
+        ? pool.first
+        : (pool..sort((a, b) => (a.cx - curCx).abs().compareTo((b.cx - curCx).abs()))).first;
+
+    chosen.node.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = chosen.node.context;
+      if (ctx == null || !ctx.mounted || !chosen.node.hasFocus) return;
+      _smoothVerticalReveal(ctx, topInset: () => _tab == 0 ? 56.0 : 32.0);
+    });
+    return KeyEventResult.handled;
+  }
+
+  KeyEventResult _onContentKey(KeyEvent e) {
+    if (e is! KeyDownEvent || _tab == 4) return KeyEventResult.ignored;
+    final isUp = e.logicalKey == LogicalKeyboardKey.arrowUp;
+    final isDown = e.logicalKey == LogicalKeyboardKey.arrowDown;
+    if (!isUp && !isDown) return KeyEventResult.ignored;
+
+    final node = FocusManager.instance.primaryFocus;
+    final ctx = node?.context;
+    final ro = ctx?.findRenderObject();
+    if (node == null || ro is! RenderBox || !ro.hasSize) return KeyEventResult.ignored;
+
+    if (isUp) {
+      final top = ro.localToGlobal(Offset.zero).dy;
+      final scroll = ctx == null ? null : _verticalScrollOf(ctx);
+      final atTop = scroll == null || scroll.position.pixels <= 24;
+      // 已到顶且位于顶部区域，或内容区上方已无其他可聚焦控件（例如空态引导页/无 Hero 首行）时，按上键切回顶栏
+      if (atTop && (top <= 200 || !_hasContentLeafAbove(node, top))) {
+        if (_topBarHidden && _tab == 0) {
+          setState(() {
+            _topBarHidden = false;
+            _scrollAccum = 0;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _focusTopBar();
+          });
+        } else {
+          _focusTopBar();
+        }
+        return KeyEventResult.handled;
+      }
+      // 焦点在大 Hero 上但列表尚未回顶：先把 Hero 平滑滚回顶部，顶栏随回顶自动唤回
+      // （Hero 高度 clamp 在 330~600dp，普通海报行卡片 <240dp，用 >=300 严格区分避免误判海报卡）
+      if (!atTop && ro.size.height >= 300) {
+        scroll.position.animateTo(0, duration: const Duration(milliseconds: 320), curve: _smoothCurve);
+        return KeyEventResult.handled;
+      }
+    }
+
+    if (_tab == 0) {
+      return _stepContentVerticalRow(node, ro, isDown);
     }
     return KeyEventResult.ignored;
   }
@@ -772,11 +904,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) => FocusTraversalGroup(
-        policy: OrderedTraversalPolicy(
-          requestFocusCallback: _makeSmoothFocusRequest(
-            topInset: () => (_tab == 0 && !_topBarHidden) ? 142.0 : 24.0,
-          ),
-        ),
+        policy: _traversalPolicy,
         child: PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, result) {
@@ -900,18 +1028,18 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
 
     const easeTb = Cubic(0.32, 0.72, 0, 1);
 
-    // Windows .tv-icon 同步：默认纯图标透明底（不是灰块），聚焦时平滑展开「图标 + 文字」软半透明胶囊
+    // Windows .tv-icon 同步：默认纯图标透明底，聚焦时平滑展开「图标 + 文字」胶囊并附带亮白边框与品牌绿光圈
     Widget iconBtn(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
         child: TvFocusable(
           onTap: onTap,
           builder: (context, focused) => AnimatedScale(
-            scale: focused ? 1.04 : 1.0,
+            scale: focused ? 1.07 : 1.0,
             duration: const Duration(milliseconds: 200),
-            curve: easeTb,
+            curve: _smoothCurve,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 200),
               curve: easeTb,
               height: 36,
               padding: EdgeInsets.symmetric(horizontal: focused ? 12 : 8),
@@ -920,13 +1048,13 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
               decoration: BoxDecoration(
                 color: active
                     ? (focused ? kTvPillFocus : kTvPill)
-                    : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
+                    : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: focused ? const Color(0x29FFFFFF) : Colors.transparent),
-                boxShadow: focused ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 12, offset: const Offset(0, 4))] : null,
+                border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2.0 : 1.0),
+                boxShadow: focused ? tvFocusGlow() : null,
               ),
               child: AnimatedSize(
-                duration: const Duration(milliseconds: 260),
+                duration: const Duration(milliseconds: 240),
                 curve: easeTb,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(icon, size: 19, color: active || focused ? Colors.white : const Color(0xE0FFFFFF)),
@@ -945,39 +1073,45 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
       );
     }
 
-    // Windows .tv-qbtn 同步：「设置」常显 图标+文字，透明底；聚焦软白胶囊，激活绿胶囊
+    // Windows .tv-qbtn 同步：「设置」常显 图标+文字，透明底；聚焦亮白描边 + 绿光圈 + 轻缩放抬升
     Widget quickBtn(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
       return TvFocusable(
         onTap: onTap,
-        builder: (context, focused) => AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: easeTb,
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
-          transformAlignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active
-                ? (focused ? kTvPillFocus : kTvPill)
-                : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: focused && !active ? const Color(0x29FFFFFF) : Colors.transparent),
+        builder: (context, focused) => AnimatedScale(
+          scale: focused ? 1.06 : 1.0,
+          duration: const Duration(milliseconds: 200),
+          curve: _smoothCurve,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: easeTb,
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+            transformAlignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active
+                  ? (focused ? kTvPillFocus : kTvPill)
+                  : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2.0 : 1.0),
+              boxShadow: focused ? tvFocusGlow() : null,
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 18, color: Colors.white),
+              const SizedBox(width: 7),
+              Text(label,
+                  style: TextStyle(
+                      color: active || focused ? Colors.white : const Color(0xE0FFFFFF),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      height: 1.1)),
+            ]),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 18, color: Colors.white),
-            const SizedBox(width: 7),
-            Text(label,
-                style: TextStyle(
-                    color: active || focused ? Colors.white : const Color(0xE0FFFFFF),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    height: 1.1)),
-          ]),
         ),
       );
     }
 
-    // Windows .tv-tab 同步：32dp 高、圆角 8、透明底 + 柔和文字色；仅选中态绿胶囊，聚焦态轻抬升 + 半透明底
+    // Windows .tv-tab 同步：32dp 高、圆角 8、透明底 + 柔和文字色；选中态绿胶囊，聚焦态统一亮白光圈 + 缩放抬升
     Widget tabBtn(String label, int tab) {
       final active = _tab == tab;
       return Padding(
@@ -990,28 +1124,33 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
             _ambient = null;
             _ambientBase = null;
           }),
-          builder: (context, focused) => AnimatedContainer(
+          builder: (context, focused) => AnimatedScale(
+            scale: focused ? 1.06 : 1.0,
             duration: const Duration(milliseconds: 200),
-            curve: easeTb,
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
-            transformAlignment: Alignment.center,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: active
-                  ? (focused ? kTvPillFocus : kTvPill)
-                  : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: focused && !active ? const Color(0x26FFFFFF) : Colors.transparent),
-              boxShadow: active && focused ? [BoxShadow(color: kTvBrand.withValues(alpha: 0.28), blurRadius: 14)] : null,
+            curve: _smoothCurve,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: easeTb,
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+              transformAlignment: Alignment.center,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: active
+                    ? (focused ? kTvPillFocus : kTvPill)
+                    : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2.0 : 1.0),
+                boxShadow: focused ? tvFocusGlow(strong: active) : null,
+              ),
+              child: Text(label,
+                  style: TextStyle(
+                      color: active || focused ? Colors.white : const Color(0xC2FFFFFF),
+                      fontSize: 15,
+                      fontWeight: active || focused ? FontWeight.w700 : FontWeight.w600,
+                      height: 1.1)),
             ),
-            child: Text(label,
-                style: TextStyle(
-                    color: active || focused ? Colors.white : const Color(0xC2FFFFFF),
-                    fontSize: 15,
-                    fontWeight: active || focused ? FontWeight.w700 : FontWeight.w600,
-                    height: 1.1)),
           ),
         ),
       );
@@ -1028,47 +1167,53 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
         ),
         TvFocusable(
           onTap: _switchSource,
-          builder: (context, focused) => AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: easeTb,
-            height: 34,
-            constraints: const BoxConstraints(maxWidth: 224),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
-            transformAlignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: focused ? const Color(0x26FFFFFF) : const Color(0x17FFFFFF),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: focused ? const Color(0x33FFFFFF) : Colors.transparent),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.swap_vert_rounded, size: 18, color: kTvBrandBright),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(sourceName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, height: 1.1)),
+          builder: (context, focused) => AnimatedScale(
+            scale: focused ? 1.05 : 1.0,
+            duration: const Duration(milliseconds: 200),
+            curve: _smoothCurve,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: easeTb,
+              height: 34,
+              constraints: const BoxConstraints(maxWidth: 224),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+              transformAlignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: focused ? const Color(0x36FFFFFF) : const Color(0x17FFFFFF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.08), width: focused ? 2.0 : 1.0),
+                boxShadow: focused ? tvFocusGlow() : null,
               ),
-              ...() {
-                ServerRefreshStatus? st;
-                if (_sourceFilter != null && _sourceFilter!.startsWith('server:')) {
-                  st = state.serverRefreshMap[_sourceFilter!];
-                } else {
-                  for (final v in state.serverRefreshMap.values) {
-                    if (v.status == 'loading') {
-                      st = v;
-                      break;
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.swap_vert_rounded, size: 18, color: kTvBrandBright),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(sourceName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, height: 1.1)),
+                ),
+                ...() {
+                  ServerRefreshStatus? st;
+                  if (_sourceFilter != null && _sourceFilter!.startsWith('server:')) {
+                    st = state.serverRefreshMap[_sourceFilter!];
+                  } else {
+                    for (final v in state.serverRefreshMap.values) {
+                      if (v.status == 'loading') {
+                        st = v;
+                        break;
+                      }
                     }
                   }
-                }
-                if (st == null || st.status != 'loading') return const <Widget>[];
-                return <Widget>[
-                  const SizedBox(width: 8),
-                  const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: kTvBrandBright)),
-                  const SizedBox(width: 5),
-                  Text('${st.progress}%', style: const TextStyle(color: kTvBrandBright, fontSize: 12, fontWeight: FontWeight.w700)),
-                ];
-              }(),
-            ]),
+                  if (st == null || st.status != 'loading') return const <Widget>[];
+                  return <Widget>[
+                    const SizedBox(width: 8),
+                    const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: kTvBrandBright)),
+                    const SizedBox(width: 5),
+                    Text('${st.progress}%', style: const TextStyle(color: kTvBrandBright, fontSize: 12, fontWeight: FontWeight.w700)),
+                  ];
+                }(),
+              ]),
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -1131,25 +1276,32 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
                   builder: (context, focused) {
                     final active = _homeFav == fav;
                     final greenActive = fav && active;
-                    return AnimatedContainer(
+                    return AnimatedScale(
+                      scale: focused ? 1.06 : 1.0,
                       duration: const Duration(milliseconds: 200),
-                      curve: easeTb,
-                      height: 28,
-                      margin: const EdgeInsets.only(right: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: greenActive
-                            ? (focused ? kTvPillFocus : kTvPill)
-                            : (focused ? const Color(0x24FFFFFF) : Colors.transparent),
-                        borderRadius: BorderRadius.circular(8),
+                      curve: _smoothCurve,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: easeTb,
+                        height: 28,
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: greenActive
+                              ? (focused ? kTvPillFocus : kTvPill)
+                              : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 1.8 : 1.0),
+                          boxShadow: focused ? tvFocusGlow(strong: greenActive) : null,
+                        ),
+                        child: Text(label,
+                            style: TextStyle(
+                                color: active || focused ? Colors.white : const Color(0xB8FFFFFF),
+                                fontSize: 14,
+                                fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500,
+                                height: 1.1)),
                       ),
-                      child: Text(label,
-                          style: TextStyle(
-                              color: active || focused ? Colors.white : const Color(0xB8FFFFFF),
-                              fontSize: 14,
-                              fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500,
-                              height: 1.1)),
                     );
                   },
                 ),
