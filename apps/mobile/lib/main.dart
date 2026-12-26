@@ -101,7 +101,7 @@ class _VidNestAppState extends State<VidNestApp> {
       title: 'VidRidge',
       debugShowCheckedModeBanner: false,
       theme: buildVidTheme(Brightness.light),
-      darkTheme: buildVidTheme(Brightness.dark),
+      darkTheme: buildVidTheme(Brightness.dark, cuvee: _theme == 'cuvee'),
       themeMode: _theme == 'light'
           ? ThemeMode.light
           : (_theme == 'dark' || _theme == 'cuvee')
@@ -153,6 +153,7 @@ class _HomeShellState extends State<HomeShell> {
   String? _ambientUrl; // 当前轮播海报
   Color? _ambientBase; // 海报取色压暗后的整页底色（Hero 渐变终点与整页背景同色）
   String? _sourceFilter; // null 全部来源 / 'files' 文件源 / 'server:<id>'
+  bool _dockVisible = true; // Cuvee 主题下随纵向滚动自动隐藏/唤出悬浮底栏
 
   VidNestAppState get state => widget.state;
 
@@ -247,51 +248,77 @@ class _HomeShellState extends State<HomeShell> {
         extendBody: true,
         // 首页 Hero 海报全幅出血到屏幕顶部（含状态栏下），不加顶部 SafeArea；
         // 其他 tab 保持 SafeArea 不受影响；每个 Tab 仅在可见时响应全局状态通知，避免隐藏页同步重绘
-        body: IndexedStack(
-          index: _tab,
-          children: [
-            _TabLiveBuilder(
-              listenable: state,
-              active: _tab == 0,
-              builder: (_) => _HomeTab(
-                state: state,
-                onOpenDetail: _openDetail,
-                onAddServer: _openAddServer,
-                onAddStorage: _openAddStorage,
-                onGoDiscover: () => setState(() => _tab = 1),
-                onAmbient: _setAmbient,
-                onAmbientColor: _setAmbientColor,
-                ambientBase: _ambientBase,
-                sourceFilter: _sourceFilter,
-                onSourceFilterChanged: _setSourceFilter,
+        body: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) {
+            if (!_mobileCuveeTheme || n.metrics.axis != Axis.vertical) return false;
+            final delta = n.scrollDelta ?? 0;
+            if (n.metrics.pixels <= 24) {
+              if (!_dockVisible) setState(() => _dockVisible = true);
+            } else if (delta > 6 && _dockVisible) {
+              setState(() => _dockVisible = false);
+            } else if (delta < -4 && !_dockVisible) {
+              setState(() => _dockVisible = true);
+            }
+            return false;
+          },
+          child: IndexedStack(
+            index: _tab,
+            children: [
+              _TabLiveBuilder(
+                listenable: state,
+                active: _tab == 0,
+                builder: (_) => _HomeTab(
+                  state: state,
+                  onOpenDetail: _openDetail,
+                  onAddServer: _openAddServer,
+                  onAddStorage: _openAddStorage,
+                  onGoDiscover: () => setState(() => _tab = 1),
+                  onAmbient: _setAmbient,
+                  onAmbientColor: _setAmbientColor,
+                  ambientBase: _ambientBase,
+                  sourceFilter: _sourceFilter,
+                  onSourceFilterChanged: _setSourceFilter,
+                ),
               ),
-            ),
-            _TabLiveBuilder(
-              listenable: state,
-              active: _tab == 1,
-              builder: (_) => SafeArea(bottom: false, child: _DiscoverTab(state: state, onOpenDetail: _openDetail)),
-            ),
-            _TabLiveBuilder(
-              listenable: state,
-              active: _tab == 2,
-              builder: (_) => SafeArea(bottom: false, child: _SourcesTab(state: state, onAdd: _openAddStorage, onGoServers: () => setState(() => _tab = 3))),
-            ),
-            _TabLiveBuilder(
-              listenable: state,
-              active: _tab == 3,
-              builder: (_) => SafeArea(bottom: false, child: _ServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onOpenDetail: _openDetail)),
-            ),
-            _TabLiveBuilder(
-              listenable: state,
-              active: _tab == 4,
-              builder: (_) => SafeArea(bottom: false, child: _SettingsTab(state: state, onLogin: _openLogin)),
-            ),
-          ],
+              _TabLiveBuilder(
+                listenable: state,
+                active: _tab == 1,
+                builder: (_) => SafeArea(bottom: false, child: _DiscoverTab(state: state, onOpenDetail: _openDetail)),
+              ),
+              _TabLiveBuilder(
+                listenable: state,
+                active: _tab == 2,
+                builder: (_) => SafeArea(bottom: false, child: _SourcesTab(state: state, onAdd: _openAddStorage, onGoServers: () => setState(() => _tab = 3))),
+              ),
+              _TabLiveBuilder(
+                listenable: state,
+                active: _tab == 3,
+                builder: (_) => SafeArea(bottom: false, child: _ServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onOpenDetail: _openDetail)),
+              ),
+              _TabLiveBuilder(
+                listenable: state,
+                active: _tab == 4,
+                builder: (_) => SafeArea(bottom: false, child: _SettingsTab(state: state, onLogin: _openLogin)),
+              ),
+            ],
+          ),
         ),
-        bottomNavigationBar: _GlassTabBar(index: _tab, onChanged: (i) {
-          HapticFeedback.selectionClick();
-          setState(() => _tab = i);
-        }),
+        bottomNavigationBar: AnimatedSlide(
+          duration: const Duration(milliseconds: 260),
+          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+          offset: (_mobileCuveeTheme && !_dockVisible) ? const Offset(0, 1.35) : Offset.zero,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 220),
+            opacity: (_mobileCuveeTheme && !_dockVisible) ? 0.0 : 1.0,
+            child: _GlassTabBar(index: _tab, onChanged: (i) {
+              HapticFeedback.selectionClick();
+              setState(() {
+                _tab = i;
+                _dockVisible = true;
+              });
+            }),
+          ),
+        ),
       ),
     );
   }
@@ -368,42 +395,46 @@ class _GlassTabBar extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(p.cuvee ? 99 : 28),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
             child: Container(
               height: 66,
               decoration: BoxDecoration(
-                color: p.dark ? const Color(0xCC161A23) : const Color(0xD9FFFFFF),
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: p.dark ? const Color(0x14FFFFFF) : const Color(0x12000000), width: 0.8),
-                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: p.dark ? 0.42 : 0.12), blurRadius: 24, offset: const Offset(0, 8))],
+                color: p.cuvee ? const Color(0xCC131E30) : (p.dark ? const Color(0xCC161A23) : const Color(0xD9FFFFFF)),
+                borderRadius: BorderRadius.circular(p.cuvee ? 99 : 28),
+                border: Border.all(color: p.cuvee ? const Color(0x22FFFFFF) : (p.dark ? const Color(0x14FFFFFF) : const Color(0x12000000)), width: p.cuvee ? 0.9 : 0.8),
+                boxShadow: [
+                  BoxShadow(color: Colors.black.withValues(alpha: p.dark ? 0.44 : 0.12), blurRadius: 24, offset: const Offset(0, 8)),
+                  if (p.cuvee) BoxShadow(color: VidColors.cuveeAccent.withValues(alpha: 0.12), blurRadius: 18),
+                ],
               ),
               child: Row(
                 children: List.generate(items.length, (i) {
                   final selected = i == index;
+                  final activeColor = p.cuvee ? VidColors.cuveeAccentBright : VidColors.accentBright;
                   return Expanded(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => onChanged(i),
                       child: Center(
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
+                          duration: Duration(milliseconds: p.cuvee ? 240 : 200),
+                          curve: p.cuvee ? const Cubic(0.22, 1.0, 0.36, 1.0) : Curves.easeOutCubic,
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                           decoration: BoxDecoration(
-                            color: selected ? VidColors.accent.withValues(alpha: p.dark ? 0.16 : 0.12) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(16),
+                            color: selected ? p.accent.withValues(alpha: p.cuvee ? 0.22 : (p.dark ? 0.16 : 0.12)) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(p.cuvee ? 99 : 16),
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(items[i].$1, size: 22, color: selected ? VidColors.accentBright : p.muted),
+                              Icon(items[i].$1, size: 22, color: selected ? activeColor : p.muted),
                               const SizedBox(height: 2),
                               Text(
                                 items[i].$2,
                                 style: TextStyle(
-                                  color: selected ? VidColors.accentBright : p.muted,
+                                  color: selected ? activeColor : p.muted,
                                   fontSize: 10,
                                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                                 ),

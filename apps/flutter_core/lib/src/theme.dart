@@ -15,6 +15,13 @@ class VidColors {
   static const gold = Color(0xFFF5C451);
   static const danger = Color(0xFFFF5A50);
 
+  // Cuvee 灵动深蓝主题
+  static const cuveeBg = Color(0xFF090E17);
+  static const cuveeCard = Color(0xFF131C2B);
+  static const cuveeCardHi = Color(0xFF1B283C);
+  static const cuveeAccent = Color(0xFF5CAEFF);
+  static const cuveeAccentBright = Color(0xFF7CC2FF);
+
   // 浅色主题
   static const lightBg = Color(0xFFF2F2F7);
   static const lightCard = Color(0xFFFFFFFF);
@@ -96,24 +103,26 @@ class VidGradients {
   );
 }
 
-ThemeData buildVidTheme(Brightness brightness) {
+ThemeData buildVidTheme(Brightness brightness, {bool cuvee = false}) {
   final dark = brightness == Brightness.dark;
+  final isCuvee = dark && cuvee;
+  final bg = isCuvee ? VidColors.cuveeBg : (dark ? VidColors.bg : VidColors.lightBg);
   final scheme = ColorScheme(
     brightness: brightness,
-    primary: VidColors.accent,
+    primary: isCuvee ? VidColors.cuveeAccent : VidColors.accent,
     onPrimary: Colors.white,
-    secondary: VidColors.accentBright,
+    secondary: isCuvee ? VidColors.cuveeAccentBright : VidColors.accentBright,
     onSecondary: const Color(0xFF04201F),
     error: VidColors.danger,
     onError: Colors.white,
-    surface: dark ? VidColors.bg : VidColors.lightBg,
+    surface: bg,
     onSurface: dark ? VidColors.text : VidColors.lightText,
   );
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
-    scaffoldBackgroundColor: dark ? VidColors.bg : VidColors.lightBg,
+    scaffoldBackgroundColor: bg,
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
     hoverColor: Colors.transparent,

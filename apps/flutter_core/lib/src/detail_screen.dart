@@ -249,60 +249,124 @@ class _DetailScreenState extends State<DetailScreen> {
                                   ),
                                 ],
                                 const SizedBox(height: 20),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      flex: 3,
-                                      child: _Focusable(
+                                if (p.cuvee && !tvMode)
+                                  Row(
+                                    children: [
+                                      _RoundAction(
                                         tvMode: tvMode,
-                                        autofocus: true,
-                                        onTap: () async {
-                                          state.saveNow();
-                                          await _openPlayer(context, live);
+                                        icon: (pb?.favorite ?? false) ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                        active: pb?.favorite ?? false,
+                                        tooltip: '收藏',
+                                        onTap: () {
+                                          final nextFav = !(pb?.favorite ?? false);
+                                          state.toggleFavorite(live.id);
+                                          _showCuveeHud(context, nextFav ? Icons.favorite_rounded : Icons.favorite_border_rounded, nextFav ? '已加入收藏' : '已从收藏中移除');
                                         },
-                                        child: Container(
-                                          height: tvMode ? 56 : 52,
-                                          decoration: BoxDecoration(
-                                            gradient: VidGradients.accent,
-                                            borderRadius: BorderRadius.circular(16),
-                                            boxShadow: [
-                                              BoxShadow(color: VidColors.accent.withValues(alpha: 0.32), blurRadius: 20, offset: const Offset(0, 8)),
-                                            ],
-                                          ),
-                                          child: Row(
-                                            mainAxisAlignment: MainAxisAlignment.center,
-                                            children: [
-                                              const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                pb != null && pb.positionMs > 5000 && !pb.played
-                                                    ? '继续播放 · ${formatClock(pb.positionMs)}'
-                                                    : '播放',
-                                                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
-                                              ),
-                                            ],
+                                      ),
+                                      const SizedBox(width: 10),
+                                      _RoundAction(
+                                        tvMode: tvMode,
+                                        icon: (pb?.played ?? false) ? Icons.visibility_rounded : Icons.visibility_outlined,
+                                        active: pb?.played ?? false,
+                                        tooltip: (pb?.played ?? false) ? '标记为未看' : '标记为已看',
+                                        onTap: () {
+                                          final nextPlayed = !(pb?.played ?? false);
+                                          state.markPlayed(live.id, nextPlayed);
+                                          _showCuveeHud(context, nextPlayed ? Icons.visibility_rounded : Icons.visibility_off_outlined, nextPlayed ? '标记为已观看' : '标记为未观看');
+                                        },
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: _Focusable(
+                                          tvMode: tvMode,
+                                          autofocus: true,
+                                          onTap: () async {
+                                            state.saveNow();
+                                            await _openPlayer(context, live);
+                                          },
+                                          child: Container(
+                                            height: 52,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF22334D),
+                                              borderRadius: BorderRadius.circular(99),
+                                              border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 0.9),
+                                              boxShadow: [
+                                                BoxShadow(color: VidColors.cuveeAccent.withValues(alpha: 0.24), blurRadius: 18, offset: const Offset(0, 6)),
+                                              ],
+                                            ),
+                                            child: Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                const Icon(Icons.play_arrow_rounded, color: VidColors.cuveeAccentBright, size: 28),
+                                                if (pb != null && pb.positionMs > 5000 && !pb.played) ...[
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    formatClock(pb.positionMs),
+                                                    style: const TextStyle(color: VidColors.cuveeAccentBright, fontSize: 14.5, fontWeight: FontWeight.w700),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _RoundAction(
-                                      tvMode: tvMode,
-                                      icon: (pb?.favorite ?? false) ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                      active: pb?.favorite ?? false,
-                                      tooltip: '收藏',
-                                      onTap: () => state.toggleFavorite(live.id),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _RoundAction(
-                                      tvMode: tvMode,
-                                      icon: (pb?.played ?? false) ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
-                                      active: pb?.played ?? false,
-                                      tooltip: (pb?.played ?? false) ? '标记为未看' : '标记为已看',
-                                      onTap: () => state.markPlayed(live.id, !(pb?.played ?? false)),
-                                    ),
-                                  ],
-                                ),
+                                    ],
+                                  )
+                                else
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 3,
+                                        child: _Focusable(
+                                          tvMode: tvMode,
+                                          autofocus: true,
+                                          onTap: () async {
+                                            state.saveNow();
+                                            await _openPlayer(context, live);
+                                          },
+                                          child: Container(
+                                            height: tvMode ? 56 : 52,
+                                            decoration: BoxDecoration(
+                                              gradient: VidGradients.accent,
+                                              borderRadius: BorderRadius.circular(16),
+                                              boxShadow: [
+                                                BoxShadow(color: VidColors.accent.withValues(alpha: 0.32), blurRadius: 20, offset: const Offset(0, 8)),
+                                              ],
+                                            ),
+                                            child: Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  pb != null && pb.positionMs > 5000 && !pb.played
+                                                      ? '继续播放 · ${formatClock(pb.positionMs)}'
+                                                      : '播放',
+                                                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      _RoundAction(
+                                        tvMode: tvMode,
+                                        icon: (pb?.favorite ?? false) ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                        active: pb?.favorite ?? false,
+                                        tooltip: '收藏',
+                                        onTap: () => state.toggleFavorite(live.id),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      _RoundAction(
+                                        tvMode: tvMode,
+                                        icon: (pb?.played ?? false) ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+                                        active: pb?.played ?? false,
+                                        tooltip: (pb?.played ?? false) ? '标记为未看' : '标记为已看',
+                                        onTap: () => state.markPlayed(live.id, !(pb?.played ?? false)),
+                                      ),
+                                    ],
+                                  ),
                                 if (pb != null && pb.progress > 0 && !pb.played) ...[
                                   const SizedBox(height: 12),
                                   ClipRRect(
@@ -311,7 +375,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                       value: pb.progress,
                                       minHeight: 4,
                                       backgroundColor: Colors.white.withValues(alpha: 0.14),
-                                      valueColor: const AlwaysStoppedAnimation(VidColors.accent),
+                                      valueColor: AlwaysStoppedAnimation(p.accent),
                                     ),
                                   ),
                                   const SizedBox(height: 6),
@@ -473,6 +537,7 @@ class _RoundAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
+    final activeFg = p.cuvee ? VidColors.cuveeAccentBright : VidColors.accentBright;
     return _Focusable(
       tvMode: tvMode,
       onTap: onTap,
@@ -483,14 +548,71 @@ class _RoundAction extends StatelessWidget {
           height: 52,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: active ? VidColors.accent.withValues(alpha: 0.2) : p.card,
-            border: Border.all(color: active ? VidColors.accent.withValues(alpha: 0.7) : p.stroke, width: 0.9),
+            color: active ? p.accent.withValues(alpha: 0.22) : (p.cuvee ? const Color(0xFF182436) : p.card),
+            border: Border.all(color: active ? p.accent.withValues(alpha: 0.72) : p.stroke, width: 0.9),
           ),
-          child: Icon(icon, color: active ? VidColors.accentBright : p.text, size: 23),
+          child: Icon(icon, color: active ? activeFg : p.text, size: 23),
         ),
       ),
     );
   }
+}
+
+OverlayEntry? _cuveeHudEntry;
+Timer? _cuveeHudTimer;
+
+/// Cuvee 风格屏幕中央毛玻璃 HUD 状态提示（收藏 / 已观看）
+void _showCuveeHud(BuildContext context, IconData icon, String label) {
+  final overlay = Overlay.maybeOf(context);
+  if (overlay == null) return;
+  _cuveeHudTimer?.cancel();
+  _cuveeHudEntry?.remove();
+  final entry = OverlayEntry(
+    builder: (_) => IgnorePointer(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.88, end: 1.0),
+            duration: const Duration(milliseconds: 220),
+            curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+            builder: (_, v, child) => Opacity(
+              opacity: ((v - 0.88) / 0.12).clamp(0.0, 1.0),
+              child: Transform.scale(scale: v, child: child),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+                  decoration: BoxDecoration(
+                    color: const Color(0xD6182436),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.9),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, color: Colors.white, size: 30),
+                      const SizedBox(height: 8),
+                      Text(label, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600, decoration: TextDecoration.none)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  _cuveeHudEntry = entry;
+  overlay.insert(entry);
+  _cuveeHudTimer = Timer(const Duration(milliseconds: 1200), () {
+    if (entry.mounted) entry.remove();
+    if (identical(_cuveeHudEntry, entry)) _cuveeHudEntry = null;
+  });
 }
 
 class _FocusableCircle extends StatelessWidget {

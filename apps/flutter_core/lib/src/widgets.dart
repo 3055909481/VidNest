@@ -12,6 +12,7 @@ import 'theme.dart';
 class VidPalette {
   final Color bg, card, cardHi, text, muted, stroke, accent;
   final bool dark;
+  final bool cuvee;
   const VidPalette({
     required this.bg,
     required this.card,
@@ -21,10 +22,26 @@ class VidPalette {
     required this.stroke,
     required this.accent,
     required this.dark,
+    this.cuvee = false,
   });
 
   factory VidPalette.of(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final isCuvee = dark && theme.colorScheme.primary == VidColors.cuveeAccent;
+    if (isCuvee) {
+      return const VidPalette(
+        bg: VidColors.cuveeBg,
+        card: VidColors.cuveeCard,
+        cardHi: VidColors.cuveeCardHi,
+        text: VidColors.text,
+        muted: VidColors.muted,
+        stroke: VidColors.stroke,
+        accent: VidColors.cuveeAccent,
+        dark: true,
+        cuvee: true,
+      );
+    }
     return dark
         ? const VidPalette(
             bg: VidColors.bg,
@@ -81,9 +98,12 @@ class AmbientBackground extends StatelessWidget {
               child: Container(
                 width: 380,
                 height: 380,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [Color(0x2610B9B0), Color(0x0010B9B0)]),
+                  gradient: RadialGradient(colors: [
+                    (p.cuvee ? VidColors.cuveeAccent : VidColors.accent).withValues(alpha: 0.15),
+                    (p.cuvee ? VidColors.cuveeAccent : VidColors.accent).withValues(alpha: 0.0),
+                  ]),
                 ),
               ),
             ),
