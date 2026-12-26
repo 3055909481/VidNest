@@ -728,7 +728,7 @@ String _fmtTvClock(int ms) {
 
 class _TvContinueCard extends StatelessWidget {
   final LibraryItem item;
-  final PlaybackRecord? playback;
+  final PlaybackEntry? playback;
   final VoidCallback onTap;
   final ValueChanged<String?> onFocusImage;
   const _TvContinueCard({required this.item, required this.playback, required this.onTap, required this.onFocusImage});
