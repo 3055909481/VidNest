@@ -3441,14 +3441,21 @@
 
 .cvd-scroll {
   position: relative; z-index: 5;
-  width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden;
+  width: 100%; height: 100%; overflow: hidden;
   scroll-behavior: smooth;
 }
-.cvd-stage {
-  min-height: 100vh;
-  display: flex; flex-direction: column; justify-content: flex-end;
-  padding: 80px clamp(32px, 4vw, 64px) 34px;
+.cvd-root.is-page2 .cvd-scroll {
+  overflow-y: auto; overflow-x: hidden;
+}
+.cvd-sheet {
+  width: 100%; min-height: 100vh;
+  padding: 72px clamp(32px, 4vw, 64px) 64px;
   box-sizing: border-box;
+  transform: translate3d(0, calc(100vh - 246px), 0);
+  transition: transform .42s cubic-bezier(.22, 1, .36, 1);
+}
+.cvd-root.is-page2 .cvd-sheet {
+  transform: translate3d(0, 0, 0);
 }
 .cvd-hero-bar {
   display: flex; align-items: flex-end; justify-content: space-between;
@@ -3546,10 +3553,16 @@
   background: rgba(92, 174, 255, .14); border-color: #5caeff; color: #fff; outline: none;
 }
 
-/* 下方内容区（季数 / 剧集 / 演员 / 同类推荐） */
+/* 下方内容区（季数 / 剧集 / 演员 / 同类推荐，首屏隐藏，下滑一下整页滑出） */
 .cvd-content {
-  padding: 8px clamp(32px, 4vw, 64px) 72px;
-  display: flex; flex-direction: column; gap: 28px;
+  margin-top: 26px;
+  display: flex; flex-direction: column; gap: 26px;
+  opacity: 0; pointer-events: none;
+  transition: opacity .28s ease;
+}
+.cvd-root.is-page2 .cvd-content {
+  opacity: 1; pointer-events: auto;
+  transition: opacity .34s ease .08s;
 }
 .cvd-section { display: flex; flex-direction: column; gap: 12px; }
 .cvd-sec-head { display: flex; align-items: center; justify-content: space-between; }

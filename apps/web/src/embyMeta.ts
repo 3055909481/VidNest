@@ -204,7 +204,7 @@ export function embyCastMembers(people: EmbyPerson[] | undefined, baseUrl: strin
     seen.add(name)
     const role = (p.Role || (p.Type === 'Director' ? '导演' : p.Type === 'Writer' ? '编剧' : '')).trim() || undefined
     const image = p.Id && p.PrimaryImageTag
-      ? `${cleanBase}/Items/${encodeURIComponent(p.Id)}/Images/Primary?tag=${encodeURIComponent(p.PrimaryImageTag)}&maxWidth=300&quality=85&api_key=${encodeURIComponent(token)}`
+      ? `${cleanBase}/Items/${encodeURIComponent(p.Id)}/Images/Primary?tag=${encodeURIComponent(p.PrimaryImageTag)}&maxWidth=480&quality=90&api_key=${encodeURIComponent(token)}`
       : undefined
     out.push({ name, ...(role ? { role } : {}), ...(image ? { image } : {}) })
     if (out.length >= 20) break

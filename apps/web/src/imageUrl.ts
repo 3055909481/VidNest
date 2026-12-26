@@ -10,7 +10,7 @@ function upgradeServerPrimary(url: string, maxWidth: number): string {
     const u = new URL(url)
     u.searchParams.delete('maxHeight')
     u.searchParams.set('maxWidth', String(maxWidth))
-    u.searchParams.set('quality', '90')
+    u.searchParams.set('quality', '92')
     return u.toString()
   } catch {
     return url
@@ -22,7 +22,7 @@ export function upgradePosterUrl(url: string | undefined | null): string {
   if (!u) return ''
   const tm = u.match(TMDB_SIZE_RE)
   if (tm) return `${tm[1]}w780${tm[2]}${tm[3] || ''}`
-  if (/^https?:\/\//i.test(u) && u.includes('/Images/Primary')) return upgradeServerPrimary(u, 780)
+  if (/^https?:\/\//i.test(u) && u.includes('/Images/Primary')) return upgradeServerPrimary(u, 900)
   return u
 }
 
@@ -41,36 +41,36 @@ export function rawServerBackdropUrl(url: string): string {
   }
 }
 
-/** 小尺寸宽图卡片（分类磁贴 / 继续观看卡）专用：限制最大 960px，避免原图 4K 解码成数十 MB 位图撑爆渲染进程内存 */
+/** 小尺寸宽图卡片（分类磁贴 / 继续观看卡）专用：限制最大 1280px 高清质量，兼顾高分屏锐度与内存安全 */
 export function upgradeCardBackdropUrl(url: string | undefined | null): string {
   const u = (url || '').trim()
   if (!u) return ''
   const tm = u.match(TMDB_SIZE_RE)
-  if (tm) return `${tm[1]}w780${tm[2]}${tm[3] || ''}`
+  if (tm) return `${tm[1]}w1280${tm[2]}${tm[3] || ''}`
   if (/^https?:\/\//i.test(u) && (u.includes('/Images/Backdrop') || u.includes('/Images/Primary'))) {
     try {
       const x = new URL(u)
       x.searchParams.delete('maxHeight')
-      x.searchParams.set('maxWidth', '960')
-      x.searchParams.set('quality', '85')
+      x.searchParams.set('maxWidth', '1280')
+      x.searchParams.set('quality', '92')
       return x.toString()
     } catch { return u }
   }
   return u
 }
 
-/** 首页海量横版海报卡片（显示宽 ~220px）专用：限制最大 480px，内存占用仅为 960px 的 1/4，防止 WebView2 解码数百张横图时崩溃 */
+/** 首页横版海报卡片（显示宽 ~256px，高分屏 2x 物理宽 ~512px）专用：800px / q92 保证锐利清晰，同时避免 4K 原图解码撑爆内存 */
 export function upgradeLandscapePosterUrl(url: string | undefined | null): string {
   const u = (url || '').trim()
   if (!u) return ''
   const tm = u.match(TMDB_SIZE_RE)
-  if (tm) return `${tm[1]}w500${tm[2]}${tm[3] || ''}`
+  if (tm) return `${tm[1]}w780${tm[2]}${tm[3] || ''}`
   if (/^https?:\/\//i.test(u) && (u.includes('/Images/Backdrop') || u.includes('/Images/Primary') || u.includes('/Images/Thumb'))) {
     try {
       const x = new URL(u)
       x.searchParams.delete('maxHeight')
-      x.searchParams.set('maxWidth', '480')
-      x.searchParams.set('quality', '80')
+      x.searchParams.set('maxWidth', '800')
+      x.searchParams.set('quality', '92')
       return x.toString()
     } catch { return u }
   }

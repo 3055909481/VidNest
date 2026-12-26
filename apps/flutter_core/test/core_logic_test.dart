@@ -207,7 +207,7 @@ void main() {
     });
 
     test('海报 / 播放地址 / 条目查询路径', () {
-      expect(MediaServerUrls.posterUrl(emby, 'tk', 'item1'), 'http://192.168.1.10:8096/Items/item1/Images/Primary?api_key=tk&maxHeight=440');
+      expect(MediaServerUrls.posterUrl(emby, 'tk', 'item1'), 'http://192.168.1.10:8096/Items/item1/Images/Primary?api_key=tk&maxWidth=900&quality=92');
       final item = LibraryItem(id: 'server:ms1:item1', sourceId: 'server:ms1', path: 'item1', name: 'a.mkv', title: 'A', mediaSourceId: 'ms-1');
       expect(MediaServerUrls.streamUrl(emby, 'tk', item),
           'http://192.168.1.10:8096/Videos/item1/stream?Static=true&api_key=tk&MediaSourceId=ms-1');

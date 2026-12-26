@@ -173,13 +173,13 @@ class MediaServerUrls {
     };
   }
 
-  static String posterUrl(MediaServer ms, String token, String itemId, {int maxHeight = 440}) {
+  static String posterUrl(MediaServer ms, String token, String itemId, {int maxWidth = 900}) {
     final root = base(ms);
     if (ms.kind == ServerKind.plex) {
       return '$root/Items/$itemId/Images/Primary?X-Plex-Token=${Uri.encodeQueryComponent(token)}';
     }
     return '$root/Items/${Uri.encodeComponent(itemId)}/Images/Primary'
-        '?api_key=${Uri.encodeQueryComponent(token)}&maxHeight=$maxHeight';
+        '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=$maxWidth&quality=92';
   }
 
   static String backdropUrl(MediaServer ms, String token, String itemId) {
@@ -187,8 +187,8 @@ class MediaServerUrls {
     if (ms.kind == ServerKind.plex) {
       return '$root/Items/$itemId/Images/Backdrop?X-Plex-Token=${Uri.encodeQueryComponent(token)}';
     }
-    return '$root/Items/${Uri.encodeComponent(itemId)}/Images/Backdrop'
-        '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280';
+    return '$root/Items/${Uri.encodeComponent(itemId)}/Images/Backdrop/0'
+        '?api_key=${Uri.encodeQueryComponent(token)}';
   }
 
   /// 直连播放地址：Emby/Jellyfin 用 /Videos/{id}/stream；Plex 用条目 path（Part key）
@@ -356,7 +356,7 @@ class MediaServerUrls {
       final pid = str(raw['Id']).trim();
       final imgTag = str(raw['PrimaryImageTag']).trim();
       final image = (pid.isNotEmpty && imgTag.isNotEmpty)
-          ? '$root/Items/${Uri.encodeComponent(pid)}/Images/Primary?tag=${Uri.encodeQueryComponent(imgTag)}&maxWidth=300&quality=85&api_key=${Uri.encodeQueryComponent(token)}'
+          ? '$root/Items/${Uri.encodeComponent(pid)}/Images/Primary?tag=${Uri.encodeQueryComponent(imgTag)}&maxWidth=480&quality=90&api_key=${Uri.encodeQueryComponent(token)}'
           : null;
       out.add(CastMember(name: name, role: role.isEmpty ? null : role, image: image));
       if (out.length >= 20) break;
@@ -401,16 +401,20 @@ class MediaServerUrls {
         ? '&tag=${Uri.encodeQueryComponent(seriesTag)}'
         : '';
     final primaryPoster = '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
-        '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=780&quality=90$posterTag';
-    // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop；都没有则回退高清竖版海报
+        '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=900&quality=92$posterTag';
+    // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop（直出原图+tag）；都没有则回退高清竖版海报
     final backdropId = hasBackdrop
         ? id
         : (hasParentBackdrop ? (parentBackdropId.isNotEmpty ? parentBackdropId : seriesId) : '');
+    final backdropTag = hasBackdrop
+        ? str(backdropTags.first)
+        : (hasParentBackdrop ? str(parentBackdropTags.first) : '');
+    final bdTagParam = backdropTag.isNotEmpty ? '&tag=${Uri.encodeQueryComponent(backdropTag)}' : '';
     final backdrop = backdropId.isNotEmpty
-        ? '$root/Items/${Uri.encodeComponent(backdropId)}/Images/Backdrop'
-            '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=2560&quality=90'
+        ? '$root/Items/${Uri.encodeComponent(backdropId)}/Images/Backdrop/0'
+            '?api_key=${Uri.encodeQueryComponent(token)}$bdTagParam'
         : '$root/Items/${Uri.encodeComponent(posterId)}/Images/Primary'
-            '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=1280&quality=90$posterTag';
+            '?api_key=${Uri.encodeQueryComponent(token)}&maxWidth=2560&quality=95$posterTag';
     // 服务端明确返回了 ImageTags 且无 Primary 图时，直接用宽图兜底，避免请求必 404 的 Images/Primary
     final imageTags = x['ImageTags'];
     final explicitNoPrimary = imageTags is Map &&

@@ -1122,12 +1122,14 @@ function mapEmbyItemToVideoFile(
   const ownBd = Array.isArray(x.BackdropImageTags) && x.BackdropImageTags.length > 0
   const parentBd = Array.isArray(x.ParentBackdropImageTags) && x.ParentBackdropImageTags.length > 0
   const backdropId = ownBd ? x.Id : (parentBd ? (x.ParentBackdropItemId || seriesId) : '')
+  const backdropTag = ownBd ? x.BackdropImageTags![0] : (parentBd ? x.ParentBackdropImageTags![0] : '')
+  const bdTagParam = backdropTag ? `&tag=${encodeURIComponent(backdropTag)}` : ''
   const baseUrl = serverBase(ms)
   const backdrop = backdropId
-    ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}`
-    : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90${tag}`
+    ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop/0?api_key=${encodeURIComponent(token)}${bdTagParam}`
+    : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=95${tag}`
   const explicitNoPoster = !!x.ImageTags && !x.ImageTags.Primary && !(isEp && x.SeriesPrimaryImageTag)
-  const primaryPoster = `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=780&quality=90${tag}`
+  const primaryPoster = `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=900&quality=92${tag}`
   return {
     // Series 占位条目标记为 series:<id>，进入详情页或播放时按需拉取真实单集
     path: isSeries ? `series:${x.Id}` : x.Id,
@@ -1146,7 +1148,7 @@ function mapEmbyItemToVideoFile(
     kind: isShow ? 'episode' : 'movie',
     seriesTitle: isShow ? (seriesName || undefined) : undefined,
     episodeTitle: isEp ? (x.Name || undefined) : undefined,
-    thumb: isEp ? `${baseUrl}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=960&quality=90` : undefined,
+    thumb: isEp ? `${baseUrl}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=960&quality=92` : undefined,
     showId: isShow ? (seriesId || seriesName || undefined) : undefined,
     season: isEp ? (x.ParentIndexNumber ?? 1) : (isSeries ? 1 : undefined),
     episode: isEp ? (x.IndexNumber ?? undefined) : (isSeries ? 0 : undefined),

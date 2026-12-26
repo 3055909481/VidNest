@@ -32,9 +32,6 @@ function fmtDurationShort(ms?: number): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`
 }
 
-function backdropOf(it: LibraryItem): string {
-  return upgradeBackdropUrl(it.backdrop || it.poster)
-}
 
 /** 单集 16:9 缩略图：thumb → backdrop → poster 逐级回退，全失败显示 VidHub 式深灰占位块 */
 export function EpisodeThumb({ ep }: { ep: LibraryItem }) {
@@ -81,21 +78,32 @@ export default function DetailView(props: {
   const [mediaTab, setMediaTab] = useState<'video' | 'audio' | 'sub'>('video')
   const [activeActor, setActiveActor] = useState<CastMember | null>(null)
   const [previewEp, setPreviewEp] = useState<LibraryItem | null>(null)
-  const [cuveeScrolled, setCuveeScrolled] = useState(false)
+  const [cuveePage, setCuveePage] = useState<0 | 1>(0)
   const [cuveeTip, setCuveeTip] = useState<{ icon: string; text: string } | null>(null)
   const [enriched, setEnriched] = useState<Partial<LibraryItem> | null>(null)
   const [fetchedEps, setFetchedEps] = useState<LibraryItem[]>([])
   const [epsLoading, setEpsLoading] = useState(false)
   const epTrackRef = useRef<HTMLDivElement | null>(null)
+  const cvdScrollRef = useRef<HTMLDivElement | null>(null)
+  const snapLockRef = useRef(0)
   const tipTimerRef = useRef<number | undefined>(undefined)
   const showCuveeTip = (text: string, icon = '♡') => {
     setCuveeTip({ icon, text })
     if (tipTimerRef.current) window.clearTimeout(tipTimerRef.current)
     tipTimerRef.current = window.setTimeout(() => setCuveeTip(null), 1800)
   }
+  const snapCuveePage = (next: 0 | 1) => {
+    const now = Date.now()
+    if (now - snapLockRef.current < 380) return
+    snapLockRef.current = now
+    setCuveePage(next)
+    if (next === 0 && cvdScrollRef.current) cvdScrollRef.current.scrollTop = 0
+  }
   useEffect(() => () => { if (tipTimerRef.current) window.clearTimeout(tipTimerRef.current) }, [])
   useEffect(() => {
     setPreviewEp(null)
+    setCuveePage(0)
+    if (cvdScrollRef.current) cvdScrollRef.current.scrollTop = 0
     setVersionOpen(false)
     setMediaInfoOpen(false)
     setActiveActor(null)
@@ -330,6 +338,30 @@ export default function DetailView(props: {
     return { movies, shows }
   }, [activeActor, items])
 
+  const heroBackdropUrl = useMemo(() => {
+    const own = (liveItem.backdrop || '').trim()
+    if (own && (!own.includes('/Images/Primary') || !isSameSeries)) return upgradeBackdropUrl(own)
+    const seriesBd = items.find((it) => isSameSeries(it, liveItem) && it.backdrop && it.backdrop.includes('/Images/Backdrop'))?.backdrop
+    return upgradeBackdropUrl(seriesBd || own || liveItem.poster)
+  }, [liveItem, items])
+
+  // Cuvee 详情页支持键盘上下键整页切换首屏 / 第二页
+  useEffect(() => {
+    if (!isCuvee) return
+    if (fullOverview || versionOpen || mediaInfoOpen || activeActor || allEpsOpen || more) return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === 'ArrowDown' || e.key === 'PageDown') && cuveePage === 0) {
+        e.preventDefault()
+        snapCuveePage(1)
+      } else if ((e.key === 'ArrowUp' || e.key === 'PageUp') && cuveePage === 1 && (cvdScrollRef.current?.scrollTop ?? 0) <= 2) {
+        e.preventDefault()
+        snapCuveePage(0)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isCuvee, cuveePage, fullOverview, versionOpen, mediaInfoOpen, activeActor, allEpsOpen, more])
+
   if (isCuvee) {
     const primaryPlayTarget = displayItem.path.startsWith('series:') && episodes.length ? episodes[0] : displayItem
     const pbPlay = playback[primaryPlayTarget.id]
@@ -337,9 +369,21 @@ export default function DetailView(props: {
       ? Math.floor(pbPlay.positionMs / 1000) : 0
     const versionSummary = [displayMi?.resolution || qualityTagOf(displayItem).short || q.short, displayBitrate, displayMi?.videoCodec, displayMi?.videoRange, displayMi?.audioCodec].filter(Boolean).join(' · ')
     const isShowItem = episodes.length > 0 || liveItem.kind === 'episode'
+    const hasModalOpen = fullOverview || versionOpen || mediaInfoOpen || !!activeActor || allEpsOpen || more
+    const handleCuveeWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+      if (hasModalOpen) return
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      if (cuveePage === 0 && e.deltaY > 8) {
+        e.preventDefault()
+        snapCuveePage(1)
+      } else if (cuveePage === 1 && e.deltaY < -8 && (cvdScrollRef.current?.scrollTop ?? 0) <= 2) {
+        e.preventDefault()
+        snapCuveePage(0)
+      }
+    }
     return (
-      <div className={`overlay detail-overlay vh-detail vd-root cvd-root${cuveeScrolled ? ' is-scrolled' : ''}`}>
-        <div className="cvd-backdrop" style={{ backgroundImage: `url(${backdropOf(liveItem)})` }} />
+      <div className={`overlay detail-overlay vh-detail vd-root cvd-root${cuveePage === 1 ? ' is-scrolled is-page2' : ''}`} onWheel={handleCuveeWheel}>
+        <div className="cvd-backdrop" style={{ backgroundImage: `url(${heroBackdropUrl})` }} />
         <div className="cvd-backdrop-scrim" aria-hidden="true" />
         <header className="cvd-topbar">
           <button type="button" className="cvd-back-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">‹</button>
@@ -347,8 +391,8 @@ export default function DetailView(props: {
           <span className="cvd-top-spacer" />
         </header>
 
-        <div className="cvd-scroll" onScroll={(e) => setCuveeScrolled(e.currentTarget.scrollTop > 60)}>
-          <section className="cvd-stage">
+        <div ref={cvdScrollRef} className="cvd-scroll">
+          <div className="cvd-sheet">
             <div className="cvd-hero-bar">
               <div className="cvd-info">
                 <h1 className="cvd-title">{displayTitle}</h1>
@@ -425,9 +469,8 @@ export default function DetailView(props: {
                 </button>
               </div>
             </div>
-          </section>
 
-          <div className="cvd-content">
+            <div className="cvd-content">
             {episodes.length > 0 && (
               <section className="cvd-section">
                 {seasons.length > 0 && (
@@ -514,6 +557,7 @@ export default function DetailView(props: {
                 </div>
               </section>
             )}
+            </div>
           </div>
         </div>
 
@@ -683,7 +727,7 @@ export default function DetailView(props: {
     <div className="overlay detail-overlay vh-detail vd-root">
       <div className="vh-detail-scroll vd-scroll">
         <div className="vh-detail-hero vd-hero">
-          <div className="vh-detail-bg vd-bg" style={{ backgroundImage: `url(${backdropOf(liveItem)})` }} />
+          <div className="vh-detail-bg vd-bg" style={{ backgroundImage: `url(${heroBackdropUrl})` }} />
           <div className="vd-scrim" aria-hidden="true" />
           <div className="vh-detail-top vd-top">
             <button type="button" className="vd-top-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">‹</button>

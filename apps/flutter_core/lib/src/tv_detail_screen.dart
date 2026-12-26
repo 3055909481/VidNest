@@ -308,7 +308,7 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
     if (ms != null && ms.kind != ServerKind.plex && ep.path.isNotEmpty) {
       final base = MediaServerUrls.base(ms);
       // 单集自身的 Primary 图在 Emby/Jellyfin 中即 16:9 单集缩略图（不同于 item.poster 的剧集竖版海报）
-      return '$base/Items/${Uri.encodeComponent(ep.path)}/Images/Primary?api_key=${Uri.encodeQueryComponent(ms.token ?? '')}&maxWidth=640&quality=85';
+      return '$base/Items/${Uri.encodeComponent(ep.path)}/Images/Primary?api_key=${Uri.encodeQueryComponent(ms.token ?? '')}&maxWidth=960&quality=92';
     }
     if ((ep.backdrop ?? '').isNotEmpty) return ep.backdrop;
     return ep.poster;
