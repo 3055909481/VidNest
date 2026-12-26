@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CastMember, ClientConfig, LibraryItem, MediaServer } from './config'
-import { fetchServerItemDetail, fetchServerSeriesEpisodes } from './connectors'
+import { fetchServerItemDetail, fetchServerPersonWorks, fetchServerSeriesEpisodes } from './connectors'
 import { upgradeBackdropUrl } from './imageUrl'
 import { PosterImg } from './PosterImg'
 import PopupMenu from './PopupMenu'
@@ -77,6 +77,9 @@ export default function DetailView(props: {
   const [mediaInfoOpen, setMediaInfoOpen] = useState(false)
   const [mediaTab, setMediaTab] = useState<'video' | 'audio' | 'sub'>('video')
   const [activeActor, setActiveActor] = useState<CastMember | null>(null)
+  const [actorBio, setActorBio] = useState('')
+  const [actorRemoteWorks, setActorRemoteWorks] = useState<LibraryItem[]>([])
+  const [actorLoading, setActorLoading] = useState(false)
   const [previewEp, setPreviewEp] = useState<LibraryItem | null>(null)
   const [cuveePage, setCuveePage] = useState<0 | 1>(0)
   const [cuveeTip, setCuveeTip] = useState<{ icon: string; text: string } | null>(null)
@@ -316,27 +319,64 @@ export default function DetailView(props: {
     : titleText
   const displayOverview = (displayItem.overview || overview || '').replace(/^「[^」]+·第\s*\d+\s*季·第\s*\d+\s*集」\s*/, '')
   const displaySubtitles = displayItem.subtitles?.length ? displayItem.subtitles : liveItem.subtitles
+  // 点击演员时从 Emby/Jellyfin 实时拉取演员简介与该演员参演的全部电影/剧集（不局限于已打开过的本地缓存）
+  useEffect(() => {
+    setActorBio('')
+    setActorRemoteWorks([])
+    setActorLoading(false)
+    if (!activeActor || !isServerItem(liveItem) || !servers?.length) return
+    const sid = serverIdOf(liveItem)
+    const ms = servers.find((m) => m.id === sid)
+    if (!ms?.token) return
+    let cancelled = false
+    setActorLoading(true)
+    void fetchServerPersonWorks(ms, ms.token, activeActor.name, activeActor.id)
+      .then((res) => {
+        if (cancelled || !res) return
+        if (res.overview) setActorBio(res.overview)
+        if (res.works.length) {
+          setActorRemoteWorks(res.works.map((v) => serverItemToLibraryItem(ms, v)))
+        }
+      })
+      .catch(() => { /* 失败时回退本地匹配 */ })
+      .finally(() => { if (!cancelled) setActorLoading(false) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeActor?.id, activeActor?.name, liveItem.sourceId])
+
   const actorWorks = useMemo(() => {
     if (!activeActor) return { movies: [] as LibraryItem[], shows: [] as LibraryItem[] }
     const target = activeActor.name.trim().toLowerCase()
-    const matched = items.filter((it) =>
+    const localMatched = items.filter((it) =>
       (it.cast || []).some((n) => n.trim().toLowerCase() === target)
       || (it.castMembers || []).some((c) => c.name.trim().toLowerCase() === target),
     )
+    const localById = new Map(items.map((it) => [it.id, it]))
+    const merged = [
+      ...actorRemoteWorks.map((w) => localById.get(w.id) || w),
+      ...localMatched,
+    ]
+    const seenMovie = new Set<string>()
     const seenShow = new Set<string>()
     const movies: LibraryItem[] = []
     const shows: LibraryItem[] = []
-    for (const it of matched) {
-      if (it.kind === 'movie') movies.push(it)
-      else {
-        const k = seriesTitleOf(it)
+    for (const it of merged) {
+      if (it.kind === 'movie') {
+        const k = `${it.title.trim().toLowerCase()}|${it.year || ''}`
+        if (seenMovie.has(k)) continue
+        seenMovie.add(k)
+        movies.push(it)
+      } else {
+        const k = seriesTitleOf(it).trim().toLowerCase()
         if (seenShow.has(k)) continue
         seenShow.add(k)
         shows.push(it)
       }
     }
+    movies.sort((a, b) => (b.year || 0) - (a.year || 0))
+    shows.sort((a, b) => (b.year || 0) - (a.year || 0))
     return { movies, shows }
-  }, [activeActor, items])
+  }, [activeActor, items, actorRemoteWorks])
 
   const heroBackdropUrl = useMemo(() => {
     const own = (liveItem.backdrop || '').trim()
@@ -656,19 +696,18 @@ export default function DetailView(props: {
 
         {activeActor && (
           <div className="cvd-actor-page" role="dialog" aria-modal="true">
-            <header className="cvd-topbar">
-              <button type="button" className="cvd-back-btn" onClick={() => setActiveActor(null)} aria-label="返回">‹</button>
-              <span className="cvd-top-title">{activeActor.name}</span>
-              <span className="cvd-top-spacer" />
-            </header>
             <div className="cvd-actor-body">
               <div className="cvd-actor-head">
+                <button type="button" className="cvd-back-btn cvd-actor-back" onClick={() => setActiveActor(null)} aria-label="返回">‹</button>
                 <CastAvatar member={activeActor} />
-                <div>
+                <div className="cvd-actor-meta">
                   <h2>{activeActor.name}</h2>
-                  {activeActor.role && <p>饰 {activeActor.role}</p>}
+                  <p>{actorBio || (activeActor.role ? `饰 ${activeActor.role}` : '')}</p>
                 </div>
               </div>
+              {actorLoading && actorWorks.movies.length === 0 && actorWorks.shows.length <= 1 && (
+                <div className="cvd-mi-empty">正在加载演员关联作品…</div>
+              )}
               {actorWorks.movies.length > 0 && (
                 <section className="cvd-section">
                   <div className="cvd-sec-head"><h3 className="cvd-sec-title">电影<span className="cvd-count-pill">{actorWorks.movies.length}</span></h3></div>

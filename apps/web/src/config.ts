@@ -54,6 +54,7 @@ export interface SubtitleTrack {
 }
 
 export interface CastMember {
+  id?: string
   name: string
   role?: string
   image?: string

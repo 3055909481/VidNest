@@ -206,7 +206,7 @@ export function embyCastMembers(people: EmbyPerson[] | undefined, baseUrl: strin
     const image = p.Id && p.PrimaryImageTag
       ? `${cleanBase}/Items/${encodeURIComponent(p.Id)}/Images/Primary?tag=${encodeURIComponent(p.PrimaryImageTag)}&maxWidth=480&quality=90&api_key=${encodeURIComponent(token)}`
       : undefined
-    out.push({ name, ...(role ? { role } : {}), ...(image ? { image } : {}) })
+    out.push({ ...(p.Id ? { id: p.Id } : {}), name, ...(role ? { role } : {}), ...(image ? { image } : {}) })
     if (out.length >= 20) break
   }
   return out

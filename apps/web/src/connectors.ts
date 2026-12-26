@@ -1247,6 +1247,84 @@ export async function fetchServerItemDetail(
   }
 }
 
+export interface ServerPersonWorks {
+  overview?: string
+  works: VideoFile[]
+}
+
+const serverPersonWorksCache = new Map<string, ServerPersonWorks>()
+
+/** 查询 Emby/Jellyfin 演员简介与该演员参演的全部电影/剧集（与 Cuvee 演员作品页一致） */
+export async function fetchServerPersonWorks(
+  ms: MediaServer,
+  token: string,
+  personName: string,
+  personId?: string,
+): Promise<ServerPersonWorks | null> {
+  const cleanName = (personName || '').trim()
+  const cleanId = (personId || '').trim()
+  if ((!cleanName && !cleanId) || !token || isPlex(ms) || isCustomAdapter(ms)) return null
+  const cacheKey = `${ms.id}:${cleanId || cleanName.toLowerCase()}`
+  const cached = serverPersonWorksCache.get(cacheKey)
+  if (cached) return cached
+  try {
+    const uid = await resolveEmbyUserId(ms, token)
+    const fetchBio = async (): Promise<string | undefined> => {
+      const bioUrls: string[] = []
+      if (cleanId) {
+        if (uid) bioUrls.push(`/Users/${encodeURIComponent(uid)}/Items/${encodeURIComponent(cleanId)}?Fields=Overview`)
+        bioUrls.push(`/Items?Ids=${encodeURIComponent(cleanId)}&Fields=Overview`)
+      }
+      if (cleanName) {
+        bioUrls.push(`/Persons/${encodeURIComponent(cleanName)}?Fields=Overview${uid ? `&UserId=${encodeURIComponent(uid)}` : ''}`)
+      }
+      for (const path of bioUrls) {
+        try {
+          const r = await serverCall(ms, path, token, { timeoutMs: 10_000 })
+          const j = r.json()
+          const ov = (Array.isArray(j?.Items) ? j.Items[0]?.Overview : j?.Overview) as string | undefined
+          if (ov && ov.trim()) return ov.trim()
+        } catch { /* 尝试下一个接口 */ }
+      }
+      return undefined
+    }
+    const fetchWorksBy = async (params: Record<string, string>): Promise<EmbyItem[]> => {
+      const qs = new URLSearchParams({
+        Recursive: 'true',
+        IncludeItemTypes: 'Movie,Series',
+        Fields: 'Overview,Genres,Tags,ImageTags,BackdropImageTags,ProductionYear,CommunityRating',
+        SortBy: 'PremiereDate,ProductionYear,SortName',
+        SortOrder: 'Descending',
+        Limit: '120',
+        ...params,
+      })
+      const candidates = uid
+        ? [`/Users/${encodeURIComponent(uid)}/Items?${qs.toString()}`, `/Items?${qs.toString()}`]
+        : [`/Items?${qs.toString()}`]
+      for (const path of candidates) {
+        try {
+          const r = await serverCall(ms, path, token, { timeoutMs: 15_000 })
+          const list = (r.json()?.Items ?? []) as EmbyItem[]
+          const filtered = list.filter((x) => x && x.Id && (x.Type === 'Movie' || x.Type === 'Series'))
+          if (filtered.length) return filtered
+        } catch { /* 尝试下一个兼容接口 */ }
+      }
+      return []
+    }
+    const [overview, byId] = await Promise.all([
+      fetchBio(),
+      cleanId ? fetchWorksBy({ PersonIds: cleanId }) : Promise.resolve([] as EmbyItem[]),
+    ])
+    const rawWorks = byId.length ? byId : (cleanName ? await fetchWorksBy({ Person: cleanName }) : [])
+    const works = rawWorks.map((x) => mapEmbyItemToVideoFile(ms, token, x))
+    const result: ServerPersonWorks = { ...(overview ? { overview } : {}), works }
+    serverPersonWorksCache.set(cacheKey, result)
+    return result
+  } catch {
+    return null
+  }
+}
+
 export function serverPlayUrl(ms: MediaServer, token: string, itemId: string): string {
   if (isCustomAdapter(ms)) return buildCustomStreamUrl(ms.adapter as CustomAdapterSpec, serverBase(ms), token, itemId)
   if (isPlex(ms)) return `${serverBase(ms)}${itemId.startsWith('/') ? '' : '/'}${itemId}?X-Plex-Token=${encodeURIComponent(token)}`
