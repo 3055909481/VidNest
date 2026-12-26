@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import LaunchSplash from './LaunchSplash'
 import PairPage from './PairPage'
 import { syncPlatformDataset } from './hooks/useLayoutMode'
 import './style.css'
@@ -19,6 +20,6 @@ const isPairPage = /^\/pair\/?$/.test(location.pathname)
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    {isPairPage ? <PairPage /> : <App />}
+    {isPairPage ? <PairPage /> : <LaunchSplash><App /></LaunchSplash>}
   </React.StrictMode>,
 )

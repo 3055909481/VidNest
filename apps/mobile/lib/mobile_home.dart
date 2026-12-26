@@ -11,6 +11,8 @@ class _HomeTab extends StatelessWidget {
   final ValueChanged<String?>? onAmbient;
   final ValueChanged<Color?>? onAmbientColor;
   final Color? ambientBase;
+  final String? sourceFilter;
+  final ValueChanged<String?>? onSourceFilterChanged;
   const _HomeTab({
     required this.state,
     required this.onOpenDetail,
@@ -20,17 +22,38 @@ class _HomeTab extends StatelessWidget {
     this.onAmbient,
     this.onAmbientColor,
     this.ambientBase,
+    this.sourceFilter,
+    this.onSourceFilterChanged,
   });
+
+  List<LibraryItem> _filterBySource(List<LibraryItem> list, String? filter) {
+    if (filter == null || filter.isEmpty) return list;
+    if (filter == 'files') return list.where((i) => !i.sourceId.startsWith('server:')).toList();
+    return list.where((i) => i.sourceId == filter).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
     final items = state.cfg.libraryIndex;
     final activeServers = state.cfg.mediaServers.where((m) => m.enabled).toList();
-    final visibleItems = activeServers.isEmpty && state.cfg.mediaServers.isNotEmpty
+    final hasFileSources = state.cfg.fileSources.isNotEmpty;
+    final hasAnySource = activeServers.isNotEmpty || hasFileSources;
+
+    // 校验已保存的筛选目标仍有效，失效则回退为全部来源
+    String? effectiveFilter = sourceFilter;
+    if (effectiveFilter != null && effectiveFilter.startsWith('server:')) {
+      final sid = effectiveFilter.substring(7);
+      if (!activeServers.any((m) => m.id == sid)) effectiveFilter = null;
+    } else if (effectiveFilter == 'files' && !hasFileSources) {
+      effectiveFilter = null;
+    }
+
+    final baseItems = activeServers.isEmpty && state.cfg.mediaServers.isNotEmpty && !hasFileSources
         ? const <LibraryItem>[]
         : items;
-    final continueList = continueWatching(state.cfg);
+    final visibleItems = _filterBySource(baseItems, effectiveFilter);
+    final continueList = _filterBySource(continueWatching(state.cfg), effectiveFilter);
     final width = MediaQuery.of(context).size.width;
     final cols = width >= 600 ? 4 : (width >= 420 ? 3 : 2);
     final browseItems = dedupeBrowseItems(visibleItems);
@@ -41,36 +64,61 @@ class _HomeTab extends StatelessWidget {
     final genreRows = buildCategoryRows(visibleItems, maxRows: 24);
 
     if (visibleItems.isEmpty) {
-      // 空库无标题栏、无搜索入口（搜索走发现页），仅避开状态栏
       return Column(
         children: [
-          SizedBox(height: MediaQuery.of(context).padding.top + 10),
+          SizedBox(height: MediaQuery.of(context).padding.top + 8),
+          if (hasAnySource && onSourceFilterChanged != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _MobileSourceSwitcherButton(
+                  servers: activeServers,
+                  hasFileSources: hasFileSources,
+                  sourceFilter: effectiveFilter,
+                  onSelected: onSourceFilterChanged!,
+                ),
+              ),
+            ),
           if (state.importing) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: _ImportBanner(state: state)),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.only(bottom: 120),
               child: VinEmptyState(
                 icon: Icons.auto_awesome_rounded,
-                title: '开始打造你的海报墙',
-                message: '添加 Emby / Jellyfin / Plex 影视服务器，或连接 WebDAV / AList 网盘。\n保存后自动读取媒体库，海报直接汇入这里。',
+                title: effectiveFilter != null ? '当前影音源暂无影片' : '开始打造你的海报墙',
+                message: effectiveFilter != null
+                    ? '点击左上角图标切换其他 Emby / 文件源，或前往服务器页面刷新媒体库。'
+                    : '添加 Emby / Jellyfin / Plex 影视服务器，或连接 WebDAV / AList 网盘。\n保存后自动读取媒体库，海报直接汇入这里。',
                 actions: [
-                  SizedBox(
-                    width: 260,
-                    child: VinPrimaryButton(
-                      label: '添加影视服务器',
-                      icon: Icons.dns_rounded,
-                      onTap: () => onAddServer(),
+                  if (effectiveFilter != null && onSourceFilterChanged != null)
+                    SizedBox(
+                      width: 260,
+                      child: VinPrimaryButton(
+                        label: '切换回全部来源',
+                        icon: Icons.layers_rounded,
+                        onTap: () => onSourceFilterChanged!(null),
+                      ),
+                    )
+                  else ...[
+                    SizedBox(
+                      width: 260,
+                      child: VinPrimaryButton(
+                        label: '添加影视服务器',
+                        icon: Icons.dns_rounded,
+                        onTap: () => onAddServer(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: 260,
-                    child: VinGhostButton(
-                      label: '添加网盘 / NAS',
-                      icon: Icons.folder_open_rounded,
-                      onTap: onAddStorage,
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: 260,
+                      child: VinGhostButton(
+                        label: '添加网盘 / NAS',
+                        icon: Icons.folder_open_rounded,
+                        onTap: onAddStorage,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -79,102 +127,294 @@ class _HomeTab extends StatelessWidget {
       );
     }
 
-    // Hero 出血到状态栏下：状态栏图标强制浅色，配顶部压暗保可读
+    // Hero 出血到状态栏下：状态栏图标强制浅色，配顶部悬浮影音源快捷切换图标
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (p.dark || heroItems.isNotEmpty) ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      child: RefreshIndicator(
-      color: VidColors.accent,
-      backgroundColor: p.card,
-      // Hero 出血到顶，下拉指示器避开状态栏与 header
-      displacement: MediaQuery.of(context).padding.top + 64,
-      onRefresh: () async {
-        for (final ms in activeServers) {
-          try {
-            await state.refreshServer(ms);
-          } catch (e) {
-            if (context.mounted) showVinToast(context, '刷新「${serverDisplayName(ms)}」失败：$e', error: true);
-          }
-        }
-      },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        slivers: [
-          // Hero 全幅出血到屏幕顶部，无标题栏、无搜索按钮（搜索走发现页）
-          if (heroItems.isNotEmpty)
-            SliverToBoxAdapter(
-              child: _HeroCarousel(
-                items: heroItems,
-                onTap: onOpenDetail,
-                onAmbient: onAmbient,
-                onAmbientColor: onAmbientColor,
-                ambientBase: ambientBase,
-              ),
-            ),
-          if (state.importing)
-            SliverToBoxAdapter(
-              child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _ImportBanner(state: state)),
-            ),
-          if (continueList.isNotEmpty) ...[
-            const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: VinSectionTitle('继续观看'))),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 150,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: continueList.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (context, i) {
-                    final it = continueList[i];
-                    final pb = state.cfg.playback[it.id];
-                    return _ContinueCard(item: it, progress: pb?.progress ?? 0, onTap: () => onOpenDetail(it));
-                  },
+      child: Stack(
+        children: [
+          RefreshIndicator(
+            color: VidColors.accent,
+            backgroundColor: p.card,
+            // Hero 出血到顶，下拉指示器避开状态栏与顶部切换栏
+            displacement: MediaQuery.of(context).padding.top + 64,
+            onRefresh: () async {
+              final targets = (effectiveFilter != null && effectiveFilter.startsWith('server:'))
+                  ? activeServers.where((m) => 'server:${m.id}' == effectiveFilter).toList()
+                  : activeServers;
+              for (final ms in targets) {
+                try {
+                  await state.refreshServer(ms);
+                } catch (e) {
+                  if (context.mounted) showVinToast(context, '刷新「${serverDisplayName(ms)}」失败：$e', error: true);
+                }
+              }
+            },
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              slivers: [
+                if (heroItems.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _HeroCarousel(
+                      items: heroItems,
+                      onTap: onOpenDetail,
+                      onAmbient: onAmbient,
+                      onAmbientColor: onAmbientColor,
+                      ambientBase: ambientBase,
+                    ),
+                  ),
+                if (state.importing)
+                  SliverToBoxAdapter(
+                    child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _ImportBanner(state: state)),
+                  ),
+                if (continueList.isNotEmpty) ...[
+                  const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: VinSectionTitle('继续观看'))),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 150,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: continueList.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 12),
+                        itemBuilder: (context, i) {
+                          final it = continueList[i];
+                          final pb = state.cfg.playback[it.id];
+                          return _ContinueCard(item: it, progress: pb?.progress ?? 0, onTap: () => onOpenDetail(it));
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+                for (final row in genreRows)
+                  SliverToBoxAdapter(
+                    child: _GenreRail(state: state, row: row, onOpenDetail: onOpenDetail),
+                  ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: VinSectionTitle(
+                      continueList.isNotEmpty ? '全部影片' : '最近添加',
+                      subtitle: '共 ${browseItems.length} 部',
+                      actionLabel: '搜索',
+                      onAction: onGoDiscover,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
-          for (final row in genreRows)
-            SliverToBoxAdapter(
-              child: _GenreRail(state: state, row: row, onOpenDetail: onOpenDetail),
-            ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: VinSectionTitle(
-                continueList.isNotEmpty ? '全部影片' : '最近添加',
-                subtitle: '共 ${browseItems.length} 部',
-                actionLabel: '搜索',
-                onAction: onGoDiscover,
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: cols,
-                mainAxisSpacing: 18,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.56,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, i) {
-                  final it = browseItems[i];
-                  final pb = state.cfg.playback[it.id];
-                  return PosterCard(
-                    item: it,
-                    heroTag: 'poster-${it.id}-grid',
-                    badge: (pb?.played ?? false) ? '已看' : (it.kind == 'episode' && it.episode != null ? 'S${it.season ?? 1}:E${it.episode}' : null),
-                    onTap: () => onOpenDetail(it),
-                  );
-                },
-                childCount: browseItems.length,
-              ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: 18,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.56,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) {
+                        final it = browseItems[i];
+                        final pb = state.cfg.playback[it.id];
+                        return PosterCard(
+                          item: it,
+                          heroTag: 'poster-${it.id}-grid',
+                          badge: (pb?.played ?? false) ? '已看' : (it.kind == 'episode' && it.episode != null ? 'S${it.season ?? 1}:E${it.episode}' : null),
+                          onTap: () => onOpenDetail(it),
+                        );
+                      },
+                      childCount: browseItems.length,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
+          // 顶部悬浮影音源快速切换图标栏（参考 Emby 顶栏：圆形服务器/文件源图标 + 名称，点击弹出下拉菜单一键切换）
+          if (hasAnySource && onSourceFilterChanged != null)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 8,
+              left: 16,
+              right: 16,
+              child: Row(
+                children: [
+                  Flexible(
+                    child: _MobileSourceSwitcherButton(
+                      servers: activeServers,
+                      hasFileSources: hasFileSources,
+                      sourceFilter: effectiveFilter,
+                      onSelected: onSourceFilterChanged!,
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// 手机端主页顶部左上角影音源切换按钮 + 下拉浮层菜单（支持全部来源 / Emby 等影视服务器 / 文件源）
+class _MobileSourceSwitcherButton extends StatelessWidget {
+  final List<MediaServer> servers;
+  final bool hasFileSources;
+  final String? sourceFilter;
+  final ValueChanged<String?> onSelected;
+  const _MobileSourceSwitcherButton({
+    required this.servers,
+    required this.hasFileSources,
+    required this.sourceFilter,
+    required this.onSelected,
+  });
+
+  MediaServer? get _currentServer {
+    if (sourceFilter == null || !sourceFilter!.startsWith('server:')) return null;
+    final id = sourceFilter!.substring(7);
+    for (final m in servers) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  String get _currentLabel {
+    if (sourceFilter == 'files') return '文件源';
+    final ms = _currentServer;
+    if (ms != null) return serverDisplayName(ms);
+    if (servers.length == 1 && !hasFileSources) return serverDisplayName(servers.first);
+    return '全部来源';
+  }
+
+  Widget _avatarFor(String? key, {MediaServer? server, double size = 28}) {
+    if (server != null) {
+      final sp = serverSpecOf(server.kind);
+      return ClipOval(
+        child: VinBrandIcon(
+          text: sp.brandText,
+          color: sp.brandColor,
+          size: size,
+          fontSize: size * 0.42,
+          iconUrl: server.icon,
+        ),
+      );
+    }
+    if (key == 'files') {
+      return Container(
+        width: size,
+        height: size,
+        decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF332810)),
+        child: Icon(Icons.folder_rounded, color: const Color(0xFFFFC107), size: size * 0.56),
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: VidColors.accent.withValues(alpha: 0.22)),
+      child: Icon(Icons.layers_rounded, color: VidColors.accentBright, size: size * 0.56),
+    );
+  }
+
+  Future<void> _openMenu(BuildContext context) async {
+    final ro = context.findRenderObject();
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (ro is! RenderBox || overlay is! RenderBox) return;
+    final pos = ro.localToGlobal(Offset.zero, ancestor: overlay);
+    final rect = Rect.fromLTWH(pos.dx, pos.dy + ro.size.height + 6, ro.size.width, 0);
+
+    const kAllSentinel = '__all__';
+    final entries = <({String value, String label, MediaServer? server})>[
+      (value: kAllSentinel, label: '全部来源', server: null),
+      for (final ms in servers) (value: 'server:${ms.id}', label: serverDisplayName(ms), server: ms),
+      if (hasFileSources) (value: 'files', label: '文件源', server: null),
+    ];
+
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+      color: const Color(0xF5181D26),
+      surfaceTintColor: Colors.transparent,
+      elevation: 16,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 0.8),
+      ),
+      constraints: const BoxConstraints(minWidth: 210, maxWidth: 270),
+      items: [
+        for (final e in entries)
+          PopupMenuItem<String>(
+            value: e.value,
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Builder(builder: (_) {
+              final selected = (e.value == kAllSentinel && (sourceFilter == null || sourceFilter!.isEmpty)) ||
+                  e.value == sourceFilter;
+              return Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    child: selected ? const Icon(Icons.check_rounded, color: VidColors.accentBright, size: 18) : null,
+                  ),
+                  const SizedBox(width: 6),
+                  _avatarFor(e.value == kAllSentinel ? null : e.value, server: e.server, size: 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      e.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected ? VidColors.accentBright : Colors.white,
+                        fontSize: 14.5,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+      ],
+    );
+
+    if (picked == null) return;
+    onSelected(picked == kAllSentinel ? null : picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeServer = _currentServer ?? (sourceFilter == null && servers.length == 1 && !hasFileSources ? servers.first : null);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openMenu(context),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(99),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(5, 4, 12, 4),
+            decoration: BoxDecoration(
+              color: const Color(0x99121620),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16), width: 0.8),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 12, offset: const Offset(0, 4))],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _avatarFor(sourceFilter, server: activeServer, size: 30),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _currentLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.1),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white.withValues(alpha: 0.78), size: 18),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

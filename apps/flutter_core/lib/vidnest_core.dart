@@ -12,6 +12,7 @@ export 'src/config_logic.dart';
 export 'src/detail_screen.dart';
 export 'src/home_sections.dart';
 export 'src/lan_discovery.dart';
+export 'src/launch_splash.dart';
 export 'src/login_page.dart';
 export 'src/media_utils.dart';
 export 'src/models.dart';

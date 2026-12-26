@@ -97,29 +97,9 @@ class _VidNestAppState extends State<VidNestApp> {
         controller: widget.state.updater,
         child: child ?? const SizedBox.shrink(),
       ),
-      home: _ready ? HomeShell(state: widget.state) : const _BootSplash(),
-    );
-  }
-}
-
-class _BootSplash extends StatelessWidget {
-  const _BootSplash();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: VidColors.bg,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _BrandMark(size: 64),
-            SizedBox(height: 18),
-            Text('VidRidge', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
-            SizedBox(height: 18),
-            SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2, color: VidColors.accent)),
-          ],
-        ),
+      home: VidLaunchShell(
+        ready: _ready,
+        builder: (_) => HomeShell(state: widget.state),
       ),
     );
   }
@@ -158,8 +138,30 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   String? _ambientUrl; // 当前轮播海报
   Color? _ambientBase; // 海报取色压暗后的整页底色（Hero 渐变终点与整页背景同色）
+  String? _sourceFilter; // null 全部来源 / 'files' 文件源 / 'server:<id>'
 
   VidNestAppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = state.storage.mobileSourceFilter;
+    if (saved == 'files' ||
+        (saved.startsWith('server:') && state.cfg.mediaServers.any((m) => 'server:${m.id}' == saved))) {
+      _sourceFilter = saved;
+    }
+  }
+
+  void _setSourceFilter(String? next) {
+    if (_sourceFilter == next) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _sourceFilter = next;
+      _ambientUrl = null;
+      _ambientBase = null;
+    });
+    unawaited(state.storage.setMobileSourceFilter(next));
+  }
 
   // 轮播滑动中逐帧插值的底色：直接赋值，与 Hero 渐变终点同帧同色，不出横条
   void _setAmbientColor(Color? color) {
@@ -246,6 +248,8 @@ class _HomeShellState extends State<HomeShell> {
                 onAmbient: _setAmbient,
                 onAmbientColor: _setAmbientColor,
                 ambientBase: _ambientBase,
+                sourceFilter: _sourceFilter,
+                onSourceFilterChanged: _setSourceFilter,
               ),
             ),
             _TabLiveBuilder(

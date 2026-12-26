@@ -15,6 +15,7 @@ import 'models.dart';
 const _kAuthUserKey = 'vidnest_auth_user';
 const _kTvSourceFilterKey = 'vidnest_tv_source_filter';
 const _kTvHomeFavKey = 'vidnest_tv_home_fav';
+const _kMobileSourceFilterKey = 'vidnest_mobile_source_filter';
 const _kLibraryFileName = 'library_index.json';
 const _kLibraryBrowseFileName = 'library_browse.json';
 const _kCoreConfigFileName = 'config_core.json';
@@ -404,6 +405,16 @@ class AppStorage {
   bool get tvHomeFav => kv.getString(_kTvHomeFavKey) == '1';
 
   Future<void> setTvHomeFav(bool value) => kv.setString(_kTvHomeFavKey, value ? '1' : '0');
+
+  String get mobileSourceFilter => kv.getString(_kMobileSourceFilterKey) ?? '';
+
+  Future<void> setMobileSourceFilter(String? value) async {
+    if (value == null || value.isEmpty) {
+      await kv.remove(_kMobileSourceFilterKey);
+    } else {
+      await kv.setString(_kMobileSourceFilterKey, value);
+    }
+  }
 }
 
 /// 打开默认本地持久化存储（Android 上 SharedPreferences + 应用内部 filesDir 大索引文件）

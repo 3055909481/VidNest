@@ -23,6 +23,7 @@ dependencies:
 
 flutter:
   assets:
+    - assets/brand_play.png
     - assets/brands/
 
 dev_dependencies:

@@ -274,29 +274,9 @@ class _VidNestTvAppState extends State<VidNestTvApp> {
         controller: widget.state.updater,
         child: child ?? const SizedBox.shrink(),
       ),
-      home: _ready ? TvShell(state: widget.state) : const _TvSplash(),
-    );
-  }
-}
-
-class _TvSplash extends StatelessWidget {
-  const _TvSplash();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: VidColors.bg,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('VidRidge', style: TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w800, letterSpacing: 1)),
-            SizedBox(height: 10),
-            Text('家庭影院', style: TextStyle(color: VidColors.muted, fontSize: 16, letterSpacing: 6)),
-            SizedBox(height: 26),
-            SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.6, color: kTvBrand)),
-          ],
-        ),
+      home: VidLaunchShell(
+        ready: _ready,
+        builder: (_) => TvShell(state: widget.state),
       ),
     );
   }
