@@ -200,7 +200,7 @@ export default function SettingsPage(props: {
         </div>
         <div className="block"><h3>外观与播放</h3>
           <label className="setting-line">主题<select value={p.theme} onChange={(e) => update((d) => { d.preferences.theme = e.target.value as typeof d.preferences.theme }, ['preferences'])}>
-            <option value="dark">深色</option><option value="light">浅色</option><option value="auto">跟随系统</option></select></label>
+            <option value="dark">深色（经典）</option><option value="cuvee">Cuvee 灵动</option><option value="light">浅色</option><option value="auto">跟随系统</option></select></label>
           <label className="setting-line">默认倍速<select value={p.rate} onChange={(e) => update((d) => { d.preferences.rate = Number(e.target.value) }, ['preferences'])}>
             {[0.75, 1, 1.25, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
           <label className="switch-line"><span>左右镜像布局（导航靠右、标题右下）</span><input type="checkbox" checked={!!p.mirrorLayout}

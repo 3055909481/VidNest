@@ -547,7 +547,7 @@ class Preferences {
   });
 
   factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
-        theme: ['auto', 'light', 'dark'].contains(str(j['theme'])) ? str(j['theme']) : 'dark',
+        theme: ['auto', 'light', 'dark', 'cuvee'].contains(str(j['theme'])) ? str(j['theme']) : 'dark',
         rate: asDouble(j['rate']) ?? 1,
         autoSkipIntro: asBool(j['autoSkipIntro'], true),
         backgroundStyle: str(j['backgroundStyle'], 'landscape'),

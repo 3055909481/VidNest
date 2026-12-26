@@ -119,7 +119,7 @@ export interface SectionPref {
 export interface Preferences {
   tmdbApiKey: string
   sections: SectionPref[]
-  theme: 'auto' | 'light' | 'dark'
+  theme: 'auto' | 'light' | 'dark' | 'cuvee'
   autoSkipIntro: boolean
   rate: number
   backgroundStyle: 'landscape' | 'portrait'

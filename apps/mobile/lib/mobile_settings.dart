@@ -114,7 +114,7 @@ class _SettingsTab extends StatelessWidget {
                   child: _SettingRow(
                     icon: Icons.dark_mode_outlined,
                     title: '外观',
-                    value: prefs.theme == 'auto' ? '跟随系统' : (prefs.theme == 'light' ? '浅色' : '深色'),
+                    value: prefs.theme == 'auto' ? '跟随系统' : (prefs.theme == 'cuvee' ? 'Cuvee 灵动' : (prefs.theme == 'light' ? '浅色' : '深色')),
                   ),
                 ),
                 VinSwitchRow(
@@ -338,7 +338,7 @@ class _SettingsTab extends StatelessWidget {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         final p = VidPalette.of(ctx);
-        final opts = [('auto', '跟随系统', Icons.brightness_auto_rounded), ('dark', '深色', Icons.dark_mode_rounded), ('light', '浅色', Icons.light_mode_rounded)];
+        final opts = [('auto', '跟随系统', Icons.brightness_auto_rounded), ('dark', '深色（经典）', Icons.dark_mode_rounded), ('cuvee', 'Cuvee 灵动', Icons.auto_awesome_rounded), ('light', '浅色', Icons.light_mode_rounded)];
         return _SheetFrame(
           title: '外观',
           child: Column(

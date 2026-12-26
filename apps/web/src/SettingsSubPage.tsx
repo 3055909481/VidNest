@@ -66,7 +66,7 @@ export default function SettingsSubPage(props: {
       { label: '显示更多评分', toggle: p.showMoreRatings !== false, onToggle: pref((d) => { d.preferences.showMoreRatings = d.preferences.showMoreRatings === false }) },
       { label: '媒体排序方式', value: '添加日期 ↓', onClick: say('媒体库按添加日期排序') },
       { label: '文件排序方式', value: '添加日期 ↓', onClick: say('文件按添加日期排序') },
-      { label: '外观', value: p.theme === 'auto' ? '自动' : p.theme === 'dark' ? '深色' : '浅色', onClick: pref((d) => { d.preferences.theme = d.preferences.theme === 'dark' ? 'light' : d.preferences.theme === 'light' ? 'auto' : 'dark' }) },
+      { label: '外观', value: p.theme === 'auto' ? '自动' : p.theme === 'cuvee' ? 'Cuvee 灵动' : p.theme === 'dark' ? '深色' : '浅色', onClick: pref((d) => { d.preferences.theme = d.preferences.theme === 'dark' ? 'cuvee' : d.preferences.theme === 'cuvee' ? 'light' : d.preferences.theme === 'light' ? 'auto' : 'dark' }) },
       { label: '在线影视数据语言', value: '自动', onClick: say('在线影视数据语言跟随 TMDB 结果') },
     ] })
     groups.push({ title: '下载', rows: [

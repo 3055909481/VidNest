@@ -58,22 +58,37 @@ ScrollableState? _verticalScrollableOf(BuildContext ctx) {
 
 const _smoothCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
-/// Cuvee 风格醒目双层焦点光环：冰蓝青外光晕 + 亮白内辉光，遥控器移动时一眼锁定焦点
-List<BoxShadow> tvFocusGlow({bool strong = false}) => [
-      BoxShadow(
-        color: const Color(0xFF60B8FF).withValues(alpha: strong ? 0.52 : 0.42),
-        blurRadius: strong ? 22 : 16,
-        spreadRadius: strong ? 1.2 : 0.6,
-      ),
-      BoxShadow(
-        color: kTvBrandBright.withValues(alpha: strong ? 0.34 : 0.24),
-        blurRadius: strong ? 12 : 9,
-      ),
-      BoxShadow(
-        color: Colors.white.withValues(alpha: strong ? 0.44 : 0.34),
-        blurRadius: 5,
-      ),
-    ];
+/// 是否启用「Cuvee 灵动」主题（由偏好设置 theme == 'cuvee' 同步驱动）
+bool _tvCuveeTheme = false;
+
+/// TV 端焦点光环：Cuvee 主题使用冰蓝+白光双层光环；经典主题使用翡翠绿外光晕
+List<BoxShadow> tvFocusGlow({bool strong = false}) => _tvCuveeTheme
+    ? [
+        BoxShadow(
+          color: const Color(0xFF60B8FF).withValues(alpha: strong ? 0.52 : 0.42),
+          blurRadius: strong ? 22 : 16,
+          spreadRadius: strong ? 1.2 : 0.6,
+        ),
+        BoxShadow(
+          color: kTvBrandBright.withValues(alpha: strong ? 0.34 : 0.24),
+          blurRadius: strong ? 12 : 9,
+        ),
+        BoxShadow(
+          color: Colors.white.withValues(alpha: strong ? 0.44 : 0.34),
+          blurRadius: 5,
+        ),
+      ]
+    : [
+        BoxShadow(
+          color: kTvBrandBright.withValues(alpha: strong ? 0.56 : 0.46),
+          blurRadius: strong ? 18 : 14,
+          spreadRadius: strong ? 1.0 : 0.5,
+        ),
+        BoxShadow(
+          color: Colors.white.withValues(alpha: strong ? 0.30 : 0.22),
+          blurRadius: 6,
+        ),
+      ];
 
 /// 顺滑纵向焦点跟随：焦点行平滑滑入视口中上舒适区（约 42% 位置），Hero 自动回顶，
 /// 消除以往触碰底边才突然大步跳动造成的顿挫感。
@@ -162,12 +177,15 @@ TraversalRequestFocusCallback _makeSmoothFocusRequest({
   };
 }
 
-/// Cuvee 电影感缩放淡入转场：进详情页/二级页时柔和放大淡入，返回时轻缩淡出
+/// 详情页/二级页转场：Cuvee 主题使用缩放+淡入，经典主题使用简洁淡入
 Route<T> _fade<T>(Widget page) => PageRouteBuilder<T>(
-      transitionDuration: const Duration(milliseconds: 280),
-      reverseTransitionDuration: const Duration(milliseconds: 210),
+      transitionDuration: Duration(milliseconds: _tvCuveeTheme ? 280 : 260),
+      reverseTransitionDuration: Duration(milliseconds: _tvCuveeTheme ? 210 : 180),
       pageBuilder: (_, __, ___) => page,
       transitionsBuilder: (_, anim, __, child) {
+        if (!_tvCuveeTheme) {
+          return FadeTransition(opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut), child: child);
+        }
         final curved = CurvedAnimation(parent: anim, curve: _smoothCurve, reverseCurve: Curves.easeInCubic);
         return FadeTransition(
           opacity: curved,
@@ -904,7 +922,16 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     final bodyTab = _tab == 4 ? _lastMainTab : _tab;
     return AnimatedBuilder(
       animation: state,
-      builder: (context, _) => FocusTraversalGroup(
+      builder: (context, _) {
+        _tvCuveeTheme = state.cfg.preferences.theme == 'cuvee';
+        final currentTabWidget = switch (bodyTab) {
+          0 => _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter),
+          1 => _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast),
+          2 => _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
+          3 => _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
+          _ => const SizedBox.shrink(),
+        };
+        return FocusTraversalGroup(
         policy: _traversalPolicy,
         child: PopScope(
           canPop: false,
@@ -939,28 +966,24 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
                             onKeyEvent: (node, e) => _onContentKey(e),
                             child: Padding(
                               padding: EdgeInsets.only(top: bodyTab == 0 ? 0 : 112),
-                              // Cuvee 风格标签页切换平滑淡入微缩过渡（低内存模式下缩短时长保帧率）
-                              child: AnimatedSwitcher(
-                                duration: Duration(milliseconds: state.cfg.preferences.lowMemoryMode ? 120 : 240),
-                                switchInCurve: _smoothCurve,
-                                switchOutCurve: Curves.easeIn,
-                                transitionBuilder: (child, anim) => FadeTransition(
-                                  opacity: anim,
-                                  child: state.cfg.preferences.lowMemoryMode
-                                      ? child
-                                      : ScaleTransition(scale: Tween<double>(begin: 0.985, end: 1.0).animate(anim), child: child),
-                                ),
-                                child: KeyedSubtree(
-                                  key: ValueKey('tv-tab-$bodyTab-${bodyTab == 0 ? _homeFav : ''}'),
-                                  child: switch (bodyTab) {
-                                    0 => _TvHomeTab(state: state, onOpenDetail: _openDetail, onAddServer: _openAddServer, onAddStorage: _openAddStorage, onAmbient: _setAmbient, ambientBase: _ambientBase, favOnly: _homeFav, sourceFilter: _sourceFilter),
-                                    1 => _TvSourcesTab(state: state, onAdd: _openAddStorage, onToast: _toast),
-                                    2 => _TvServersTab(state: state, onAdd: _openAddServer, onEdit: (ms) => _openAddServer(existing: ms), onToast: _toast),
-                                    3 => _TvDiscoverTab(state: state, onOpenDetail: _openDetail, onAmbient: _setAmbient),
-                                    _ => const SizedBox.shrink(),
-                                  },
-                                ),
-                              ),
+                              // Cuvee 主题下启用标签页平滑淡入微缩过渡（低内存模式缩短时长）；经典主题直接切换
+                              child: _tvCuveeTheme
+                                  ? AnimatedSwitcher(
+                                      duration: Duration(milliseconds: state.cfg.preferences.lowMemoryMode ? 120 : 240),
+                                      switchInCurve: _smoothCurve,
+                                      switchOutCurve: Curves.easeIn,
+                                      transitionBuilder: (child, anim) => FadeTransition(
+                                        opacity: anim,
+                                        child: state.cfg.preferences.lowMemoryMode
+                                            ? child
+                                            : ScaleTransition(scale: Tween<double>(begin: 0.985, end: 1.0).animate(anim), child: child),
+                                      ),
+                                      child: KeyedSubtree(
+                                        key: ValueKey('tv-tab-$bodyTab-${bodyTab == 0 ? _homeFav : ''}'),
+                                        child: currentTabWidget,
+                                      ),
+                                    )
+                                  : currentTabWidget,
                             ),
                           ),
                         ),
@@ -1019,7 +1042,8 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
           ),
           ),
         ),
-      ),
+      );
+      },
     );
   }
 

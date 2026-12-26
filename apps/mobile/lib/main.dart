@@ -23,11 +23,17 @@ Future<void> main() async {
 /// 应用版本：CI 构建时通过 `--dart-define=APP_VERSION=<tag>` 注入（如 1.26.5）；本地开发默认 dev
 const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
 
+/// 是否启用「Cuvee 灵动」主题（由偏好设置 theme == 'cuvee' 同步驱动）
+bool _mobileCuveeTheme = false;
+
 Route<T> fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
-      transitionDuration: const Duration(milliseconds: 280),
-      reverseTransitionDuration: const Duration(milliseconds: 200),
+      transitionDuration: Duration(milliseconds: _mobileCuveeTheme ? 280 : 260),
+      reverseTransitionDuration: Duration(milliseconds: _mobileCuveeTheme ? 200 : 190),
       pageBuilder: (_, __, ___) => page,
       transitionsBuilder: (_, anim, __, child) {
+        if (!_mobileCuveeTheme) {
+          return FadeTransition(opacity: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic), child: child);
+        }
         final curved = CurvedAnimation(parent: anim, curve: const Cubic(0.22, 1.0, 0.36, 1.0), reverseCurve: Curves.easeInCubic);
         return FadeTransition(
           opacity: curved,
@@ -65,6 +71,7 @@ class _VidNestAppState extends State<VidNestApp> {
   void initState() {
     super.initState();
     _theme = widget.state.cfg.preferences.theme;
+    _mobileCuveeTheme = _theme == 'cuvee';
     _ready = widget.state.ready;
     widget.state.addListener(_onStateChanged);
     widget.state.init();
@@ -76,6 +83,7 @@ class _VidNestAppState extends State<VidNestApp> {
     if (nextTheme != _theme || nextReady != _ready) {
       setState(() {
         _theme = nextTheme;
+        _mobileCuveeTheme = _theme == 'cuvee';
         _ready = nextReady;
       });
     }
@@ -96,7 +104,7 @@ class _VidNestAppState extends State<VidNestApp> {
       darkTheme: buildVidTheme(Brightness.dark),
       themeMode: _theme == 'light'
           ? ThemeMode.light
-          : _theme == 'dark'
+          : (_theme == 'dark' || _theme == 'cuvee')
               ? ThemeMode.dark
               : ThemeMode.system,
       builder: (context, child) => VinUpdateLayer(

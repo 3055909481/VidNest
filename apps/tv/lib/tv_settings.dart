@@ -496,6 +496,10 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
           _switchItem('始终记住播放速度', prefs.rememberRate, (p, v) => p.rememberRate = v, subtitle: '关闭后每次播放固定使用 1.0 倍速'),
           _switchItem('播放超过 95% 后自动标记为已观看', prefs.autoMarkPlayed, (p, v) => p.autoMarkPlayed = v),
           _section('通用'),
+          _optionItem('theme', '主题风格', prefs.theme == 'cuvee' ? 'Cuvee 灵动' : '经典深色', [
+            ['经典深色（默认）', 'dark'],
+            ['Cuvee 灵动（冰蓝光环与弹性动效）', 'cuvee'],
+          ], (v) => _apply((p) => p.theme = v), currentValue: prefs.theme == 'cuvee' ? 'cuvee' : 'dark'),
           _switchItem('隐藏剧透', prefs.hideSpoiler, (p, v) => p.hideSpoiler = v, subtitle: '开启后详情页简介需按 OK 手动展开'),
           _switchItem('显示评分角标', prefs.showRatingBadge, (p, v) => p.showRatingBadge = v),
           _switchItem('搜索页显示推荐观看', prefs.searchShowRecommend, (p, v) => p.searchShowRecommend = v),
