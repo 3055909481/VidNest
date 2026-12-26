@@ -144,9 +144,10 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                       ),
                     ),
                   ),
-                  AmbientScrim(base: widget.ambientBase ?? kTvPageBg),
                   Transform.scale(scaleX: widget.mirror ? -1 : 1, child: const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade))),
                   const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
+                  // AmbientScrim 必须在 leftShade/topShade 之上：确保底缘 alpha=1 的终点色与整页 ambientBase 完全一致，消除水平接缝线
+                  AmbientScrim(base: widget.ambientBase ?? kTvPageBg),
                   if (focused)
                     Positioned(
                       left: kTvPageX, right: kTvPageX, bottom: 14,

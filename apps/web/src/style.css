@@ -51,7 +51,7 @@ button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 a { color: var(--accent); }
 
-/* 全平台统一启动动画：纯黑背景居中弹性弹出品牌 Logo，主界面从右侧平滑滑入覆盖 */
+/* 全平台统一灵动启动动画：脉冲光环 + 弹性微旋 Logo + 字标上浮，主界面从右侧平滑滑入覆盖 */
 .vid-launch-root {
   position: relative;
   min-height: 100vh;
@@ -67,30 +67,86 @@ a { color: var(--accent); }
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  transition: opacity .48s cubic-bezier(.22, 1, .36, 1);
+  transition: opacity .5s cubic-bezier(.22, 1, .36, 1);
+}
+.vid-launch-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform .5s cubic-bezier(.22, 1, .36, 1), opacity .42s ease-out;
+  will-change: transform, opacity;
+}
+.vid-launch-icon-box {
+  position: relative;
+  width: clamp(128px, 26vmin, 184px);
+  height: clamp(128px, 26vmin, 184px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vid-launch-ring {
+  position: absolute;
+  width: clamp(92px, 19vmin, 136px);
+  height: clamp(92px, 19vmin, 136px);
+  border-radius: 50%;
+  border: 2.2px solid #16c7bc;
+  opacity: 0;
+  transform: scale(.65);
+  pointer-events: none;
+}
+.vid-launch-root[data-phase="intro"] .vid-launch-ring {
+  animation: vid-launch-ring-pulse .72s cubic-bezier(.22, 1, .36, 1) .06s both;
 }
 .vid-launch-logo-wrap {
-  width: clamp(96px, 22vmin, 148px);
-  height: clamp(96px, 22vmin, 148px);
+  width: clamp(92px, 19vmin, 136px);
+  height: clamp(92px, 19vmin, 136px);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  filter: drop-shadow(0 0 36px rgba(47, 214, 204, .28));
+  filter: drop-shadow(0 0 38px rgba(22, 199, 188, .36));
   opacity: 0;
-  transform: scale(.68);
-  transition: transform .52s cubic-bezier(.16, 1, .3, 1), opacity .44s ease-out;
+  transform: scale(.42) rotate(-12deg);
+  transition: transform .62s cubic-bezier(.34, 1.56, .64, 1), opacity .36s ease-out;
   will-change: transform, opacity;
 }
-.vid-launch-root[data-phase="intro"] .vid-launch-logo-wrap {
+.vid-launch-root[data-phase="intro"] .vid-launch-logo-wrap,
+.vid-launch-root[data-phase="reveal"] .vid-launch-logo-wrap {
   opacity: 1;
-  transform: scale(1);
+  transform: scale(1) rotate(0deg);
 }
 .vid-launch-logo {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+}
+.vid-launch-wordmark {
+  margin-top: 8px;
+  text-align: center;
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition: transform .52s cubic-bezier(.22, 1, .36, 1) .18s, opacity .48s ease-out .18s;
+  will-change: transform, opacity;
+}
+.vid-launch-root[data-phase="intro"] .vid-launch-wordmark,
+.vid-launch-root[data-phase="reveal"] .vid-launch-wordmark {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+.vid-launch-title {
+  color: #fff;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  line-height: 1.2;
+}
+.vid-launch-sub {
+  margin-top: 6px;
+  color: rgba(255, 255, 255, .56);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 3.4px;
 }
 .vid-launch-page {
   position: relative;
@@ -99,19 +155,23 @@ a { color: var(--accent); }
   background: var(--bg, #060708);
   transform: translate3d(100%, 0, 0);
   box-shadow: -12px 0 36px rgba(0, 0, 0, .68);
-  transition: transform .48s cubic-bezier(.22, 1, .36, 1);
+  transition: transform .5s cubic-bezier(.22, 1, .36, 1);
   will-change: transform;
 }
 .vid-launch-root[data-phase="reveal"] .vid-launch-page {
   transform: translate3d(0, 0, 0);
 }
-.vid-launch-root[data-phase="reveal"] .vid-launch-logo-wrap {
-  transform: scale(.84);
+.vid-launch-root[data-phase="reveal"] .vid-launch-stage {
+  transform: scale(.86);
   opacity: 0;
-  transition: transform .48s cubic-bezier(.22, 1, .36, 1), opacity .4s ease-out;
 }
 .vid-launch-root[data-phase="reveal"] .vid-launch-backdrop {
   opacity: 0;
+}
+@keyframes vid-launch-ring-pulse {
+  0% { opacity: 0; transform: scale(.65); }
+  24% { opacity: .62; }
+  100% { opacity: 0; transform: scale(2.15); }
 }
 
 .app-shell { min-height: 100vh; position: relative; }

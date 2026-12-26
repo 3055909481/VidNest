@@ -1078,12 +1078,14 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (cacheBooted) {
+      window.dispatchEvent(new Event('vidridge:ready'))
+    }
+  }, [cacheBooted])
+
   if (!cacheBooted) {
-    return (
-      <div className="app-shell boot-splash" aria-busy="true" aria-label="正在加载媒体库缓存">
-        <div className="boot-splash-logo">V</div>
-      </div>
-    )
+    return <div className="app-shell" style={{ background: '#000', minHeight: '100vh' }} aria-busy="true" />
   }
 
   return (

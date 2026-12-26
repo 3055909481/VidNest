@@ -758,8 +758,6 @@ class _HeroSlide extends StatelessWidget {
             const DecoratedBox(
               decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1B2333), Color(0xFF0E1118)])),
             ),
-          // 渐变终点与整页背景同为取色 base（浅色主题回退固定底色），无黑带
-          AmbientScrim(base: p.dark ? (ambientBase ?? p.bg) : p.bg, animate: false),
           // 顶部压暗：状态栏图标叠在海报上保可读
           const DecoratedBox(
             decoration: BoxDecoration(
@@ -771,6 +769,8 @@ class _HeroSlide extends StatelessWidget {
               ),
             ),
           ),
+          // 渐变终点与整页背景同为取色 base（置于压暗层之上并同步 900ms 过渡，底缘零接缝）
+          AmbientScrim(base: p.dark ? (ambientBase ?? p.bg) : p.bg),
           Positioned(
             left: 28,
             right: 28,
