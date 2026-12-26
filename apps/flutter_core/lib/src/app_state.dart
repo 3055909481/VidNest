@@ -1003,8 +1003,13 @@ class VidNestAppState extends ChangeNotifier {
   }
 
   Future<void> saveNow() async {
+    final pending = _saveTimer != null;
     _saveTimer?.cancel();
-    await _persist();
+    _saveTimer = null;
+    // 仅存在防抖待落盘的播放进度时才写盘；避免刚进应用立刻退出时无意义地等待磁盘 IO
+    if (pending) {
+      await _persist();
+    }
   }
 
   @override

@@ -1,6 +1,8 @@
-// 全平台统一启动动画（对齐参考录屏）：
-// 纯黑画布居中缩放渐入品牌 Logo，初始化就绪后主界面从右侧平滑滑入覆盖，Logo 同步微缩淡出；
-// 动画结束后自动卸载遮罩层，不占常驻渲染开销。
+// 全平台统一启动动画（Android / Android TV / Windows 桌面端完全一致）：
+// 1. 首帧绘制完成后启动 520ms 弹性浮现（scale 0.68 -> 1.0 + 淡入 + 柔和青绿光晕），绝不在黑屏期间空跑完动画；
+// 2. 初始化就绪后先在屏幕右侧预挂载主界面完成首帧布局，短暂驻留 120ms 后再执行 480ms 平滑右→左滑入覆盖，Logo 同步微缩淡出并卸载。
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
@@ -27,20 +29,22 @@ class _VidLaunchShellState extends State<VidLaunchShell> with TickerProviderStat
   late final Animation<double> _logoExitOpacity;
 
   bool _done = false;
-  bool _revealStarted = false;
+  bool _mountApp = false;
+  bool _revealScheduled = false;
+  Timer? _holdTimer;
 
   @override
   void initState() {
     super.initState();
-    _introCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 360));
-    _revealCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+    _introCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+    _revealCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
 
-    _introScale = Tween<double>(begin: 0.72, end: 1.0).animate(CurvedAnimation(parent: _introCtrl, curve: _kLaunchIntroCurve));
+    _introScale = Tween<double>(begin: 0.68, end: 1.0).animate(CurvedAnimation(parent: _introCtrl, curve: _kLaunchIntroCurve));
     _introOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(CurvedAnimation(parent: _introCtrl, curve: Curves.easeOut));
 
     _pageSlide = Tween<Offset>(begin: const Offset(1.0, 0.0), end: Offset.zero)
         .animate(CurvedAnimation(parent: _revealCtrl, curve: _kLaunchRevealCurve));
-    _logoExitScale = Tween<double>(begin: 1.0, end: 0.86)
+    _logoExitScale = Tween<double>(begin: 1.0, end: 0.84)
         .animate(CurvedAnimation(parent: _revealCtrl, curve: _kLaunchRevealCurve));
     _logoExitOpacity = Tween<double>(begin: 1.0, end: 0.0)
         .animate(CurvedAnimation(parent: _revealCtrl, curve: Curves.easeOut));
@@ -53,7 +57,10 @@ class _VidLaunchShellState extends State<VidLaunchShell> with TickerProviderStat
         setState(() => _done = true);
       }
     });
-    _introCtrl.forward();
+    // 等第一帧真正上屏后再启动入场动画，避免 TV / 低配机首帧初始化耗时把 520ms 动画直接吃掉导致“静态显示”
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _introCtrl.forward();
+    });
   }
 
   @override
@@ -65,15 +72,22 @@ class _VidLaunchShellState extends State<VidLaunchShell> with TickerProviderStat
   }
 
   void _tryReveal() {
-    if (_revealStarted || !mounted || !widget.ready) return;
+    if (_revealScheduled || !mounted || !widget.ready) return;
     if (_introCtrl.status != AnimationStatus.completed) return;
-    _revealStarted = true;
-    setState(() {});
-    _revealCtrl.forward();
+    _revealScheduled = true;
+    // 先把主界面预挂载到右侧屏幕外（Offset(1, 0)），等主界面完成首帧布局后再滑入，确保 60fps 丝滑无掉帧
+    setState(() => _mountApp = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _holdTimer = Timer(const Duration(milliseconds: 120), () {
+        if (mounted) _revealCtrl.forward();
+      });
+    });
   }
 
   @override
   void dispose() {
+    _holdTimer?.cancel();
     _introCtrl.dispose();
     _revealCtrl.dispose();
     super.dispose();
@@ -85,7 +99,6 @@ class _VidLaunchShellState extends State<VidLaunchShell> with TickerProviderStat
 
     final shortest = MediaQuery.sizeOf(context).shortestSide;
     final logoSize = (shortest * 0.28).clamp(96.0, 148.0);
-    final showApp = _revealStarted || widget.ready;
 
     return ColoredBox(
       color: Colors.black,
@@ -111,7 +124,7 @@ class _VidLaunchShellState extends State<VidLaunchShell> with TickerProviderStat
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: VidColors.accent.withValues(alpha: 0.24),
+                      color: VidColors.accent.withValues(alpha: 0.26),
                       blurRadius: logoSize * 0.55,
                       spreadRadius: 2,
                     ),
@@ -137,8 +150,8 @@ class _VidLaunchShellState extends State<VidLaunchShell> with TickerProviderStat
               ),
             ),
           ),
-          // 上层：主界面就绪后从右侧平滑滑入覆盖启动画面
-          if (showApp)
+          // 上层：主界面预挂载就绪后从右侧平滑滑入覆盖启动画面
+          if (_mountApp)
             SlideTransition(
               position: _pageSlide,
               child: DecoratedBox(

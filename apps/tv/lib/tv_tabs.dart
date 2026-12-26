@@ -659,7 +659,13 @@ class _TvHomeTabState extends State<_TvHomeTab> {
           ),
         ],
         for (final row in genreRows) ...[
-          SliverToBoxAdapter(child: _TvSectionTitle(row.name)),
+          SliverToBoxAdapter(
+            child: _TvSectionTitle(
+              row.name,
+              actionLabel: row.items.length > 14 ? '查看全部 ›' : null,
+              onAction: row.items.length > 14 ? () => _openBrowse(context, row.name, row.items, prefs.showRatingBadge) : null,
+            ),
+          ),
           SliverToBoxAdapter(
             child: SizedBox(
               height: 256,
@@ -669,9 +675,21 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: kTvPageX),
                 physics: const ClampingScrollPhysics(),
-                itemCount: row.items.length > 14 ? 14 : row.items.length,
+                itemCount: (row.items.length > 14 ? 14 : row.items.length) + (row.items.length > 14 ? 1 : 0),
                 separatorBuilder: (_, __) => const SizedBox(width: 16),
                 itemBuilder: (context, i) {
+                  final cap = row.items.length > 14 ? 14 : row.items.length;
+                  if (i >= cap) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: _TvSeeAllTile(
+                        count: row.items.length,
+                        width: 128,
+                        height: 192,
+                        onTap: () => _openBrowse(context, row.name, row.items, prefs.showRatingBadge),
+                      ),
+                    );
+                  }
                   final it = row.items[i];
                   // 上下各留 10dp 安全余量：聚焦放大 + 抬升 + 外光晕绝不被相邻行或视口裁切
                   return Padding(
@@ -694,17 +712,54 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                   style: TextStyle(color: VidColors.muted, fontSize: 14)),
             ),
           ),
-        const SliverToBoxAdapter(child: _TvSectionTitle('全部影片')),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(kTvPageX, 0, kTvPageX, 40),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: width >= 1300 ? 7 : 6, mainAxisSpacing: 20, crossAxisSpacing: 14, childAspectRatio: 0.53),
-            delegate: SliverChildBuilderDelegate(
-              (context, i) => TvPosterCard(item: deduped[i], onTap: () => onOpenDetail(deduped[i]), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge),
-              childCount: deduped.length,
+        if (deduped.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _TvSectionTitle(
+              '全部影片',
+              actionLabel: deduped.length > 14 ? '查看全部 ›' : null,
+              onAction: deduped.length > 14 ? () => _openBrowse(context, '全部影片', deduped, prefs.showRatingBadge) : null,
             ),
           ),
-        ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 36),
+              child: SizedBox(
+                height: 256,
+                child: ListView.separated(
+                  clipBehavior: Clip.none,
+                  cacheExtent: 260,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: kTvPageX),
+                  physics: const ClampingScrollPhysics(),
+                  itemCount: (deduped.length > 14 ? 14 : deduped.length) + (deduped.length > 14 ? 1 : 0),
+                  separatorBuilder: (_, __) => const SizedBox(width: 16),
+                  itemBuilder: (context, i) {
+                    final cap = deduped.length > 14 ? 14 : deduped.length;
+                    if (i >= cap) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: _TvSeeAllTile(
+                          count: deduped.length,
+                          width: 128,
+                          height: 192,
+                          onTap: () => _openBrowse(context, '全部影片', deduped, prefs.showRatingBadge),
+                        ),
+                      );
+                    }
+                    final it = deduped[i];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: SizedBox(
+                        width: 128,
+                        child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -759,7 +814,9 @@ class _TvSectionTitle extends StatelessWidget {
 class _TvSeeAllTile extends StatelessWidget {
   final int count;
   final VoidCallback onTap;
-  const _TvSeeAllTile({required this.count, required this.onTap});
+  final double width;
+  final double height;
+  const _TvSeeAllTile({required this.count, required this.onTap, this.width = 140, this.height = 118});
 
   @override
   Widget build(BuildContext context) {
@@ -771,14 +828,14 @@ class _TvSeeAllTile extends StatelessWidget {
         duration: const Duration(milliseconds: 220),
         curve: _smoothCurve,
         child: SizedBox(
-          width: 140,
+          width: width,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AnimatedContainer(
                 duration: const Duration(milliseconds: 220),
                 curve: _smoothCurve,
-                height: 118,
+                height: height,
                 transform: Matrix4.translationValues(0, focused ? -3 : 0, 0),
                 transformAlignment: Alignment.center,
                 decoration: BoxDecoration(

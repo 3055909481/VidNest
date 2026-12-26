@@ -29,9 +29,8 @@ Future<void> main() async {
     ..maximumSize = 220
     ..maximumSizeBytes = 64 << 20;
   final storage = await openAppStorage();
+  // 不再启动 1.5s 后抢占主线程预热 libmpv（避免刚进首页或立刻退出时卡死）；首次打开播放器时由 VidPlayerController.open 按需初始化
   runApp(VidNestTvApp(state: VidNestAppState(storage: storage, isTv: true)));
-  // libmpv 原生库体积大，加载耗时可达秒级：放到首帧渲染完成后再预热；用户若立即点开播放，播放器内部也会兜底初始化
-  Timer(const Duration(milliseconds: 1500), initVidPlayer);
 }
 
 bool _activateKey(LogicalKeyboardKey k) =>
@@ -740,7 +739,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     }
     // 1 = 确认退出；0 / null（取消、点遮罩、返回键）均留在应用内
     if (choice == 1 && mounted) {
-      await state.saveNow();
+      await state.saveNow().timeout(const Duration(milliseconds: 400), onTimeout: () {});
       if (mounted) SystemNavigator.pop();
     }
   }
@@ -861,15 +860,20 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
         bottom: 46,
         left: 0,
         right: 0,
-        child: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 13),
-            decoration: BoxDecoration(
-              color: const Color(0xE61C222D),
-              borderRadius: BorderRadius.circular(99),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        child: IgnorePointer(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 13),
+                decoration: BoxDecoration(
+                  color: const Color(0xE61C222D),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                ),
+                child: Text(msg, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, decoration: TextDecoration.none)),
+              ),
             ),
-            child: Text(msg, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
           ),
         ),
       ),

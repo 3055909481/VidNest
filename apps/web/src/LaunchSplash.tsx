@@ -1,16 +1,27 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
 /**
- * 全平台统一启动动画（对齐 Android / Android TV 端）：
- * 纯黑画布居中弹性浮现品牌播放图标，随后主界面从右侧平滑滑入覆盖，Logo 同步轻缩淡出并卸载。
+ * 全平台统一启动动画（与 Android / Android TV 端时长与曲线完全一致）：
+ * 首帧绘制完成后执行 520ms Logo 弹性浮现，驻留 120ms，再执行 480ms 主界面右→左滑入覆盖，Logo 同步微缩淡出并卸载。
  */
 export default function LaunchSplash({ children }: { children: ReactNode }) {
-  const [phase, setPhase] = useState<'intro' | 'reveal' | 'done'>('intro')
+  const [phase, setPhase] = useState<'init' | 'intro' | 'reveal' | 'done'>('init')
 
   useEffect(() => {
-    const tReveal = window.setTimeout(() => setPhase('reveal'), 360)
-    const tDone = window.setTimeout(() => setPhase('done'), 800)
+    let raf1 = 0
+    let raf2 = 0
+    let tReveal = 0
+    let tDone = 0
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setPhase('intro')
+        tReveal = window.setTimeout(() => setPhase('reveal'), 640)
+        tDone = window.setTimeout(() => setPhase('done'), 1140)
+      })
+    })
     return () => {
+      window.cancelAnimationFrame(raf1)
+      window.cancelAnimationFrame(raf2)
       window.clearTimeout(tReveal)
       window.clearTimeout(tDone)
     }

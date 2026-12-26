@@ -708,12 +708,15 @@ class _VinUpdateLayerState extends State<VinUpdateLayer> with WidgetsBindingObse
       left: tv ? 0 : 12,
       right: tv ? 0 : 12,
       bottom: tv ? 28 : 12,
-      child: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: tv ? 720 : 480),
-            child: card,
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: tv ? 720 : 480),
+              child: card,
+            ),
           ),
         ),
       ),
