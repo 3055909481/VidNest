@@ -518,6 +518,7 @@ class Preferences {
   bool srvHideWatchTime; // 隐藏观看时间
   bool srvHidePrivacy; // 隐藏隐私服务器
   String srvActiveServer; // 服务器卡片高亮的当前启用服务器 id（独立于桌面 Web 的首页来源过滤字段）
+  bool lowMemoryMode; // 低内存模式（老旧设备：海报内存上限 32MB、磁盘上限 40MB、并发 2 路）
 
   Preferences({
     this.theme = 'dark',
@@ -542,6 +543,7 @@ class Preferences {
     this.srvHideWatchTime = false,
     this.srvHidePrivacy = false,
     this.srvActiveServer = '',
+    this.lowMemoryMode = false,
   });
 
   factory Preferences.fromJson(Map<String, dynamic> j) => Preferences(
@@ -567,6 +569,7 @@ class Preferences {
         srvHideWatchTime: asBool(j['srvHideWatchTime'], false),
         srvHidePrivacy: asBool(j['srvHidePrivacy'], false),
         srvActiveServer: str(j['srvActiveServer'], ''),
+        lowMemoryMode: asBool(j['lowMemoryMode'], false),
       );
 
   Map<String, dynamic> toJson() => {
@@ -592,6 +595,7 @@ class Preferences {
         'srvHideWatchTime': srvHideWatchTime,
         'srvHidePrivacy': srvHidePrivacy,
         'srvActiveServer': srvActiveServer,
+        'lowMemoryMode': lowMemoryMode,
       };
 }
 

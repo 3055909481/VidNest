@@ -135,6 +135,9 @@ class VidNestAppState extends ChangeNotifier {
     final loaded = await storage.loadConfigProgressiveAsync();
     if (_disposed) return;
     cfg = loaded.config;
+    if (VinImageCache.enabled) {
+      VinImageCache.applyMemoryProfile(lowMemory: cfg.preferences.lowMemoryMode, isTv: isTv);
+    }
     _fullLibraryLoading = loaded.needsFullLibrary;
     final tokens = await storage.loadTokensAsync();
     if (_disposed) return;
@@ -853,7 +856,11 @@ class VidNestAppState extends ChangeNotifier {
 
   // ---------- 偏好 / 播放进度 ----------
   Future<void> updatePreferences(void Function(Preferences p) mutate) async {
+    final prevLowMem = cfg.preferences.lowMemoryMode;
     mutate(cfg.preferences);
+    if (cfg.preferences.lowMemoryMode != prevLowMem && VinImageCache.enabled) {
+      VinImageCache.applyMemoryProfile(lowMemory: cfg.preferences.lowMemoryMode, isTv: isTv);
+    }
     await _persist();
     notifyListeners();
     unawaited(_syncQuietly(['preferences']));

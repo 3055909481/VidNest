@@ -125,22 +125,34 @@ class _SettingsTab extends StatelessWidget {
                 ),
               ]),
 
-              _groupLabel(context, '数据'),
+              _groupLabel(context, '数据与存储'),
               VinListCard(children: [
                 _SettingRow(
                   icon: Icons.video_library_outlined,
                   title: '媒体库条目',
                   value: '${state.cfg.libraryIndex.length} 部',
                 ),
+                const _PosterCacheRow(),
+                VinSwitchRow(
+                  title: '低内存模式',
+                  subtitle: '老旧设备推荐：海报内存上限 32 MB、磁盘上限 40 MB、并发 2 路',
+                  value: prefs.lowMemoryMode,
+                  onChanged: (v) async {
+                    await state.updatePreferences((p) => p.lowMemoryMode = v);
+                    if (context.mounted) {
+                      showVinToast(context, v ? '已开启低内存模式（32MB 内存 / 40MB 磁盘）' : '已关闭低内存模式');
+                    }
+                  },
+                ),
                 _SettingRow(
                   icon: Icons.cleaning_services_outlined,
-                  title: '清理媒体库缓存',
-                  subtitle: '移除已导入的海报与条目，不影响服务器和网盘配置',
+                  title: '清理媒体库索引',
+                  subtitle: '清空已导入的影片列表，不影响服务器和网盘配置',
                   onTap: () async {
-                    final ok = await _confirm(context, '清理媒体库缓存？', '服务器与网盘配置会保留，重新连接即可再次读取。');
+                    final ok = await _confirm(context, '清理媒体库索引？', '服务器与网盘配置会保留，重新连接即可再次读取。');
                     if (!ok) return;
                     await state.clearCache();
-                    if (context.mounted) showVinToast(context, '已清理媒体库缓存');
+                    if (context.mounted) showVinToast(context, '已清理媒体库索引');
                   },
                 ),
               ]),
@@ -402,6 +414,65 @@ class _SettingRow extends StatelessWidget {
     );
     if (onTap == null) return row;
     return InkWell(onTap: onTap, child: row);
+  }
+}
+
+class _PosterCacheRow extends StatefulWidget {
+  const _PosterCacheRow();
+
+  @override
+  State<_PosterCacheRow> createState() => _PosterCacheRowState();
+}
+
+class _PosterCacheRowState extends State<_PosterCacheRow> {
+  String _label = '计算中...';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final st = await VinImageCache.stats();
+    if (!mounted) return;
+    setState(() => _label = '${VinImageCache.formatBytes(st.bytes)} · ${st.count} 张');
+  }
+
+  Future<void> _clear() async {
+    final p = VidPalette.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text('清理海报图片缓存？', style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w700)),
+        content: Text('当前占用 $_label，清理后下次浏览会重新缓存，不影响媒体库与服务器配置。',
+            style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('取消', style: TextStyle(color: p.muted))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认清理', style: TextStyle(color: VidColors.danger, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await VinImageCache.clearAll();
+    await _load();
+    if (mounted) showVinToast(context, '已清理海报图片缓存');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingRow(
+      icon: Icons.photo_library_outlined,
+      title: '海报图片缓存',
+      subtitle: '点击一键清理本地海报缓存，不影响媒体库',
+      value: _label,
+      onTap: _clear,
+    );
   }
 }
 

@@ -20,9 +20,12 @@ class _FetchJob {
 class VinImageCache {
   VinImageCache._();
 
-  static const int _maxConcurrent = 4;
-  static const int _maxCacheBytes = 100 * 1024 * 1024; // 100 MB（约可存 1500-2500 张海报）
-  static const int _trimTargetBytes = 75 * 1024 * 1024; // 清理目标 75 MB
+  static bool _lowMemoryMode = false;
+  static bool get lowMemoryMode => _lowMemoryMode;
+
+  static int get _maxConcurrent => _lowMemoryMode ? 2 : 4;
+  static int get _maxCacheBytes => _lowMemoryMode ? 40 * 1024 * 1024 : 100 * 1024 * 1024;
+  static int get _trimTargetBytes => _lowMemoryMode ? 30 * 1024 * 1024 : 75 * 1024 * 1024;
 
   static Directory? _cacheDir;
   static final Set<String> _diskIndex = <String>{};
@@ -45,6 +48,29 @@ class VinImageCache {
 
   /// 是否已启用本地磁盘缓存（测试环境未配置目录时返回 false，自动回退 Image.network）
   static bool get enabled => _cacheDir != null;
+
+  /// 按设备档位实时应用内存 / 磁盘 / 并发限制（低内存模式：32 MB 内存、40 MB 磁盘、2 路并发）
+  static void applyMemoryProfile({required bool lowMemory, bool isTv = false}) {
+    _lowMemoryMode = lowMemory;
+    if (_http != null) {
+      _http!.maxConnectionsPerHost = _maxConcurrent;
+    }
+    try {
+      final cache = PaintingBinding.instance.imageCache;
+      final targetBytes = lowMemory ? (32 << 20) : (isTv ? (64 << 20) : (80 << 20));
+      final targetCount = lowMemory ? 100 : (isTv ? 220 : 260);
+      cache.maximumSize = targetCount;
+      cache.maximumSizeBytes = targetBytes;
+      if (lowMemory && cache.currentSizeBytes > targetBytes) {
+        cache.clear();
+      }
+    } catch (_) {
+      // 非 Flutter Binding 环境（纯 Dart 单测）忽略
+    }
+    if (lowMemory && _cacheDir != null) {
+      unawaited(_trimCacheIfNeeded(_cacheDir!));
+    }
+  }
 
   /// 启动时由 openAppStorage() 调用，配置持久化缓存目录并异步预热目录索引
   static void configure(Directory dir) {
@@ -225,6 +251,60 @@ class VinImageCache {
     final key = _keyOf(url);
     _diskIndex.remove(key);
     unawaited(_fileForKey(key).delete().catchError((_) => _fileForKey(key)));
+  }
+
+  /// 统计本地海报磁盘缓存总大小与文件数量
+  static Future<({int bytes, int count})> stats() async {
+    final dir = _cacheDir;
+    if (dir == null) return (bytes: 0, count: 0);
+    try {
+      if (!await dir.exists()) return (bytes: 0, count: 0);
+      var bytes = 0;
+      var count = 0;
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.isNotEmpty ? entity.uri.pathSegments.last : '';
+        if (name.endsWith('.tmp')) continue;
+        try {
+          bytes += await entity.length();
+          count++;
+        } catch (_) {}
+      }
+      return (bytes: bytes, count: count);
+    } catch (_) {
+      return (bytes: 0, count: 0);
+    }
+  }
+
+  /// 格式化字节数为人类可读文本（如 18.4 MB）
+  static String formatBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  /// 一键清空本地海报磁盘缓存与解码内存缓存（不影响媒体库条目与服务器配置）
+  static Future<void> clearAll() async {
+    _diskIndex.clear();
+    final dir = _cacheDir;
+    if (dir != null) {
+      try {
+        if (await dir.exists()) {
+          await for (final entity in dir.list(followLinks: false)) {
+            if (entity is File) {
+              try {
+                await entity.delete();
+              } catch (_) {}
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
   }
 }
 

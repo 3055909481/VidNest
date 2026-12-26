@@ -120,6 +120,7 @@ class _TvSettingsPanel extends StatefulWidget {
 class _TvSettingsPanelState extends State<_TvSettingsPanel> {
   String _page = 'root'; // root | account | about
   String? _expanded;
+  String _posterCacheLabel = '计算中...';
   final FocusScopeNode _panelScope = FocusScopeNode(debugLabel: 'TvSettingsScope');
 
   VidNestAppState get state => widget.state;
@@ -128,6 +129,15 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
   void initState() {
     super.initState();
     _restorePanelFocus();
+    unawaited(_refreshPosterCacheStats());
+  }
+
+  Future<void> _refreshPosterCacheStats() async {
+    final st = await VinImageCache.stats();
+    if (!mounted) return;
+    setState(() {
+      _posterCacheLabel = '${VinImageCache.formatBytes(st.bytes)} · ${st.count} 张';
+    });
   }
 
   @override
@@ -514,19 +524,54 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
             ['8秒', '8'],
             ['10秒', '10'],
           ], (v) => _apply((p) => p.controlsHideSec = int.parse(v)), currentValue: '${prefs.controlsHideSec}'),
-          _section('数据与媒体库'),
+          _section('数据与存储'),
           _settingRow(title: '媒体库条目', value: '${state.cfg.libraryIndex.length} 部', subtitle: '服务器 ${state.cfg.mediaServers.length} 台 · 文件源 ${state.cfg.fileSources.length} 个'),
+          _settingRow(
+            title: '海报图片缓存',
+            subtitle: '点击一键清理本地海报缓存，不影响媒体库与服务器配置',
+            value: _posterCacheLabel,
+            arrow: true,
+            onTap: () async {
+              final choice = await showDialog<int>(
+                context: context,
+                builder: (_) => _TvDialog(
+                  title: '清理海报图片缓存？',
+                  subtitle: '当前占用 $_posterCacheLabel，清理后下次浏览会重新缓存',
+                  options: const [
+                    _TvDialogOption(icon: Icons.cleaning_services_outlined, label: '确认清理', danger: true),
+                    _TvDialogOption(icon: Icons.close_rounded, label: '取消'),
+                  ],
+                ),
+              );
+              if (choice == 0) {
+                await VinImageCache.clearAll();
+                await _refreshPosterCacheStats();
+                widget.onToast('已清理海报图片缓存');
+              }
+            },
+          ),
+          _settingRow(
+            title: '低内存模式（老旧盒子推荐）',
+            subtitle: '开启后海报内存上限降至 32 MB、磁盘上限 40 MB、并发 2 路',
+            value: prefs.lowMemoryMode ? '已开启' : '已关闭',
+            onTap: () async {
+              final next = !prefs.lowMemoryMode;
+              await _apply((p) => p.lowMemoryMode = next);
+              widget.onToast(next ? '低内存模式：已开启（32MB 内存 / 40MB 磁盘）' : '低内存模式：已关闭（标准模式）');
+              Future<void>.delayed(const Duration(milliseconds: 500), () { if (mounted) unawaited(_refreshPosterCacheStats()); });
+            },
+          ),
           _settingRow(title: '刷新全部影视库', subtitle: '重新扫描服务器与网盘文件源', arrow: true, onTap: widget.onRefresh),
           _settingRow(
-            title: '清理媒体库缓存',
-            subtitle: '保留服务器配置，移除已导入的海报',
+            title: '清理媒体库索引',
+            subtitle: '保留服务器配置，清空已导入的媒体库列表',
             arrow: true,
             onTap: () async {
               final choice = await showDialog<int>(
                 context: context,
                 builder: (_) => const _TvDialog(
-                  title: '清理媒体库缓存？',
-                  subtitle: '服务器与网盘配置会保留，重新连接即可再次读取',
+                  title: '清理媒体库索引？',
+                  subtitle: '服务器与网盘配置会保留，重新刷新即可再次读取',
                   options: [
                     _TvDialogOption(icon: Icons.cleaning_services_outlined, label: '确认清理', danger: true),
                     _TvDialogOption(icon: Icons.close_rounded, label: '取消'),
@@ -535,7 +580,7 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
               );
               if (choice == 0) {
                 await state.clearCache();
-                widget.onToast('已清理媒体库缓存');
+                widget.onToast('已清理媒体库索引');
               }
             },
           ),
