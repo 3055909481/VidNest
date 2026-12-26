@@ -1033,7 +1033,7 @@ export async function serverItems(
   }
 
   // 优先按 Movie,Series 拉取（大幅提速且兼容 Cuvee / 公益服反代）；若返回为空再回退 Movie,Episode
-  let rawItems = await fetchAllByTypes('Movie,Series', 'Path,MediaSources,Overview,Genres,Tags,ImageTags,ProductionYear')
+  let rawItems = await fetchAllByTypes('Movie,Series', 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags,ProductionYear')
   if (!rawItems.length) {
     rawItems = await fetchAllByTypes('Movie,Episode', 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags')
   }
@@ -1125,13 +1125,12 @@ export async function fetchServerSeriesEpisodes(
   const cleanId = seriesId.replace(/^series:/, '').trim()
   if (!cleanId || !token || isPlex(ms) || isCustomAdapter(ms)) return []
   const uid = await resolveEmbyUserId(ms, token)
-  const fields = 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags'
   const candidates: string[] = []
-  const qShows = new URLSearchParams({ Fields: fields })
+  const qShows = new URLSearchParams({ Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags' })
   if (uid) qShows.set('UserId', uid)
   candidates.push(`/Shows/${encodeURIComponent(cleanId)}/Episodes?${qShows.toString()}`)
   const qItems = new URLSearchParams({
-    ParentId: cleanId, Recursive: 'true', IncludeItemTypes: 'Episode', Fields: fields, Limit: '500',
+    ParentId: cleanId, Recursive: 'true', IncludeItemTypes: 'Episode', Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags', Limit: '500',
   })
   if (uid) candidates.push(`/Users/${encodeURIComponent(uid)}/Items?${qItems.toString()}`)
   candidates.push(`/Items?${qItems.toString()}`)
