@@ -82,7 +82,7 @@ export default function DetailView(props: {
   const [actorLoading, setActorLoading] = useState(false)
   const [previewEp, setPreviewEp] = useState<LibraryItem | null>(null)
   const [cuveePage, setCuveePage] = useState<0 | 1>(0)
-  const [cuveeTip, setCuveeTip] = useState<{ icon: string; text: string } | null>(null)
+  const [cuveeTip, setCuveeTip] = useState<{ icon: string; text: string; anchor: 'fav' | 'watched' } | null>(null)
   const [enriched, setEnriched] = useState<Partial<LibraryItem> | null>(null)
   const [fetchedEps, setFetchedEps] = useState<LibraryItem[]>([])
   const [epsLoading, setEpsLoading] = useState(false)
@@ -90,8 +90,8 @@ export default function DetailView(props: {
   const cvdScrollRef = useRef<HTMLDivElement | null>(null)
   const snapLockRef = useRef(0)
   const tipTimerRef = useRef<number | undefined>(undefined)
-  const showCuveeTip = (text: string, icon = '♡') => {
-    setCuveeTip({ icon, text })
+  const showCuveeTip = (text: string, icon = '♡', anchor: 'fav' | 'watched' = 'fav') => {
+    setCuveeTip({ icon, text, anchor })
     if (tipTimerRef.current) window.clearTimeout(tipTimerRef.current)
     tipTimerRef.current = window.setTimeout(() => setCuveeTip(null), 1800)
   }
@@ -421,8 +421,9 @@ export default function DetailView(props: {
         snapCuveePage(0)
       }
     }
+    const hasBlurModal = fullOverview || versionOpen
     return (
-      <div className={`overlay detail-overlay vh-detail vd-root cvd-root${cuveePage === 1 ? ' is-scrolled is-page2' : ''}`} onWheel={handleCuveeWheel}>
+      <div className={`overlay detail-overlay vh-detail vd-root cvd-root${cuveePage === 1 ? ' is-scrolled is-page2' : ''}${hasBlurModal ? ' is-modal-blur' : ''}`} onWheel={handleCuveeWheel}>
         {heroBackdropUrl && (
           <img className="cvd-backdrop" src={heroBackdropUrl} alt="" decoding="async" />
         )}
@@ -456,24 +457,34 @@ export default function DetailView(props: {
               </div>
 
               <div className="cvd-actions">
-                {cuveeTip && (
-                  <div className="cvd-tip-pill">
-                    <span className="cvd-tip-icon">{cuveeTip.icon}</span>
-                    <span>{cuveeTip.text}</span>
-                  </div>
-                )}
                 <div className="cvd-icon-row">
-                  <button type="button" className={`cvd-circle-btn${fav ? ' active' : ''}`} title={fav ? '取消收藏' : '加入收藏'} aria-label="收藏"
-                    onClick={() => { onFavorite(); showCuveeTip(fav ? '已取消收藏' : '已加入收藏', fav ? '♡' : '♥') }}>
-                    {fav ? '♥' : '♡'}
-                  </button>
-                  <button type="button" className={`cvd-circle-btn${played ? ' active' : ''}`} title={played ? '标记为未观看' : '标记为已观看'} aria-label="已观看"
-                    onClick={() => { onMark?.(!played); showCuveeTip(played ? '已标记为未观看' : '已标记为已观看', '✓') }}>
-                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
-                      <circle cx="12" cy="12" r="3" />
-                    </svg>
-                  </button>
+                  <div className="cvd-icon-slot">
+                    {cuveeTip?.anchor === 'fav' && (
+                      <div className="cvd-tip-pill">
+                        <span className="cvd-tip-icon">{cuveeTip.icon}</span>
+                        <span>{cuveeTip.text}</span>
+                      </div>
+                    )}
+                    <button type="button" className={`cvd-circle-btn${fav ? ' active' : ''}`} title={fav ? '从收藏中移除' : '加入收藏'} aria-label="收藏"
+                      onClick={() => { onFavorite(); showCuveeTip(fav ? '已从收藏中移除' : '已加入收藏', fav ? '♡' : '♥', 'fav') }}>
+                      {fav ? '♥' : '♡'}
+                    </button>
+                  </div>
+                  <div className="cvd-icon-slot">
+                    {cuveeTip?.anchor === 'watched' && (
+                      <div className="cvd-tip-pill">
+                        <span className="cvd-tip-icon">{cuveeTip.icon}</span>
+                        <span>{cuveeTip.text}</span>
+                      </div>
+                    )}
+                    <button type="button" className={`cvd-circle-btn${played ? ' active' : ''}`} title={played ? '标记为未观看' : '标记为已观看'} aria-label="已观看"
+                      onClick={() => { onMark?.(!played); showCuveeTip(played ? '已标记为未观看' : '已标记为已观看', played ? '◌' : '✓', 'watched') }}>
+                      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                    </button>
+                  </div>
                   <button type="button" className="cvd-circle-btn" title="选择版本" aria-label="选择版本"
                     onClick={() => setVersionOpen(true)}>
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -489,10 +500,10 @@ export default function DetailView(props: {
                     {more && <>
                       <div className="vd-menu-catch" onClick={() => setMore(false)} />
                       <div className="cvd-more-menu" role="menu">
-                        <button type="button" onClick={() => { setMore(false); onFavorite(); showCuveeTip(fav ? '已取消收藏' : '已加入收藏', fav ? '♡' : '♥') }}>
+                        <button type="button" onClick={() => { setMore(false); onFavorite(); showCuveeTip(fav ? '已从收藏中移除' : '已加入收藏', fav ? '♡' : '♥', 'fav') }}>
                           <span>{fav ? '♥' : '♡'}</span><span>{fav ? '取消收藏' : (isShowItem ? '收藏本剧' : '收藏本片')}</span>
                         </button>
-                        <button type="button" onClick={() => { setMore(false); onMark?.(!played); showCuveeTip(played ? '已标记为未观看' : '已标记为已观看', '✓') }}>
+                        <button type="button" onClick={() => { setMore(false); onMark?.(!played); showCuveeTip(played ? '已标记为未观看' : '已标记为已观看', played ? '◌' : '✓', 'watched') }}>
                           <span>👁</span><span>{played ? (isShowItem ? '将本剧标记为未观看' : '标记为未观看') : (isShowItem ? '将本剧标记为已观看' : '标记为已观看')}</span>
                         </button>
                         <button type="button" onClick={() => { setMore(false); setMediaTab('video'); setMediaInfoOpen(true) }}>
@@ -624,15 +635,24 @@ export default function DetailView(props: {
                 {variants.map((v) => {
                   const vmi = v.mediaInfo
                   const vq = qualityTagOf(v).short
-                  const mainLine = [vmi?.resolution || vq || '默认版本', fmtBitrate(vmi?.bitrate), vmi?.videoCodec, vmi?.videoRange, vmi?.audioCodec].filter(Boolean).join(' · ')
-                  const subParts = [vmi?.container?.toUpperCase(), fmtSize(v.size) !== '—' ? fmtSize(v.size) : '', v.name].filter(Boolean)
+                  const vBr = fmtBitrate(vmi?.bitrate)
+                  const vRes = vmi?.resolution || vq || '默认版本'
+                  const headLeft = vBr ? `${vRes} / ${vBr}` : vRes
+                  const headRight = [vmi?.videoCodec, vmi?.videoRange, vmi?.audioCodec].filter(Boolean).join(' · ')
+                  const mainLine = headRight ? `${headLeft}, ${headRight}` : headLeft
+                  const vBadges = [vmi?.resolution || vq, vmi?.videoRange, vmi?.audioCodec, vmi?.container?.toUpperCase()].filter(Boolean) as string[]
+                  const vSize = fmtSize(v.size)
+                  const subMeta = [vSize !== '—' ? vSize : '', vBr].filter(Boolean).join(' · ')
                   const active = v.id === liveItem.id
                   return (
                     <button type="button" key={v.id} className={`cvd-version-item${active ? ' active' : ''}`}
                       onClick={() => { setVersionOpen(false); if (!active) onOpen(v) }}>
                       <div className="cvd-version-text">
                         <strong>{mainLine}</strong>
-                        <small>{subParts.join(' · ')}</small>
+                        <div className="cvd-version-sub">
+                          {vBadges.slice(0, 4).map((b) => <span key={b} className="cvd-version-badge">{b}</span>)}
+                          {subMeta && <small>{subMeta}</small>}
+                        </div>
                       </div>
                       {active && <span className="cvd-version-check">✓</span>}
                     </button>
@@ -659,7 +679,7 @@ export default function DetailView(props: {
               <div className="cvd-mi-right">
                 <div className="cvd-mi-tabs">
                   <button type="button" className={mediaTab === 'video' ? 'active' : ''} onClick={() => setMediaTab('video')}>视频</button>
-                  <button type="button" className={mediaTab === 'audio' ? 'active' : ''} onClick={() => setMediaTab('audio')}>音频</button>
+                  <button type="button" className={mediaTab === 'audio' ? 'active' : ''} onClick={() => setMediaTab('audio')}>音轨</button>
                   <button type="button" className={mediaTab === 'sub' ? 'active' : ''} onClick={() => setMediaTab('sub')}>字幕</button>
                 </div>
                 {mediaTab === 'video' && (
