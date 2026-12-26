@@ -308,7 +308,7 @@ export default function DetailView(props: {
   const displayDuration = fmtDurationShort(displayMi?.durationMs || playback[displayItem.id]?.durationMs || liveItem.mediaInfo?.durationMs)
   const displayYear = displayItem.year || liveItem.year
   const displayYearDur = [displayYear ? String(displayYear) : '', displayDuration].filter(Boolean).join(' • ')
-  const displayRating = displayItem.rating || liveItem.rating
+  const displayRating = liveItem.rating || displayItem.rating
   const displayGenres = (displayItem.genres?.length ? displayItem.genres : genres).slice(0, 4)
   const displayBadges = useMemo(() => {
     const b = mediaBadgesOf(displayItem)
@@ -423,7 +423,9 @@ export default function DetailView(props: {
     }
     return (
       <div className={`overlay detail-overlay vh-detail vd-root cvd-root${cuveePage === 1 ? ' is-scrolled is-page2' : ''}`} onWheel={handleCuveeWheel}>
-        <div className="cvd-backdrop" style={{ backgroundImage: `url(${heroBackdropUrl})` }} />
+        {heroBackdropUrl && (
+          <img className="cvd-backdrop" src={heroBackdropUrl} alt="" decoding="async" />
+        )}
         <div className="cvd-backdrop-scrim" aria-hidden="true" />
         <header className="cvd-topbar">
           <button type="button" className="cvd-back-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">‹</button>

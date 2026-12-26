@@ -30,6 +30,7 @@ export function upgradePosterUrl(url: string | undefined | null): string {
 export function rawServerBackdropUrl(url: string): string {
   try {
     const u = new URL(url)
+    if (/\/Images\/Backdrop$/i.test(u.pathname)) u.pathname = `${u.pathname}/0`
     u.searchParams.delete('maxWidth')
     u.searchParams.delete('maxHeight')
     u.searchParams.delete('width')

@@ -3398,26 +3398,29 @@
    ========================================================================== */
 .cvd-root {
   position: fixed; inset: 0; z-index: 60;
-  background: #0d131a; color: #f1f5f9;
+  background: #000; color: #f1f5f9;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
   overflow: hidden;
 }
 .cvd-backdrop {
   position: fixed; inset: 0; z-index: 0;
-  background-size: cover; background-position: center 20%; background-repeat: no-repeat;
+  width: 100%; height: 100%;
+  object-fit: cover; object-position: center 20%;
+  display: block; pointer-events: none; user-select: none;
   transition: filter .38s var(--cuvee-ease, ease), opacity .38s var(--cuvee-ease, ease), transform .45s var(--cuvee-ease, ease);
 }
 .cvd-root.is-scrolled .cvd-backdrop {
-  filter: blur(22px) brightness(.42);
+  filter: blur(24px) brightness(.44);
   transform: scale(1.06);
 }
 .cvd-backdrop-scrim {
   position: fixed; inset: 0; z-index: 1; pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(13, 19, 26, .48) 0%, rgba(13, 19, 26, 0) 20%, rgba(13, 19, 26, .12) 56%, rgba(13, 19, 26, .88) 84%, #0d131a 100%);
+    linear-gradient(180deg, rgba(0, 0, 0, .28) 0%, transparent 12%, transparent 66%, rgba(0, 0, 0, .54) 84%, rgba(0, 0, 0, .92) 100%);
   transition: background .35s ease;
 }
 .cvd-root.is-scrolled .cvd-backdrop-scrim {
-  background: rgba(13, 19, 26, .82);
+  background: rgba(10, 14, 20, .78);
 }
 
 .cvd-topbar {
