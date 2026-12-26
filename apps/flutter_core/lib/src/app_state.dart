@@ -51,6 +51,8 @@ class VidNestAppState extends ChangeNotifier {
   Completer<void>? _sessionRetryWaiter;
   Future<void>? _initFuture;
   bool _disposed = false;
+  bool _fullLibraryLoading = false;
+  int _libraryMutationEpoch = 0;
 
   // 大媒体库（10w+ 集）内存索引缓存：仅在 libraryIndex 身份或长度变化时重建一次，避免 TV 遥控器移动焦点时反复 O(N) 扫描
   int? _cacheSig;
@@ -128,9 +130,11 @@ class VidNestAppState extends ChangeNotifier {
   Future<void> init() => _initFuture ??= _doInit();
 
   Future<void> _doInit() async {
-    // 本地配置与令牌读取（大索引文件在后台 isolate 解码），不等待任何网络请求即展示首页
-    cfg = await storage.loadConfigAsync();
+    // 大媒体库优先读取轻量首页快照立即进首页，全量分集索引在后台 isolate 无感补全，避免启动屏转圈几十秒
+    final loaded = await storage.loadConfigProgressiveAsync();
     if (_disposed) return;
+    cfg = loaded.config;
+    _fullLibraryLoading = loaded.needsFullLibrary;
     final tokens = await storage.loadTokensAsync();
     if (_disposed) return;
     if (tokens != null) {
@@ -140,11 +144,30 @@ class VidNestAppState extends ChangeNotifier {
     ready = true;
     if (!_disposed) notifyListeners();
 
+    if (loaded.needsFullLibrary) {
+      unawaited(_hydrateFullLibrary(_libraryMutationEpoch));
+    }
     if (tokens != null) unawaited(_restoreSessionQuietly());
     // 直接后台异步执行（不额外创建长延迟 Timer，避免阻塞测试假时钟；内部 HTTP 均异步不阻塞首帧）
     unawaited(_refreshServerNamesQuietly());
     // 启动后台检查更新（开发版自动跳过；发现新版本由确认弹窗等待用户确认或取消）
     unawaited(updater.autoCheck());
+  }
+
+  Future<void> _hydrateFullLibrary(int startEpoch) async {
+    try {
+      final full = await storage.loadFullLibraryAsync();
+      if (_disposed || full == null) return;
+      // 若加载期间用户主动刷新/清理/同步过媒体库，放弃旧盘面覆盖
+      if (_libraryMutationEpoch != startEpoch) return;
+      cfg.libraryIndex = full;
+      _cacheSig = null;
+      notifyListeners();
+    } catch (_) {
+      // 忽略后台全量加载异常，保持预览可用
+    } finally {
+      _fullLibraryLoading = false;
+    }
   }
 
   /// 后台校验本地登录态：
@@ -226,36 +249,33 @@ class VidNestAppState extends ChangeNotifier {
 
   static const _libMetaMigratedKey = 'vidnest-libmeta-migrated';
 
-  /// 旧缓存条目缺少媒体库归属（libraryName）或宽屏 backdrop：按实际缺失判断并在后台重读，
-  /// 成功后写入版本标记；失败不写标记，下次启动 / 云端拉取后会自动重试。
+  /// 仅当某台服务器本地已有条目但全部缺失 libraryName（极旧版本缓存）时才自动补全；
+  /// 已有正常 libraryName 的服务器绝不在启动或进剧集时擅自全量刷新，刷新完全由用户手动触发。
   Future<void> _refreshLegacyCategoriesQuietly() async {
-    // 版本 3：修复旧导入器大分页超时+失败库整源误删导致部分媒体库丢失的问题，升级后自动做一次全库恢复刷新
     final migratedVer = storage.kv.getString(_libMetaMigratedKey) ?? '';
-    final ids = <String>{};
+    final serverHasAny = <String>{};
+    final serverHasLib = <String>{};
     for (final it in cfg.libraryIndex) {
       if (!it.sourceId.startsWith('server:')) continue;
-      final missingLib = (it.libraryName ?? '').isEmpty;
-      final missingBd = (it.poster ?? '').isNotEmpty && (it.backdrop ?? '').isEmpty;
-      if (missingLib || missingBd) ids.add(it.sourceId.substring('server:'.length));
+      final sid = it.sourceId.substring('server:'.length);
+      serverHasAny.add(sid);
+      if ((it.libraryName ?? '').isNotEmpty) serverHasLib.add(sid);
     }
+    final legacyMissingLib = serverHasAny.difference(serverHasLib);
     final targets = List<MediaServer>.of(cfg.mediaServers)
-        .where((m) => m.enabled && (migratedVer != '3' || ids.contains(m.id)))
+        .where((m) => m.enabled && legacyMissingLib.contains(m.id))
         .toList();
     if (targets.isEmpty) {
       if (migratedVer != '3') await storage.kv.setString(_libMetaMigratedKey, '3');
       return;
     }
-    var allOk = true;
     for (final ms in targets) {
       if (_disposed) return;
       try {
-        final r = await refreshServer(ms);
-        if (r.warnings.isNotEmpty) allOk = false;
-      } catch (_) {
-        allOk = false;
-      }
+        await refreshServer(ms);
+      } catch (_) {}
     }
-    if (allOk && !_disposed) await storage.kv.setString(_libMetaMigratedKey, '3');
+    if (!_disposed) await storage.kv.setString(_libMetaMigratedKey, '3');
   }
 
   Future<void> setServerUrl(String raw) async {
@@ -347,8 +367,11 @@ class VidNestAppState extends ChangeNotifier {
 
   // ---------- 配置持久化 ----------
   Future<void> _persist({bool libraryChanged = false}) async {
+    if (libraryChanged) _libraryMutationEpoch++;
+    // 后台全量索引尚未加载完时，绝不拿轻量预览覆盖完整 library_index.json
+    final writeLib = libraryChanged && !_fullLibraryLoading;
     try {
-      await storage.saveConfig(cfg, libraryChanged: libraryChanged);
+      await storage.saveConfig(cfg, libraryChanged: writeLib);
     } catch (_) {
       // 本地写入失败不影响内存态使用
     }

@@ -14,7 +14,9 @@ class GenreRow {
   const GenreRow(this.name, this.items, {this.source = 'genre'});
 }
 
-String _normTitle(String? raw) => (raw ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+final _wsRe = RegExp(r'\s+');
+
+String _normTitle(String? raw) => (raw ?? '').trim().toLowerCase().replaceAll(_wsRe, ' ');
 
 /// 浏览用去重键：同一部剧（含跨服务器/多季）按归一化剧名合并为一卡；同片同年电影合并为一卡
 String browseKeyOf(LibraryItem it) {
@@ -72,9 +74,9 @@ int _genreRank(String name) {
 }
 
 /// Hero 轮播候选：按「分类 + 类型」分组各取评分最高，避免同一分类 / 同剧霸屏
-List<LibraryItem> pickHeroItems(Iterable<LibraryItem> items, {int limit = 5}) {
+List<LibraryItem> pickHeroItems(Iterable<LibraryItem> items, {int limit = 5, List<LibraryItem>? preDeduped}) {
   if (limit <= 0) return const [];
-  final src = dedupeBrowseItems(items);
+  final src = preDeduped ?? dedupeBrowseItems(items);
   if (src.isEmpty) return const [];
   final withArt = src
       .where((i) => (i.poster ?? '').isNotEmpty || (i.backdrop ?? '').isNotEmpty)

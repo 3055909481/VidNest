@@ -7,8 +7,8 @@ double _tvPanelWidth(BuildContext context) {
   return (w * 0.42).clamp(340.0, 430.0).toDouble();
 }
 
-bool _isBackKey(KeyEvent e) =>
-    e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.goBack || e.logicalKey == LogicalKeyboardKey.escape);
+// Android TV 物理返回键（goBack）由系统 popRoute / PopScope 统一分发；仅拦截桌面键盘 Escape，防止设置子页与弹窗连退两层
+bool _isBackKey(KeyEvent e) => e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape;
 
 /// VidHub 式左侧同侧面板外壳：贴屏幕左缘全高、深灰 #262626 底、居中标题、左滑入场动画
 class _TvSidePanelShell extends StatelessWidget {
@@ -41,8 +41,10 @@ class _TvSidePanelShell extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 22, 16, 4),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
+                  width: double.infinity,
                   height: 34,
                   child: Stack(
                     alignment: Alignment.center,

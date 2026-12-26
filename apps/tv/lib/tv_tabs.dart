@@ -64,9 +64,14 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
   @override
   void initState() {
     super.initState();
-    // 预取全部轮播海报底色，切海报时底色同步过渡
-    for (final item in widget.items) {
-      AmbientColor.baseFor(_heroImage(item));
+    // 启动首帧仅取当前首张 Hero 环境色，避免并发拉 5 张图与首屏海报抢占连接池
+    if (widget.items.isNotEmpty) {
+      final first = _heroImage(widget.items.first);
+      if (first.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onAmbient(first);
+        });
+      }
     }
     _startTimer();
   }
@@ -257,15 +262,30 @@ class _TvHeroBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? '');
-    if (url.isEmpty) {
-      return const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1E2A3B), Color(0xFF10141C)])));
-    }
+    const placeholder = DecoratedBox(
+      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF1A2230), Color(0xFF0C1017)])),
+    );
+    if (url.isEmpty) return placeholder;
     // 限制解码宽度到 1080p 屏幕物理宽（避免 4K 原图直接解码占用数十 MB 内存并卡住启动/轮播）
-    return Image.network(url, width: double.infinity, height: double.infinity, fit: BoxFit.cover,
-        cacheWidth: 1280,
-        filterQuality: FilterQuality.medium,
-        alignment: const Alignment(0, -0.25),
-        errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)));
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        placeholder,
+        Image.network(
+          url,
+          width: double.infinity,
+          height: double.infinity,
+          fit: BoxFit.cover,
+          cacheWidth: 1280,
+          filterQuality: FilterQuality.medium,
+          alignment: const Alignment(0, -0.25),
+          frameBuilder: (ctx, child, frame, syncLoaded) => syncLoaded
+              ? child
+              : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 260), curve: Curves.easeOut, child: child),
+          errorBuilder: (_, __, ___) => placeholder,
+        ),
+      ],
+    );
   }
 }
 
@@ -465,10 +485,11 @@ class _TvHomeTabState extends State<_TvHomeTab> {
         items = items.where((it) => cfg.playback[it.id]?.favorite ?? false).toList();
       }
       _items = items;
+      final bool unfiltered = sourceFilter == null && !favOnly && identical(items, cfg.libraryIndex);
+      final deduped = [...(unfiltered ? state.dedupedLibrary : dedupeBrowseItems(items))];
       _genreRowsCache = prefs.showCategoryRows
-          ? buildCategoryRows(items, maxRows: 14).where((r) => !prefs.hiddenGenres.contains(r.name)).toList()
+          ? buildCategoryRows(deduped, maxRows: 14).where((r) => !prefs.hiddenGenres.contains(r.name)).toList()
           : [];
-      final deduped = [...dedupeBrowseItems(items)];
       switch (prefs.sortOrder) {
         case 'year':
           deduped.sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
@@ -483,10 +504,10 @@ class _TvHomeTabState extends State<_TvHomeTab> {
           break;
       }
       _dedupedCache = deduped;
-      final picked = pickHeroItems(items, limit: 5);
+      final picked = pickHeroItems(deduped, limit: 5, preDeduped: deduped);
       _heroItemsCache = picked.isNotEmpty
           ? picked
-          : ([...items]..sort((a, b) => b.addedAt.compareTo(a.addedAt))).take(5).toList();
+          : ([...deduped]..sort((a, b) => b.addedAt.compareTo(a.addedAt))).take(5).toList();
     }
     final items = _items;
     final genreRows = _genreRowsCache;

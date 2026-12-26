@@ -9,12 +9,14 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config_logic.dart';
+import 'home_sections.dart';
 import 'models.dart';
 
 const _kAuthUserKey = 'vidnest_auth_user';
 const _kTvSourceFilterKey = 'vidnest_tv_source_filter';
 const _kTvHomeFavKey = 'vidnest_tv_home_fav';
 const _kLibraryFileName = 'library_index.json';
+const _kLibraryBrowseFileName = 'library_browse.json';
 const _kCoreConfigFileName = 'config_core.json';
 const _kAuthTokenFileName = 'auth_tokens.json';
 
@@ -55,8 +57,36 @@ List<LibraryItem> _decodeLibraryArray(String raw) {
   return [for (final e in list) if (e is Map) LibraryItem.fromJson(Map<String, dynamic>.from(e))];
 }
 
+/// 直接在后台 isolate 读取并解码大索引文件，避免主线程先读数十 MB 字符串再跨 isolate 拷贝
+List<LibraryItem>? _readAndDecodeLibraryFile(String path) {
+  try {
+    final f = File(path);
+    if (!f.existsSync()) return null;
+    final raw = f.readAsStringSync();
+    if (raw.isEmpty) return const [];
+    return _decodeLibraryArray(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
 String _encodeLibraryArray(List<LibraryItem> items) =>
     jsonEncode([for (final it in items) it.toJson()]);
+
+/// 生成轻量首页预览索引（去重后的一剧一卡 + 全部有播放记录的条目），供大媒体库秒开首页
+String _encodeBrowseSnapshot(({List<LibraryItem> items, Set<String> playbackIds}) args) {
+  final deduped = dedupeBrowseItems(args.items);
+  final seen = <String>{for (final it in deduped) it.id};
+  final out = <LibraryItem>[...deduped];
+  if (args.playbackIds.isNotEmpty) {
+    for (final it in args.items) {
+      if (args.playbackIds.contains(it.id) && seen.add(it.id)) {
+        out.add(it);
+      }
+    }
+  }
+  return jsonEncode([for (final it in out) it.toJson()]);
+}
 
 class AppStorage {
   final KeyValueStore kv;
@@ -126,10 +156,18 @@ class AppStorage {
     return ClientConfig();
   }
 
-  /// 异步加载配置：小配置在内存解析；外置媒体库从文件读取并在后台 isolate 解码；
+  /// 异步加载配置：小配置在内存解析；外置媒体库直接在后台 isolate 读盘解码；
   /// 首次从旧版单一大 JSON 升级时自动迁移为「小配置 kv + 独立 library_index.json」。
   Future<ClientConfig> loadConfigAsync() async {
-    if (!_externalLibrary) return loadConfig();
+    final res = await loadConfigProgressiveAsync(allowPreview: false);
+    return res.config;
+  }
+
+  /// 分阶段快速启动加载（供 10w+ 集大媒体库秒开首页）：
+  /// - 若存在轻量预览快照 `library_browse.json`，先只解码去重后的数千条首页条目立即进入首页，返回 `needsFullLibrary: true`；
+  /// - 调用方可在首页渲染后再调用 `loadFullLibraryAsync()` 后台合入全部剧集分集数据。
+  Future<({ClientConfig config, bool needsFullLibrary})> loadConfigProgressiveAsync({bool allowPreview = true}) async {
+    if (!_externalLibrary) return (config: loadConfig(), needsFullLibrary: false);
 
     Map<String, dynamic>? map;
     final raw = kv.getString(cfgStorageKey);
@@ -154,17 +192,27 @@ class AppStorage {
       ..['library_external'] = true;
     final cfg = ClientConfig.fromJson(coreMap);
 
-    final libRaw = await _readText(_kLibraryFileName);
+    final libFile = _file(_kLibraryFileName);
+    final browseFile = _file(_kLibraryBrowseFileName);
+    final needsMigrationHint = map['library_external'] != true || (rawLegacyLib is List && rawLegacyLib.isNotEmpty);
+
+    // 快速路径：已有独立库文件且存在轻量首页快照，先秒开首页，全量库留给后台 isolate 加载
+    if (allowPreview && !needsMigrationHint && await libFile.exists() && await browseFile.exists()) {
+      final preview = await compute(_readAndDecodeLibraryFile, browseFile.path);
+      if (preview != null && preview.isNotEmpty) {
+        cfg.libraryIndex = preview;
+        _libraryFileReady = true;
+        return (config: cfg, needsFullLibrary: true);
+      }
+    }
+
     var libValid = false;
     var migratedNow = false;
-    if (libRaw != null && libRaw.isNotEmpty) {
-      try {
-        cfg.libraryIndex = libRaw.length > 200000
-            ? await compute(_decodeLibraryArray, libRaw)
-            : _decodeLibraryArray(libRaw);
+    if (await libFile.exists()) {
+      final decoded = await compute(_readAndDecodeLibraryFile, libFile.path);
+      if (decoded != null) {
+        cfg.libraryIndex = decoded;
         libValid = true;
-      } catch (_) {
-        libValid = false;
       }
     }
     if (!libValid && rawLegacyLib is List && rawLegacyLib.isNotEmpty) {
@@ -174,7 +222,7 @@ class AppStorage {
           if (e is Map) LibraryItem.fromJson(Map<String, dynamic>.from(e)),
       ];
       migratedNow = true;
-    } else if (!libValid && libRaw != null && libRaw.isNotEmpty) {
+    } else if (!libValid && await libFile.exists()) {
       // 独立库文件损坏且无旧版数据可回退：内存置空并安排重写，避免一直读损坏文件
       cfg.libraryIndex = const [];
       migratedNow = true;
@@ -183,7 +231,7 @@ class AppStorage {
     // 将 kv 收敛为小配置（去掉巨型 library_index），后续改偏好/令牌只写几 KB XML。
     // 安全顺序：必须先成功写盘 library_index.json，再写核心备份、最后才瘦身 kv；
     // 否则库文件写入失败时 kv 里的大库已被清掉，下次启动会丢整个媒体库。
-    final needsMigration = migratedNow || map['library_external'] != true || (rawLegacyLib is List && rawLegacyLib.isNotEmpty);
+    final needsMigration = migratedNow || needsMigrationHint;
     if (needsMigration) {
       final encoded = cfg.libraryIndex.length > 50
           ? await compute(_encodeLibraryArray, cfg.libraryIndex)
@@ -201,7 +249,24 @@ class AppStorage {
     } else if (libValid) {
       _libraryFileReady = true;
     }
-    return cfg;
+
+    // 大媒体库首次升级后在后台补建轻量快照，确保下次启动秒开首页
+    if (libValid && cfg.libraryIndex.length > 3000 && !await browseFile.exists()) {
+      final itemsCopy = List<LibraryItem>.of(cfg.libraryIndex);
+      final pbIds = cfg.playback.keys.toSet();
+      compute(_encodeBrowseSnapshot, (items: itemsCopy, playbackIds: pbIds)).then((snap) {
+        _writeAtomic(_kLibraryBrowseFileName, snap);
+      }).catchError((_) {});
+    }
+    return (config: cfg, needsFullLibrary: false);
+  }
+
+  /// 在后台 isolate 读取并解码完整 `library_index.json`（用于秒开首页后的无感补全）
+  Future<List<LibraryItem>?> loadFullLibraryAsync() async {
+    if (!_externalLibrary) return null;
+    final libFile = _file(_kLibraryFileName);
+    if (!await libFile.exists()) return null;
+    return compute(_readAndDecodeLibraryFile, libFile.path);
   }
 
   /// 保存配置：小配置（服务器/文件源/偏好/进度/版本）始终立即写 kv + 小备份文件；
@@ -230,6 +295,15 @@ class AppStorage {
       final libOk = await _writeAtomic(_kLibraryFileName, libRaw);
       if (libOk) {
         _libraryFileReady = true;
+        if (cfg.libraryIndex.length > 3000) {
+          final snap = await compute(
+            _encodeBrowseSnapshot,
+            (items: List<LibraryItem>.of(cfg.libraryIndex), playbackIds: cfg.playback.keys.toSet()),
+          );
+          await _writeAtomic(_kLibraryBrowseFileName, snap);
+        } else {
+          await _deleteFile(_kLibraryBrowseFileName);
+        }
       } else if (!_libraryFileReady) {
         return;
       }

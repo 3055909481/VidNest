@@ -84,11 +84,10 @@ bool _activate(KeyEvent e) =>
         e.logicalKey == LogicalKeyboardKey.space ||
         e.logicalKey == LogicalKeyboardKey.gameButtonA);
 
+// Android 物理返回键（goBack）由系统 popRoute 原生驱动；若 onKeyEvent 再拦 goBack 调用 maybePop 会导致连退两页直回首页
 bool _backKey(KeyEvent e) =>
     e is KeyDownEvent &&
-    (e.logicalKey == LogicalKeyboardKey.goBack ||
-        e.logicalKey == LogicalKeyboardKey.escape ||
-        e.logicalKey == LogicalKeyboardKey.backspace);
+    (e.logicalKey == LogicalKeyboardKey.escape || e.logicalKey == LogicalKeyboardKey.backspace);
 
 /// 平滑纵向揭示：仅在焦点项超出安全上下边界时滚动最近竖向 Scrollable 的最小必要距离（替代默认 Duration.zero 瞬跳）
 void _smoothVerticalReveal(BuildContext ctx) {
@@ -800,35 +799,50 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                           ),
                           if (ranges.length > 1) ...[
                             const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
-                              children: [
-                                for (var i = 0; i < ranges.length; i++)
-                                  _TvFocusRing(
-                                    onTap: () {
-                                      setState(() => _rangeIdx = i);
-                                      if (_epScroll.hasClients) _epScroll.jumpTo(0);
-                                    },
-                                    borderRadius: 8,
-                                    builder: (_, focused) {
-                                      final active = i == _rangeIdx;
-                                      final first = ranges[i].first.episode ?? (i * 10 + 1);
-                                      final last = ranges[i].last.episode ?? (i * 10 + ranges[i].length);
-                                      return Container(
-                                        height: 30,
-                                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          color: active ? Colors.white : (focused ? const Color(0x3BFFFFFF) : Colors.white.withValues(alpha: 0.14)),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: focused && !active ? Colors.white : Colors.transparent),
+                            SizedBox(
+                              height: 34,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                clipBehavior: Clip.none,
+                                itemCount: ranges.length,
+                                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                                itemBuilder: (_, i) => _TvFocusRing(
+                                  onTap: () {
+                                    setState(() => _rangeIdx = i);
+                                    if (_epScroll.hasClients) _epScroll.jumpTo(0);
+                                  },
+                                  borderRadius: 8,
+                                  builder: (_, focused) {
+                                    final active = i == _rangeIdx;
+                                    final first = ranges[i].first.episode ?? (i * 10 + 1);
+                                    final last = ranges[i].last.episode ?? (i * 10 + ranges[i].length);
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? (focused ? _kPillFocus : _kPillGreen)
+                                            : (focused ? const Color(0x3DFFFFFF) : Colors.white.withValues(alpha: 0.11)),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: focused ? Colors.white : Colors.white.withValues(alpha: active ? 0.2 : 0.08),
+                                          width: focused ? 1.6 : 1,
                                         ),
-                                        child: Text('$first-$last', style: TextStyle(color: active ? const Color(0xFF11151C) : Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                                      );
-                                    },
-                                  ),
-                              ],
+                                      ),
+                                      child: Center(
+                                        widthFactor: 1,
+                                        child: Text(
+                                          '$first-$last',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12.5,
+                                            fontWeight: active || focused ? FontWeight.w700 : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
                             ),
                           ],
                         ] else if (related.isNotEmpty) ...[

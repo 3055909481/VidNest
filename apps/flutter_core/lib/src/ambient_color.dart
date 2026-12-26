@@ -38,8 +38,8 @@ class AmbientColor {
   }
 
   static Future<Color?> _extract(String url) async {
-    // 缩略图解码：128px 宽足够稳定，又几乎不耗性能
-    final provider = ResizeImage(NetworkImage(url), width: 128);
+    // 48px 宽缩略图 + 步长 2 采样（约 600 像素）：与 128px 全量遍历视觉一致但主线程耗时降 30 倍，消除 TV 切焦点卡顿
+    final provider = ResizeImage(NetworkImage(url), width: 48);
     final stream = provider.resolve(ImageConfiguration.empty);
     final completer = Completer<ui.Image?>();
     late final ImageStreamListener listener;
@@ -54,7 +54,7 @@ class AmbientColor {
     stream.addListener(listener);
     ui.Image? image;
     try {
-      image = await completer.future.timeout(const Duration(seconds: 8), onTimeout: () => null);
+      image = await completer.future.timeout(const Duration(seconds: 6), onTimeout: () => null);
     } finally {
       stream.removeListener(listener);
     }
@@ -70,9 +70,9 @@ class AmbientColor {
     // 12 个色相桶，按「饱和度 × 亮度适中度 × 下半部加权」取权重最高的桶
     final buckets = List<double>.filled(12, 0);
     final bucketRgb = List.generate(12, (_) => <double>[0, 0, 0]);
-    for (var y = 0; y < h; y++) {
+    for (var y = 0; y < h; y += 2) {
       final lowerWeight = 0.55 + (h <= 1 ? 0 : y / (h - 1)) * 1.15;
-      for (var x = 0; x < w; x++) {
+      for (var x = 0; x < w; x += 2) {
         final i = (y * w + x) * 4;
         if (i + 3 >= bytes.length) break;
         if (bytes[i + 3] < 200) continue;

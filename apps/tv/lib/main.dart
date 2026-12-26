@@ -201,37 +201,52 @@ class VidNestTvApp extends StatefulWidget {
 }
 
 class _VidNestTvAppState extends State<VidNestTvApp> {
+  late final ThemeData _tvTheme;
+  bool _ready = false;
+
   @override
   void initState() {
     super.initState();
+    final base = buildVidTheme(Brightness.dark);
+    _tvTheme = base.copyWith(
+      scaffoldBackgroundColor: kTvPageBg,
+      colorScheme: base.colorScheme.copyWith(
+        primary: kTvBrand,
+        secondary: kTvBrandBright,
+        onPrimary: Colors.white,
+        surface: kTvPageBg,
+      ),
+    );
+    _ready = widget.state.ready;
+    if (!_ready) widget.state.addListener(_onReadyCheck);
     widget.state.init();
+  }
+
+  void _onReadyCheck() {
+    if (widget.state.ready && !_ready) {
+      widget.state.removeListener(_onReadyCheck);
+      if (mounted) setState(() => _ready = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_onReadyCheck);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.state,
-      builder: (context, _) => MaterialApp(
-        title: 'VidRidge TV',
-        debugShowCheckedModeBanner: false,
-        theme: () {
-          final base = buildVidTheme(Brightness.dark);
-          return base.copyWith(
-            scaffoldBackgroundColor: kTvPageBg,
-            colorScheme: base.colorScheme.copyWith(
-              primary: kTvBrand,
-              secondary: kTvBrandBright,
-              onPrimary: Colors.white,
-              surface: kTvPageBg,
-            ),
-          );
-        }(),
-        builder: (context, child) => VinUpdateLayer(
-          controller: widget.state.updater,
-          child: child ?? const SizedBox.shrink(),
-        ),
-        home: widget.state.ready ? TvShell(state: widget.state) : const _TvSplash(),
+    // 仅在 ready 从 false 变 true 时切换首页，绝不在每次 notifyListeners() 时重建整棵 MaterialApp 与 ThemeData
+    return MaterialApp(
+      title: 'VidRidge TV',
+      debugShowCheckedModeBanner: false,
+      theme: _tvTheme,
+      builder: (context, child) => VinUpdateLayer(
+        controller: widget.state.updater,
+        child: child ?? const SizedBox.shrink(),
       ),
+      home: _ready ? TvShell(state: widget.state) : const _TvSplash(),
     );
   }
 }
@@ -333,16 +348,18 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
     }
   }
 
+  bool get _updateBlocking => state.updater.promptVisible || state.updater.tvActionModalVisible;
+
   /// 兜底防止焦点掉回整屏 FocusScopeNode（例如聚焦项被懒加载卸载）：自动拉回该作用域内首个可用子控件
   void _onGlobalFocusGuard() {
-    if (!mounted || _focusRedirectGuard || _tab == 4 || _exitDialogOpen || state.updater.promptVisible) return;
+    if (!mounted || _focusRedirectGuard || _tab == 4 || _exitDialogOpen || _updateBlocking) return;
     final pf = FocusManager.instance.primaryFocus;
     if (pf == null || (pf is FocusScopeNode && (identical(pf, _contentScope) || identical(pf, _topBarScope)))) {
       final targetScope = identical(pf, _topBarScope) ? _topBarScope : _contentScope;
       _focusRedirectGuard = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _focusRedirectGuard = false;
-        if (!mounted || _tab == 4 || _exitDialogOpen || state.updater.promptVisible) return;
+        if (!mounted || _tab == 4 || _exitDialogOpen || _updateBlocking) return;
         // 期间若有新路由（详情页 / 登录页 / 弹窗）入栈，绝不能再把焦点抢回底下的内容/顶栏作用域
         if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
         final cur = FocusManager.instance.primaryFocus;
@@ -566,8 +583,10 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
   }
 
   void _handleSystemBack() {
-    // 更新确认弹窗打开时，物理返回键等同「取消」：只关闭弹窗，不切页也不弹退出确认
-    if (state.updater.promptVisible) {
+    // 若更新浮层刚刚消费过同一按下的物理返回键，跳过本次 popRoute 防止连退两层
+    if (DateTime.now().millisecondsSinceEpoch - state.updater.lastBackConsumedMs < 320) return;
+    // 更新确认弹窗或 TV 继续安装/重试卡片打开时，物理返回键等同「取消/稍后」：只关闭更新层，不切页也不弹退出确认
+    if (_updateBlocking) {
       state.updater.dismiss();
       return;
     }
