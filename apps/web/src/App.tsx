@@ -48,6 +48,7 @@ import {
 import { dismissWebUpdate, startWebUpdateWatch } from './webUpdate'
 import { convertFileSrc, isNative, nativeInvoke, type NativeEntry } from './native'
 import { fmtClock } from './playerControl'
+import WindowTitlebar from './WindowTitlebar'
 
 type Tab = 'home' | 'discover' | 'sources' | 'servers' | 'settings'
 type ImportPhase = 'idle' | 'loading' | 'ok' | 'error'
@@ -1142,8 +1143,9 @@ export default function App() {
 
   return (
     <div className={`app-shell app-tab-${tab}`}>
+      <WindowTitlebar hidden={!!player} />
       {hero && <div className="ambient" style={{ backgroundImage: `url(${backdropOf(hero)})` }} />}
-      <header ref={topbarRef} className={topHidden && tab === 'home' && !searchOpen && !menu ? 'topbar is-top-hidden' : 'topbar'}
+      <header ref={topbarRef} data-tauri-drag-region className={topHidden && tab === 'home' && !searchOpen && !menu ? 'topbar is-top-hidden' : 'topbar'}
         data-tab={tab} data-scrolled={scrolled ? '1' : '0'}
         onFocusCapture={() => { if (topHidden) setTopHidden(false) }}>
         {layout === 'desktop' ? (

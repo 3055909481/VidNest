@@ -3424,7 +3424,7 @@
 .cvd-backdrop-scrim {
   position: fixed; inset: 0; z-index: 1; pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(0, 0, 0, .28) 0%, transparent 12%, transparent 66%, rgba(0, 0, 0, .54) 84%, rgba(0, 0, 0, .92) 100%);
+    linear-gradient(180deg, rgba(0, 0, 0, .26) 0%, transparent 11%, transparent 72%, rgba(0, 0, 0, .52) 88%, rgba(0, 0, 0, .92) 100%);
   transition: background .38s ease;
 }
 .cvd-root.is-scrolled .cvd-backdrop-scrim {
@@ -3433,21 +3433,21 @@
 }
 
 .cvd-topbar {
-  position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 20;
+  position: fixed; top: 0; left: 0; right: 0; height: 64px; z-index: 20;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 28px; pointer-events: none;
+  padding: 12px clamp(26px, 2vw, 42px) 0; pointer-events: none;
   transition: opacity .22s ease;
 }
 .cvd-back-btn {
   pointer-events: auto;
-  width: 36px; height: 36px; border-radius: 50%; border: none;
+  width: 34px; height: 34px; border-radius: 50%; border: none;
   background: transparent; color: rgba(255, 255, 255, .88);
-  font-size: 26px; font-weight: 300; line-height: 1; display: grid; place-items: center; cursor: pointer;
+  display: grid; place-items: center; cursor: pointer;
   transition: background .18s ease, color .18s ease, transform .18s ease;
 }
 .cvd-back-btn:hover { background: rgba(255, 255, 255, .14); color: #fff; transform: scale(1.06); }
 .cvd-top-title {
-  font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .88);
+  font-size: 13.5px; font-weight: 650; color: rgba(255, 255, 255, .9);
   text-shadow: 0 1px 8px rgba(0, 0, 0, .6);
 }
 .cvd-top-spacer { width: 36px; }
@@ -3462,9 +3462,9 @@
 }
 .cvd-sheet {
   width: 100%; min-height: 100vh;
-  padding: 88px clamp(36px, 3vw, 52px) 64px;
+  padding: 96px clamp(32px, 2.3vw, 48px) 64px;
   box-sizing: border-box;
-  transform: translate3d(0, calc(100vh - 224px), 0);
+  transform: translate3d(0, calc(100vh - 216px), 0);
   transition: transform .42s cubic-bezier(.22, 1, .36, 1);
 }
 .cvd-root.is-page2 .cvd-sheet {
@@ -3476,25 +3476,25 @@
 }
 .cvd-info { flex: 1 1 auto; min-width: 0; max-width: min(1160px, 68vw); }
 .cvd-title {
-  margin: 0 0 8px; font-size: clamp(22px, 2vw, 29px); font-weight: 750; line-height: 1.25;
+  margin: 0 0 8px; font-size: clamp(20px, 1.55vw, 24px); font-weight: 700; line-height: 1.25;
   letter-spacing: -.01em; color: #fff; text-shadow: 0 2px 16px rgba(0, 0, 0, .55);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cvd-meta {
   display: flex; flex-wrap: nowrap; align-items: center; gap: 12px;
-  height: 22px; overflow: hidden; white-space: nowrap;
-  font-size: 13px; color: rgba(255, 255, 255, .72); margin-bottom: 10px;
+  height: 20px; overflow: hidden; white-space: nowrap;
+  font-size: 12px; color: rgba(255, 255, 255, .68); margin-bottom: 10px;
 }
 .cvd-rating { color: #f6b93b; font-weight: 700; flex: none; }
-.cvd-genres { color: rgba(255, 255, 255, .72); overflow: hidden; text-overflow: ellipsis; }
+.cvd-genres { color: rgba(255, 255, 255, .68); overflow: hidden; text-overflow: ellipsis; }
 .cvd-badge {
-  display: inline-flex; align-items: center; flex: none; height: 18px; padding: 0 6px;
-  border-radius: 4px; font-size: 10.5px; font-weight: 650; letter-spacing: .01em;
-  color: rgba(255, 255, 255, .82);
-  background: rgba(255, 255, 255, .14); border: none;
+  display: inline-flex; align-items: center; flex: none; height: 17px; padding: 0 5px;
+  border-radius: 4px; font-size: 10px; font-weight: 650; letter-spacing: .01em;
+  color: rgba(255, 255, 255, .78);
+  background: rgba(255, 255, 255, .13); border: none;
 }
 .cvd-overview {
-  margin: 0 -10px; padding: 0 10px; font-size: 13px; line-height: 28px; color: rgba(255, 255, 255, .64);
+  margin: 0 -10px; padding: 0 10px; font-size: 12.5px; line-height: 28px; color: rgba(255, 255, 255, .56);
   height: 28px; min-height: 28px; max-height: 28px;
   display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   border-radius: 8px; border: 1px solid transparent; box-sizing: border-box;
@@ -3510,7 +3510,7 @@
 .cvd-actions {
   position: relative; flex: 0 0 auto;
   display: flex; flex-direction: column; align-items: stretch; gap: 14px;
-  width: clamp(296px, 21vw, 396px);
+  width: clamp(310px, 21vw, 404px);
 }
 .cvd-icon-slot { position: relative; display: grid; place-items: center; }
 .cvd-tip-pill {
@@ -3523,27 +3523,27 @@
 }
 .cvd-tip-icon { font-size: 18px; line-height: 1; }
 .cvd-icon-row {
-  display: flex; align-items: center; justify-content: space-evenly; gap: 12px;
+  display: flex; align-items: center; justify-content: center; gap: clamp(26px, 2.2vw, 42px);
 }
 .cvd-circle-btn {
-  width: 38px; height: 38px; border-radius: 50%;
+  width: 32px; height: 32px; border-radius: 50%;
   border: 1.5px solid transparent;
-  background: rgba(255, 255, 255, .11); backdrop-filter: blur(14px);
-  color: rgba(255, 255, 255, .9); font-size: 15px;
+  background: rgba(255, 255, 255, .07); backdrop-filter: blur(14px);
+  color: rgba(255, 255, 255, .86);
   display: grid; place-items: center; cursor: pointer;
   transition: background .18s ease, border-color .18s ease, transform .18s ease, color .18s ease;
 }
 .cvd-circle-btn:hover, .cvd-circle-btn:focus-visible {
-  background: rgba(255, 255, 255, .18); border-color: #5caeff; color: #fff; transform: translateY(-1px); outline: none;
+  background: rgba(255, 255, 255, .16); border-color: #5caeff; color: #fff; transform: translateY(-1px); outline: none;
 }
 .cvd-circle-btn.active {
-  color: #fff; background: rgba(255, 255, 255, .18);
+  color: #fff; background: rgba(255, 255, 255, .14);
 }
 .cvd-play-pill {
   width: 100%; height: 46px; border-radius: 999px;
   border: 1.5px solid transparent;
-  background: rgba(255, 255, 255, .12); backdrop-filter: blur(16px);
-  color: #fff; font-size: 14px; font-weight: 650;
+  background: rgba(255, 255, 255, .08); backdrop-filter: blur(16px);
+  color: #fff; font-size: 13.5px; font-weight: 650;
   display: flex; align-items: center; justify-content: center; gap: 8px;
   cursor: pointer;
   transition: border-color .2s ease, background .2s ease, box-shadow .2s ease, transform .18s ease;
@@ -3578,8 +3578,8 @@
 
 /* 下方内容区（季数 / 剧集 / 演员 / 同类推荐，首屏隐藏，下滑一下整页滑出） */
 .cvd-content {
-  margin-top: 32px;
-  display: flex; flex-direction: column; gap: 30px;
+  margin-top: 26px;
+  display: flex; flex-direction: column; gap: 28px;
   opacity: 0; pointer-events: none;
   transition: opacity .28s ease;
 }
@@ -3587,61 +3587,61 @@
   opacity: 1; pointer-events: auto;
   transition: opacity .34s ease .08s;
 }
-.cvd-section { display: flex; flex-direction: column; gap: 14px; }
+.cvd-section { display: flex; flex-direction: column; gap: 12px; }
 .cvd-sec-head { display: flex; align-items: center; justify-content: space-between; }
 .cvd-sec-title {
-  margin: 0; font-size: 15px; font-weight: 700; color: rgba(255, 255, 255, .92);
-  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0; font-size: 13.5px; font-weight: 650; color: rgba(255, 255, 255, .92);
+  display: inline-flex; align-items: center; gap: 7px;
 }
 .cvd-count-pill {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px;
-  background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .68);
-  font-size: 11px; font-weight: 600;
+  min-width: 18px; height: 16px; padding: 0 5px; border-radius: 999px;
+  background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .56);
+  font-size: 10.5px; font-weight: 600;
 }
 .cvd-sec-more {
-  border: none; background: transparent; color: #5caeff; font-size: 13px; font-weight: 600;
+  border: none; background: transparent; color: #5caeff; font-size: 12px; font-weight: 600;
   cursor: pointer; padding: 4px 8px; border-radius: 6px;
 }
 .cvd-sec-more:hover { background: rgba(92, 174, 255, .14); }
 
-.cvd-seasons-block { display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }
+.cvd-seasons-block { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
 .cvd-season-pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .cvd-season-pill {
-  min-width: 44px; height: 30px; padding: 0 14px; border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .08);
-  color: rgba(255, 255, 255, .8); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  min-width: 42px; height: 26px; padding: 0 13px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .08);
+  color: rgba(255, 255, 255, .82); font-size: 12px; font-weight: 600; cursor: pointer;
   transition: border-color .18s ease, background .18s ease, color .18s ease;
 }
 .cvd-season-pill:hover { border-color: rgba(92, 174, 255, .65); color: #fff; }
 .cvd-season-pill.active {
-  border-color: rgba(255, 255, 255, .42); background: rgba(255, 255, 255, .18); color: #fff;
+  border-color: rgba(255, 255, 255, .36); background: rgba(255, 255, 255, .16); color: #fff;
 }
 
 .cvd-ep-wrap { position: relative; }
 .cvd-track-arrow {
-  position: absolute; top: 48px; z-index: 6; width: 32px; height: 32px; border-radius: 50%;
+  position: absolute; top: 44px; z-index: 6; width: 30px; height: 30px; border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, .14); background: rgba(15, 22, 32, .72);
-  backdrop-filter: blur(12px); color: #fff; font-size: 20px; line-height: 1;
+  backdrop-filter: blur(12px); color: #fff; font-size: 18px; line-height: 1;
   display: grid; place-items: center; cursor: pointer;
   opacity: 0; transition: opacity .18s ease, background .18s ease;
 }
 .cvd-ep-wrap:hover .cvd-track-arrow { opacity: 1; }
 .cvd-track-arrow:hover { background: rgba(34, 46, 62, .92); }
-.cvd-track-arrow.prev { left: -14px; }
-.cvd-track-arrow.next { right: -14px; }
+.cvd-track-arrow.prev { left: -12px; }
+.cvd-track-arrow.next { right: -12px; }
 
 .cvd-ep-track {
-  display: flex; gap: clamp(16px, 1.05vw, 22px); overflow-x: auto; scrollbar-width: none;
-  padding: 14px 10px 16px; margin: -14px -10px;
+  display: flex; gap: clamp(14px, 0.95vw, 18px); overflow-x: auto; scrollbar-width: none;
+  padding: 12px 10px 14px; margin: -12px -10px;
 }
 .cvd-ep-track::-webkit-scrollbar { display: none; }
 .cvd-ep-card {
-  flex: 0 0 clamp(188px, 10.6vw, 256px); width: clamp(188px, 10.6vw, 256px); padding: 0; border: none; background: transparent;
+  flex: 0 0 clamp(164px, 9.3vw, 224px); width: clamp(164px, 9.3vw, 224px); padding: 0; border: none; background: transparent;
   text-align: left; cursor: pointer; outline: none;
 }
 .cvd-ep-thumb {
-  position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
+  position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
   background: #17202c; border: none; box-sizing: border-box;
   transform-origin: center 75%;
   transition: transform .24s var(--cuvee-ease, ease), box-shadow .24s ease;
@@ -3670,53 +3670,54 @@
   opacity: 1;
 }
 .cvd-ep-cap {
-  margin-top: 10px; font-size: 13px; font-weight: 550; color: rgba(255, 255, 255, .58);
+  margin-top: 8px; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .56);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: color .18s ease, transform .24s var(--cuvee-ease, ease);
 }
-.cvd-ep-card.active .cvd-ep-cap { color: rgba(255, 255, 255, .86); }
+.cvd-ep-card.active .cvd-ep-cap { color: rgba(255, 255, 255, .82); }
 .cvd-ep-card:hover .cvd-ep-cap, .cvd-ep-card:focus-visible .cvd-ep-cap { color: #fff; font-weight: 650; transform: translateY(3px); }
 
 /* 演员圆形头像行 */
 .cvd-cast-track {
-  display: flex; gap: clamp(20px, 1.35vw, 28px); overflow-x: auto; scrollbar-width: none;
+  display: flex; gap: clamp(16px, 1.05vw, 22px); overflow-x: auto; scrollbar-width: none;
   padding: 10px 8px 12px; margin: -10px -8px;
 }
 .cvd-cast-track::-webkit-scrollbar { display: none; }
 .cvd-cast-card {
-  flex: 0 0 clamp(96px, 6.2vw, 128px); width: clamp(96px, 6.2vw, 128px); border: none; background: transparent; padding: 0;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; cursor: pointer;
+  flex: 0 0 clamp(84px, 5.1vw, 108px); width: clamp(84px, 5.1vw, 108px); border: none; background: transparent; padding: 0;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; cursor: pointer;
 }
 .cvd-cast-card .vh-cast-avatar {
-  position: relative; width: clamp(96px, 6.2vw, 128px); height: clamp(96px, 6.2vw, 128px); border-radius: 50%; overflow: hidden;
-  border: none; background: #1a2433;
+  position: relative; width: clamp(84px, 5.1vw, 108px); height: clamp(84px, 5.1vw, 108px); border-radius: 50%; overflow: hidden;
+  border: none; background: #262e38;
   transition: transform .22s var(--cuvee-ease, ease), box-shadow .22s ease;
 }
+.cvd-avatar-empty { display: grid; place-items: center; color: rgba(255, 255, 255, .26); }
 .cvd-cast-card:hover .vh-cast-avatar, .cvd-cast-card:focus-visible .vh-cast-avatar {
   transform: scale(1.06); box-shadow: 0 14px 28px rgba(0, 0, 0, .5);
 }
 .cvd-cast-card:hover .vh-cast-avatar::after, .cvd-cast-card:focus-visible .vh-cast-avatar::after { opacity: 1; }
 .cvd-cast-name {
-  width: 100%; margin-top: 4px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .86);
+  width: 100%; margin-top: 4px; font-size: 12px; font-weight: 550; color: rgba(255, 255, 255, .78);
   text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cvd-cast-role {
-  width: 100%; font-size: 11.5px; color: rgba(255, 255, 255, .48);
+  width: 100%; font-size: 11px; color: rgba(255, 255, 255, .42);
   text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
 /* 同类推荐（竖版 2:3 海报行） */
 .cvd-related-track {
-  display: flex; gap: clamp(16px, 1.05vw, 22px); overflow-x: auto; scrollbar-width: none;
-  padding: 14px 10px 18px; margin: -14px -10px;
+  display: flex; gap: clamp(14px, 0.95vw, 18px); overflow-x: auto; scrollbar-width: none;
+  padding: 12px 10px 16px; margin: -12px -10px;
 }
 .cvd-related-track::-webkit-scrollbar { display: none; }
 .cvd-rel-card {
-  flex: 0 0 clamp(148px, 8.6vw, 194px); width: clamp(148px, 8.6vw, 194px); border: none; background: transparent; padding: 0;
+  flex: 0 0 clamp(114px, 6.2vw, 148px); width: clamp(114px, 6.2vw, 148px); border: none; background: transparent; padding: 0;
   text-align: left; cursor: pointer;
 }
 .cvd-rel-poster {
-  position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; background: #161f2b;
+  position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; background: #161f2b;
   transform-origin: center 75%;
   transition: transform .24s var(--cuvee-ease, ease), box-shadow .24s ease;
 }
@@ -3726,11 +3727,11 @@
 }
 .cvd-rel-card:hover .cvd-rel-poster::after, .cvd-rel-card:focus-visible .cvd-rel-poster::after { opacity: 1; }
 .cvd-rel-title {
-  margin-top: 8px; font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .68);
+  margin-top: 7px; font-size: 12px; font-weight: 550; color: rgba(255, 255, 255, .64);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .18s ease, transform .24s var(--cuvee-ease, ease);
 }
 .cvd-rel-card:hover .cvd-rel-title, .cvd-rel-card:focus-visible .cvd-rel-title { color: #fff; transform: translateY(3px); }
-.cvd-rel-year { font-size: 11px; color: rgba(255, 255, 255, .42); margin-top: 2px; transition: color .18s ease, transform .24s var(--cuvee-ease, ease); }
+.cvd-rel-year { font-size: 10.5px; color: rgba(255, 255, 255, .38); margin-top: 2px; transition: color .18s ease, transform .24s var(--cuvee-ease, ease); }
 .cvd-rel-card:hover .cvd-rel-year, .cvd-rel-card:focus-visible .cvd-rel-year { color: rgba(255, 255, 255, .72); transform: translateY(3px); }
 
 /* 全屏毛玻璃弹层（完整简介 / 选择版本） */
@@ -3820,3 +3821,28 @@
 .cvd-actor-meta { flex: 1 1 auto; min-width: 0; align-self: center; }
 .cvd-actor-head h2 { margin: 0 0 10px; font-size: 22px; font-weight: 700; color: #fff; }
 .cvd-actor-head p { margin: 0; font-size: 13px; line-height: 1.75; color: rgba(255, 255, 255, .66); max-width: 1100px; }
+
+/* ==========================================================================
+   Windows 桌面端无边框一体化窗口控制栏（Tauri decorations: false）
+   ========================================================================== */
+.win-drag-strip {
+  position: fixed; top: 0; left: 0; right: 116px; height: 14px; z-index: 940;
+  -webkit-app-region: drag;
+}
+.win-controls {
+  position: fixed; top: 0; right: 0; height: 28px; z-index: 950;
+  display: flex; align-items: stretch; pointer-events: auto;
+}
+.win-ctrl-btn {
+  width: 38px; height: 28px; padding: 0; margin: 0; border: none;
+  background: transparent; color: rgba(255, 255, 255, .62);
+  display: grid; place-items: center; cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+.win-ctrl-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.win-ctrl-btn.win-ctrl-close:hover { background: #e81123; color: #fff; }
+:root[data-theme="light"] .win-ctrl-btn { color: rgba(15, 23, 42, .65); }
+:root[data-theme="light"] .win-ctrl-btn:hover { background: rgba(15, 23, 42, .08); color: #0f172a; }
+:root[data-theme="light"] .win-ctrl-btn.win-ctrl-close:hover { background: #e81123; color: #fff; }
+:root[data-native="1"][data-platform="desktop"] .topbar .tv-top-row { padding-right: 112px; }
+:root[data-native="1"] .cvd-modal-close { top: 34px; right: 24px; }

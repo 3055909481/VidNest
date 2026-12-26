@@ -26,16 +26,16 @@ export function upgradePosterUrl(url: string | undefined | null): string {
   return u
 }
 
-/** Emby / Jellyfin 横幅原图直出：去掉 maxWidth / maxHeight / quality 等重编码参数，服务器直接返回未压缩原始图片 */
+const RAW_STRIP_PARAMS = /^(maxwidth|maxheight|width|height|quality|fillwidth|fillheight)$/i
+
+/** Emby / Jellyfin 横幅原图直出：大小写无关地去掉所有压缩/限宽参数，服务器直接返回未压缩原始图片 */
 export function rawServerBackdropUrl(url: string): string {
   try {
     const u = new URL(url)
     if (/\/Images\/Backdrop$/i.test(u.pathname)) u.pathname = `${u.pathname}/0`
-    u.searchParams.delete('maxWidth')
-    u.searchParams.delete('maxHeight')
-    u.searchParams.delete('width')
-    u.searchParams.delete('height')
-    u.searchParams.delete('quality')
+    for (const k of [...u.searchParams.keys()]) {
+      if (RAW_STRIP_PARAMS.test(k)) u.searchParams.delete(k)
+    }
     return u.toString()
   } catch {
     return url

@@ -45,13 +45,23 @@ export function EpisodeThumb({ ep }: { ep: LibraryItem }) {
   return <img src={srcs[idx]} alt="" loading="lazy" onError={() => setIdx((i) => i + 1)} />
 }
 
-function CastAvatar({ member }: { member: CastMember }) {
+function CastAvatar({ member, silhouette = false }: { member: CastMember; silhouette?: boolean }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => { setFailed(false) }, [member.image])
   if (member.image && !failed) {
     return (
       <div className="vh-cast-avatar vd-cast-photo">
         <img src={member.image} alt={member.name} loading="lazy" onError={() => setFailed(true)} />
+      </div>
+    )
+  }
+  if (silhouette) {
+    return (
+      <div className="vh-cast-avatar cvd-avatar-empty" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="52%" height="52%" fill="currentColor">
+          <circle cx="12" cy="8.5" r="4" />
+          <path d="M4.5 20c.8-3.8 3.8-6 7.5-6s6.7 2.2 7.5 6" />
+        </svg>
       </div>
     )
   }
@@ -302,13 +312,18 @@ export default function DetailView(props: {
     return seasonEps.find((ep) => !playback[ep.id]?.played) || seasonEps[0] || episodes[0]
   }, [isSeriesPlaceholder, liveItem, episodes, seasonEps, playback])
 
+  const seriesItem = useMemo(() => (
+    liveItem.kind === 'episode'
+      ? items.find((it) => isSameSeries(it, liveItem) && it.path.startsWith('series:'))
+      : undefined
+  ), [items, liveItem])
   const displayItem = previewEp || defaultEp || liveItem
   const displayMi = displayItem.mediaInfo || liveItem.mediaInfo
   const displayBitrate = fmtBitrate(displayMi?.bitrate)
   const displayDuration = fmtDurationShort(displayMi?.durationMs || playback[displayItem.id]?.durationMs || liveItem.mediaInfo?.durationMs)
-  const displayYear = displayItem.year || liveItem.year
+  const displayYear = seriesItem?.year || displayItem.year || liveItem.year
   const displayYearDur = [displayYear ? String(displayYear) : '', displayDuration].filter(Boolean).join(' • ')
-  const displayRating = liveItem.rating || displayItem.rating
+  const displayRating = seriesItem?.rating || liveItem.rating || displayItem.rating
   const displayGenres = (displayItem.genres?.length ? displayItem.genres : genres).slice(0, 4)
   const displayBadges = useMemo(() => {
     const b = mediaBadgesOf(displayItem)
@@ -428,8 +443,10 @@ export default function DetailView(props: {
           <img className="cvd-backdrop" src={heroBackdropUrl} alt="" decoding="async" />
         )}
         <div className="cvd-backdrop-scrim" aria-hidden="true" />
-        <header className="cvd-topbar">
-          <button type="button" className="cvd-back-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">‹</button>
+        <header className="cvd-topbar" data-tauri-drag-region>
+          <button type="button" className="cvd-back-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+          </button>
           <span className="cvd-top-title">{titleText}</span>
           <span className="cvd-top-spacer" />
         </header>
@@ -467,7 +484,9 @@ export default function DetailView(props: {
                     )}
                     <button type="button" className={`cvd-circle-btn${fav ? ' active' : ''}`} title={fav ? '从收藏中移除' : '加入收藏'} aria-label="收藏"
                       onClick={() => { onFavorite(); showCuveeTip(fav ? '已从收藏中移除' : '已加入收藏', fav ? '♡' : '♥', 'fav') }}>
-                      {fav ? '♥' : '♡'}
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill={fav ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" />
+                      </svg>
                     </button>
                   </div>
                   <div className="cvd-icon-slot">
@@ -479,7 +498,7 @@ export default function DetailView(props: {
                     )}
                     <button type="button" className={`cvd-circle-btn${played ? ' active' : ''}`} title={played ? '标记为未观看' : '标记为已观看'} aria-label="已观看"
                       onClick={() => { onMark?.(!played); showCuveeTip(played ? '已标记为未观看' : '已标记为已观看', played ? '◌' : '✓', 'watched') }}>
-                      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
                         <circle cx="12" cy="12" r="3" />
                       </svg>
@@ -487,7 +506,7 @@ export default function DetailView(props: {
                   </div>
                   <button type="button" className="cvd-circle-btn" title="选择版本" aria-label="选择版本"
                     onClick={() => setVersionOpen(true)}>
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <rect x="4" y="4" width="11" height="11" rx="2.5" />
                       <path d="M9 19h8.5A2.5 2.5 0 0 0 20 16.5V9" />
                     </svg>
@@ -495,7 +514,9 @@ export default function DetailView(props: {
                   <div className="cvd-more-wrap">
                     <button type="button" className={`cvd-circle-btn${more ? ' active' : ''}`} title="更多" aria-label="更多"
                       onClick={() => setMore((v) => !v)}>
-                      ···
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                        <circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" />
+                      </svg>
                     </button>
                     {more && <>
                       <div className="vd-menu-catch" onClick={() => setMore(false)} />
@@ -519,7 +540,7 @@ export default function DetailView(props: {
                   </div>
                 </div>
                 <button type="button" className="cvd-play-pill" onClick={() => onPlayItem(primaryPlayTarget)}>
-                  <span className="cvd-play-tri">▶</span>
+                  <svg className="cvd-play-tri" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 4.8v14.4c0 .8.9 1.3 1.6.9l11.2-7.2c.6-.4.6-1.4 0-1.8L8.6 3.9C7.9 3.5 7 4 7 4.8z" /></svg>
                   {epsLoading && isSeriesPlaceholder ? <span>加载剧集中…</span> : (playResumeSec > 0 ? <span>继续播放 {fmtClock(playResumeSec * 1000)}</span> : null)}
                 </button>
               </div>
@@ -587,7 +608,7 @@ export default function DetailView(props: {
                 <div className="cvd-cast-track">
                   {castMembers.map((c) => (
                     <button type="button" className="cvd-cast-card" key={`${c.name}-${c.role || ''}`} onClick={() => setActiveActor(c)}>
-                      <CastAvatar member={c} />
+                      <CastAvatar member={c} silhouette />
                       <span className="cvd-cast-name" title={c.name}>{c.name}</span>
                       {c.role && <small className="cvd-cast-role" title={c.role}>{c.role}</small>}
                     </button>
@@ -665,8 +686,10 @@ export default function DetailView(props: {
 
         {mediaInfoOpen && (
           <div className="cvd-mediainfo-page" role="dialog" aria-modal="true">
-            <header className="cvd-topbar">
-              <button type="button" className="cvd-back-btn" onClick={() => setMediaInfoOpen(false)} aria-label="返回">‹</button>
+            <header className="cvd-topbar" data-tauri-drag-region>
+              <button type="button" className="cvd-back-btn" onClick={() => setMediaInfoOpen(false)} aria-label="返回">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+              </button>
               <span className="cvd-top-title">媒体信息</span>
               <span className="cvd-top-spacer" />
             </header>
@@ -720,8 +743,10 @@ export default function DetailView(props: {
           <div className="cvd-actor-page" role="dialog" aria-modal="true">
             <div className="cvd-actor-body">
               <div className="cvd-actor-head">
-                <button type="button" className="cvd-back-btn cvd-actor-back" onClick={() => setActiveActor(null)} aria-label="返回">‹</button>
-                <CastAvatar member={activeActor} />
+                <button type="button" className="cvd-back-btn cvd-actor-back" onClick={() => setActiveActor(null)} aria-label="返回">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+                </button>
+                <CastAvatar member={activeActor} silhouette />
                 <div className="cvd-actor-meta">
                   <h2>{activeActor.name}</h2>
                   <p>{actorBio || (activeActor.role ? `饰 ${activeActor.role}` : '')}</p>
