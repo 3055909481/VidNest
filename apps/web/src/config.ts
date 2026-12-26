@@ -124,7 +124,7 @@ export interface Preferences {
   theme: 'auto' | 'light' | 'dark' | 'cuvee'
   autoSkipIntro: boolean
   rate: number
-  backgroundStyle: 'landscape' | 'portrait'
+  backgroundStyle: 'auto' | 'landscape' | 'portrait'
   /** 通用 / 播放设置（可选字段，旧配置自动回落默认值） */
   showHero?: boolean
   hideSpoiler?: boolean
@@ -159,8 +159,14 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'dark',
   autoSkipIntro: true,
   rate: 1,
-  backgroundStyle: 'landscape',
+  backgroundStyle: 'auto',
   mirrorLayout: false,
+}
+
+/** 封面图是否为横版（16:9）：跟随主题时 Cuvee 默认横版、经典默认竖版；显式选择横/竖版则以选择为准 */export function isLandscapePoster(theme: Preferences['theme'], style?: Preferences['backgroundStyle']): boolean {
+  if (style === 'portrait') return false
+  if (style === 'landscape') return true
+  return theme === 'cuvee'
 }
 
 export interface ClientConfig {

@@ -205,10 +205,10 @@ class _HomeTab extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
                   sliver: SliverGrid(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
+                      crossAxisCount: state.cfg.preferences.isLandscapePoster ? (width >= 600 ? 3 : 2) : cols,
                       mainAxisSpacing: 18,
                       crossAxisSpacing: 12,
-                      childAspectRatio: 0.56,
+                      childAspectRatio: state.cfg.preferences.isLandscapePoster ? 1.18 : 0.56,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (context, i) {
@@ -218,6 +218,7 @@ class _HomeTab extends StatelessWidget {
                           item: it,
                           heroTag: 'poster-${it.id}-grid',
                           badge: (pb?.played ?? false) ? '已看' : (it.kind == 'episode' && it.episode != null ? 'S${it.season ?? 1}:E${it.episode}' : null),
+                          landscape: state.cfg.preferences.isLandscapePoster,
                           onTap: () => onOpenDetail(it),
                         );
                       },
@@ -431,9 +432,12 @@ class _GenreRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
     final width = MediaQuery.of(context).size.width;
+    final landscape = state.cfg.preferences.isLandscapePoster;
     final cols = width >= 600 ? 4 : 3;
-    final cardW = ((width - 32 - (cols - 1) * 12) / cols).clamp(84.0, 160.0);
-    final railH = cardW / 0.56 + 4;
+    final cardW = landscape
+        ? ((width - 32 - 12) / (width >= 600 ? 3.2 : 1.85)).clamp(168.0, 240.0)
+        : ((width - 32 - (cols - 1) * 12) / cols).clamp(84.0, 160.0);
+    final railH = landscape ? cardW * 9 / 16 + 52 : cardW / 0.56 + 4;
     final items = row.items;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -481,6 +485,7 @@ class _GenreRail extends StatelessWidget {
                 child: PosterCard(
                   item: it,
                   heroTag: 'genre-${row.name}-${it.id}',
+                  landscape: landscape,
                   onTap: () => onOpenDetail(it),
                 ),
               );
@@ -545,10 +550,10 @@ class _GenreItemsPage extends StatelessWidget {
                           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                           padding: const EdgeInsets.fromLTRB(16, 6, 16, 40),
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: cols,
+                            crossAxisCount: state.cfg.preferences.isLandscapePoster ? (width >= 600 ? 3 : 2) : cols,
                             mainAxisSpacing: 18,
                             crossAxisSpacing: 12,
-                            childAspectRatio: 0.56,
+                            childAspectRatio: state.cfg.preferences.isLandscapePoster ? 1.18 : 0.56,
                           ),
                           itemCount: items.length,
                           itemBuilder: (context, i) {
@@ -556,6 +561,7 @@ class _GenreItemsPage extends StatelessWidget {
                             return PosterCard(
                               item: it,
                               heroTag: 'genre-all-${it.id}',
+                              landscape: state.cfg.preferences.isLandscapePoster,
                               onTap: () => Navigator.of(context).push(fadeRoute(DetailScreen(state: state, item: it))),
                             );
                           },

@@ -117,6 +117,16 @@ class _SettingsTab extends StatelessWidget {
                     value: prefs.theme == 'auto' ? '跟随系统' : (prefs.theme == 'cuvee' ? 'Cuvee 灵动' : (prefs.theme == 'light' ? '浅色' : '深色')),
                   ),
                 ),
+                InkWell(
+                  onTap: () => _pickPosterStyle(context),
+                  child: _SettingRow(
+                    icon: Icons.view_carousel_outlined,
+                    title: '封面图样式',
+                    value: prefs.backgroundStyle == 'landscape'
+                        ? '横版（16:9）'
+                        : (prefs.backgroundStyle == 'portrait' ? '竖版（2:3）' : '跟随主题（Cuvee 横版）'),
+                  ),
+                ),
                 VinSwitchRow(
                   title: '自动记录播放进度',
                   subtitle: '退出播放器与每 5 秒保存一次，下次继续观看',
@@ -350,6 +360,41 @@ class _SettingsTab extends StatelessWidget {
                   title: o.$2,
                   onTap: () {
                     state.updatePreferences((pref) => pref.theme = o.$1);
+                    Navigator.pop(ctx);
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickPosterStyle(BuildContext context) async {
+    final current = ['auto', 'landscape', 'portrait'].contains(state.cfg.preferences.backgroundStyle)
+        ? state.cfg.preferences.backgroundStyle
+        : 'auto';
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final p = VidPalette.of(ctx);
+        final opts = [
+          ('auto', '跟随主题（Cuvee 横版 / 经典竖版）', Icons.auto_awesome_rounded),
+          ('landscape', '横版（16:9）', Icons.crop_16_9_rounded),
+          ('portrait', '竖版（2:3）', Icons.crop_portrait_rounded),
+        ];
+        return _SheetFrame(
+          title: '封面图样式',
+          child: Column(
+            children: [
+              for (final o in opts)
+                _SheetRow(
+                  icon: current == o.$1 ? Icons.check_circle_rounded : o.$3,
+                  iconColor: current == o.$1 ? VidColors.accentBright : p.muted,
+                  title: o.$2,
+                  onTap: () {
+                    state.updatePreferences((pref) => pref.backgroundStyle = o.$1);
                     Navigator.pop(ctx);
                   },
                 ),

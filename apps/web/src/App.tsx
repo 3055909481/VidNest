@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { api, apiOrigin, getTokens, hasToken, saveTokens } from './api'
 import {
   loadConfig, saveConfig, pullConfig, pushConfig, emptyConfig, clearLocalCache, storageStats,
-  loadLibraryCache, pickRicherItem, LIB_META_SCHEMA, META_SCHEMA_KEY,
+  loadLibraryCache, pickRicherItem, LIB_META_SCHEMA, META_SCHEMA_KEY, isLandscapePoster,
   type ClientConfig, type FileSource, type LibraryItem, type MediaServer,
 } from './config'
 import {
@@ -362,6 +362,7 @@ export default function App() {
     const root = document.documentElement
     const theme = cfg.preferences.theme === 'auto' ? 'dark' : cfg.preferences.theme
     root.dataset.theme = theme
+    root.dataset.posterStyle = isLandscapePoster(theme, cfg.preferences.backgroundStyle) ? 'landscape' : 'portrait'
     root.dataset.mirror = cfg.preferences.mirrorLayout ? '1' : '0'
     const light = theme === 'light'
     let active = true
@@ -388,7 +389,7 @@ export default function App() {
       else applyFallback()
     })
     return () => { active = false }
-  }, [cfg.preferences.theme, heroIndex, heroes.length, hero])
+  }, [cfg.preferences.theme, cfg.preferences.backgroundStyle, heroIndex, heroes.length, hero])
   // 后台预热全部轮播海报的主色 + 预加载下一张海报，切换时不闪黑、颜色即时可用
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -1287,6 +1288,7 @@ export default function App() {
             sections={sections} sectionItems={sectionItems} onSection={setSection}
             onOpen={openDetail} onPlay={startPlay} onAdd={() => setWizard(true)}
             playback={playback} backgroundStyle={cfg.preferences.backgroundStyle}
+            landscapePoster={isLandscapePoster(cfg.preferences.theme, cfg.preferences.backgroundStyle)}
             servers={cfg.media_servers} serverError={serverError} importState={importState} diag={diag}
             onCopyDiag={() => {
               const text = formatDiag(diag)
@@ -1610,12 +1612,12 @@ const HomePage = memo(function HomePage(props: {
   sections: { id: string; label: string; visible: boolean; order: number }[]
   sectionItems: (id: string) => LibraryItem[]
   onSection: (id: string) => void; onOpen: (i: LibraryItem) => void; onPlay: (i: LibraryItem) => void
-  onAdd: () => void; playback: ClientConfig['playback']; backgroundStyle: 'landscape' | 'portrait'
+  onAdd: () => void; playback: ClientConfig['playback']; backgroundStyle: ClientConfig['preferences']['backgroundStyle']; landscapePoster: boolean
   servers?: MediaServer[]; onRefreshServers?: () => void; serverError?: string
   importState?: ImportState; diag?: DiagEntry[]; onCopyDiag?: () => void; onClearCache?: () => void
 }) {
   const { heroes, hero, sections, sectionItems, onSection, onOpen, onPlay, onAdd, heroIndex, setHeroIndex,
-    playback, backgroundStyle, servers = [], onRefreshServers, serverError, importState, diag = [], onCopyDiag, onClearCache } = props
+    playback, landscapePoster, servers = [], onRefreshServers, serverError, importState, diag = [], onCopyDiag, onClearCache } = props
   // 全库重计算全部 memo 化：轮播切图、悬停暂停、顶栏状态变化不再对两万条库反复 sort / dedupe / 分桶
   const all = useMemo(() => sectionItems('recent'), [sectionItems])
   const { resume, categoryRows, categoryTiles, visibleExtraRows } = useMemo(() => {
@@ -1742,7 +1744,7 @@ const HomePage = memo(function HomePage(props: {
   const poster = (it: LibraryItem) => (
     <button className="poster-card" key={it.id} onClick={() => onOpen(it)}>
       <div className="poster-box">
-        <PosterImg it={it} />
+        <PosterImg it={it} landscape={landscapePoster} />
         {it.rating ? <span className="poster-rating"><i className="pr-star">★ </i>{Number(it.rating).toFixed(1)}</span> : null}
       </div>
       <div className="poster-title">{it.title}</div>
@@ -1884,7 +1886,7 @@ const HomePage = memo(function HomePage(props: {
           <ScrollRow>{list.map(poster)}</ScrollRow>
         </section>
       ))}
-      <div className="hint" style={{ padding: '10px 16px' }}>{backgroundStyle === 'portrait' ? '竖图优先' : '横图优先'} · 海报与元数据由刮削/影视服务器提供</div>
+      <div className="hint" style={{ padding: '10px 16px' }}>{landscapePoster ? '横版封面（16:9）' : '竖版封面（2:3）'} · 海报与元数据由刮削/影视服务器提供</div>
     </div>
   )
 }, homePropsEqual)

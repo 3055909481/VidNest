@@ -3146,18 +3146,22 @@
 }
 
 /* ==========================================================================
-   Cuvee 灵动主题（仅在 data-theme="cuvee" 时生效）：
-   - 标志性深海蓝底色 + 冰蓝/白光双层焦点光环 + 弹簧物理微放大；
-   - 详情页电影感缩放淡入 + 弹窗毛玻璃弹性展开 + 页签切换轻盈上浮淡入。
+   Cuvee 灵动主题（仅在 data-theme="cuvee" 时生效，对齐 Cuvee Windows 质感）：
+   - 纯净深蓝灰底色（不被海报动态取色染成浑浊棕底）；
+   - 无边框大圆角封面：悬停时丝滑放大抬升 + 深邃柔影，无硬白框与中心遮挡播放圆标；
+   - 标题静息浅灰、悬停高亮纯白，层级对比利落；
+   - 详情页与弹窗保留电影感缩放淡入与毛玻璃展开。
    ========================================================================== */
 :root[data-platform="desktop"][data-theme="cuvee"] {
-  --bg: #090e17;
-  --surface: #131c2b;
+  --bg: #0d131a;
+  --d-bg: #0d131a;
+  --amb-bg: #0d131a !important;
+  --surface: #141d29;
   --accent: #5caeff;
   --cuvee-ease: cubic-bezier(.22, 1, .36, 1);
-  --cuvee-spring: cubic-bezier(.34, 1.56, .64, 1);
-  --cuvee-halo: 0 0 0 1.5px rgba(255, 255, 255, .88), 0 0 18px rgba(96, 184, 255, .48), 0 10px 28px rgba(0, 0, 0, .42);
-  --cuvee-halo-soft: 0 0 0 1.5px rgba(255, 255, 255, .72), 0 0 14px rgba(96, 184, 255, .38);
+  --cuvee-spring: cubic-bezier(.22, 1.18, .36, 1);
+  --cuvee-lift-shadow: 0 22px 46px rgba(0, 0, 0, .62), 0 6px 16px rgba(0, 0, 0, .4);
+  --cuvee-focus-ring: 0 0 0 2px rgba(255, 255, 255, .86), 0 18px 40px rgba(0, 0, 0, .58);
 }
 
 @keyframes cuvee-view-in {
@@ -3192,11 +3196,11 @@
   animation: cuvee-modal-in .24s var(--cuvee-ease) both;
 }
 
-/* 顶栏胶囊按钮、导航项与子标签：弹性微放大 + 冰蓝白光环 */
+/* 顶栏胶囊按钮、导航项与子标签：轻盈放大与柔和提亮 */
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-qbtn,
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-navrow button,
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-subtabs button {
-  transition: transform .22s var(--cuvee-spring), box-shadow .22s var(--cuvee-ease), background .2s ease, border-color .2s ease, color .2s ease;
+  transition: transform .22s var(--cuvee-ease), background .2s ease, border-color .2s ease, color .2s ease;
 }
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-qbtn:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-qbtn:focus-visible,
@@ -3204,43 +3208,155 @@
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-navrow button:focus-visible,
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-subtabs button:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-subtabs button:focus-visible {
-  transform: translateY(-1px) scale(1.035);
-  box-shadow: var(--cuvee-halo-soft);
+  transform: translateY(-1px) scale(1.03);
 }
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-qbtn:active,
 :root[data-platform="desktop"][data-theme="cuvee"] .tv-navrow button:active {
   transform: scale(.97);
 }
 
-/* 海报卡片、继续观看、媒体库磁贴、剧集卡片与服务器卡片：弹簧抬升 + 冰蓝白光双层光环 */
+/* 横向滚动轨道预留充足上下及左右留白，确保卡片放大抬升与阴影完整不被裁切 */
+:root[data-platform="desktop"][data-theme="cuvee"] .home .vh-row-wrap .row-scroll,
+:root[data-platform="desktop"][data-theme="cuvee"] .home .vh-row-wrap .vh-cat-tiles,
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-track {
+  padding-top: 22px;
+  padding-bottom: 22px;
+  margin-top: -16px;
+  padding-left: 16px;
+  padding-right: 16px;
+  margin-left: -16px;
+  margin-right: -16px;
+}
+
+/* 海报卡片 / 继续观看 / 剧集卡片：外层无边框阴影，仅负责层叠顺序与文字提亮 */
+:root[data-platform="desktop"][data-theme="cuvee"] .home .poster-card,
 :root[data-platform="desktop"][data-theme="cuvee"] .poster-card,
 :root[data-platform="desktop"][data-theme="cuvee"] .vh-continue,
-:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile .vh-cat-cover,
-:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card,
-:root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card {
-  transition: transform .26s var(--cuvee-spring), box-shadow .24s var(--cuvee-ease), border-color .22s ease;
-  will-change: transform;
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card {
+  position: relative;
+  transform: none;
+  box-shadow: none;
+  outline: none;
+  transition: z-index 0s;
 }
+:root[data-platform="desktop"][data-theme="cuvee"] .home .poster-card:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .poster-card:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .poster-card:focus-visible,
 :root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:focus-visible,
-:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile:hover .vh-cat-cover,
-:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile:focus-visible .vh-cat-cover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:hover,
-:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:focus-visible,
-:root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card:hover,
-:root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card:focus-visible {
-  transform: translateY(-4px) scale(1.035);
-  box-shadow: var(--cuvee-halo);
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:focus-visible {
+  transform: none;
+  z-index: 4;
+  box-shadow: none;
+  outline: none;
 }
 
-/* 详情页主播放胶囊与圆形图标按钮：Cuvee 冰蓝发光边 */
+/* 内层封面盒：大圆角、无边框、悬停从底部偏下为基准向上丝滑放大 + 深邃柔影（对齐 Cuvee Windows） */
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card .poster-box,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue .vh-continue-box,
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card .vd-ep-thumb,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile .vh-cat-cover {
+  border-radius: 13px;
+  border-color: transparent;
+  transform-origin: center 78%;
+  will-change: transform;
+  transition: transform .28s var(--cuvee-ease), box-shadow .28s var(--cuvee-ease), filter .24s ease;
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .home .poster-box::after {
+  display: none;
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card:hover .poster-box img {
+  transform: none;
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card:hover .poster-box,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:hover .vh-continue-box,
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:hover .vd-ep-thumb,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile:hover .vh-cat-cover {
+  transform: translateY(-2px) scale(1.075);
+  border-color: transparent;
+  box-shadow: var(--cuvee-lift-shadow);
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card:focus-visible .poster-box,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:focus-visible .vh-continue-box,
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:focus-visible .vd-ep-thumb,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile:focus-visible .vh-cat-cover {
+  transform: translateY(-2px) scale(1.075);
+  border-color: transparent;
+  box-shadow: var(--cuvee-focus-ring);
+}
+
+/* 标题静息低饱和灰、悬停高亮纯白，并随放大封面微下移保持呼吸间距 */
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card .poster-title,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue .vh-continue-info strong,
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card .vd-ep-cap {
+  color: rgba(255, 255, 255, .64);
+  transition: color .22s ease, transform .28s var(--cuvee-ease);
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card .poster-sub,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue .vh-continue-info small {
+  color: rgba(255, 255, 255, .42);
+  transition: color .22s ease, transform .28s var(--cuvee-ease);
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card:hover .poster-title,
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card:focus-visible .poster-title,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:hover .vh-continue-info strong,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:focus-visible .vh-continue-info strong,
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:hover .vd-ep-cap,
+:root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:focus-visible .vd-ep-cap {
+  color: #fff;
+  transform: translateY(4px);
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card:hover .poster-sub,
+:root[data-platform="desktop"][data-theme="cuvee"] .poster-card:focus-visible .poster-sub,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:hover .vh-continue-info small,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:focus-visible .vh-continue-info small {
+  color: rgba(255, 255, 255, .72);
+  transform: translateY(4px);
+}
+
+/* 服务器卡片：无硬框柔和抬升 */
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card {
+  transition: transform .26s var(--cuvee-ease), box-shadow .26s var(--cuvee-ease), border-color .22s ease;
+}
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card:hover,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card:focus-visible {
+  transform: translateY(-3px) scale(1.025);
+  box-shadow: var(--cuvee-lift-shadow);
+}
+
+/* 详情页主播放胶囊与圆形图标按钮：轻盈微放大 */
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-root .vd-play-pill:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-root .vd-play-pill:focus-visible,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-sub-pills > button:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-sub-pills > button:focus-visible,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-top-btn:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-top-btn:focus-visible {
-  box-shadow: var(--cuvee-halo-soft);
+  transform: translateY(-1px) scale(1.03);
+}
+
+/* ==========================================================================
+   横版封面模式（data-poster-style="landscape"，Cuvee 主题默认开启，所有主题均可切换）：
+   对齐 Cuvee Windows 16:9 宽卡片行密度与圆角比例
+   ========================================================================== */
+:root[data-platform="desktop"][data-poster-style="landscape"] .home .poster-card,
+:root[data-platform="desktop"][data-poster-style="landscape"] .poster-card {
+  flex: 0 0 clamp(210px, 14.8vw, 256px);
+  width: clamp(210px, 14.8vw, 256px);
+}
+:root[data-platform="desktop"][data-poster-style="landscape"] .grid .poster-card {
+  width: 100%;
+  flex: none;
+}
+:root[data-platform="desktop"][data-poster-style="landscape"] .grid {
+  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+}
+:root[data-platform="desktop"][data-poster-style="landscape"] .poster-box,
+:root[data-platform="desktop"][data-poster-style="landscape"] .home .poster-box {
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+}
+:root[data-platform="desktop"][data-poster-style="landscape"][data-theme="cuvee"] .poster-box,
+:root[data-platform="desktop"][data-poster-style="landscape"][data-theme="cuvee"] .home .poster-box {
+  border-radius: 13px;
 }

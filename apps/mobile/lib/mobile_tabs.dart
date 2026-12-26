@@ -153,10 +153,10 @@ class _DiscoverTabState extends State<_DiscoverTab> {
                   physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
+                    crossAxisCount: widget.state.cfg.preferences.isLandscapePoster ? (cols >= 4 ? 3 : 2) : cols,
                     mainAxisSpacing: 18,
                     crossAxisSpacing: 12,
-                    childAspectRatio: 0.56,
+                    childAspectRatio: widget.state.cfg.preferences.isLandscapePoster ? 1.18 : 0.56,
                   ),
                   itemCount: results.length,
                   itemBuilder: (context, i) {
@@ -164,6 +164,7 @@ class _DiscoverTabState extends State<_DiscoverTab> {
                     return PosterCard(
                       item: it,
                       heroTag: 'poster-${it.id}-grid',
+                      landscape: widget.state.cfg.preferences.isLandscapePoster,
                       onTap: () => widget.onOpenDetail(it),
                     );
                   },

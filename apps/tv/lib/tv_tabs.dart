@@ -304,18 +304,21 @@ class _TvHeroBackdrop extends StatelessWidget {
   }
 }
 
-/// TV 海报卡：聚焦放大 + 白边光晕
+/// TV 海报卡：支持竖版（2:3）与横版（16:9，Cuvee 主题默认横版），聚焦放大 + 白边光晕
 class TvPosterCard extends StatelessWidget {
   final LibraryItem item;
   final VoidCallback onTap;
   final ValueChanged<String?>? onFocusImage;
   final bool autofocus;
   final bool showRatingBadge;
-  const TvPosterCard({super.key, required this.item, required this.onTap, this.onFocusImage, this.autofocus = false, this.showRatingBadge = true});
+  final bool landscape;
+  const TvPosterCard({super.key, required this.item, required this.onTap, this.onFocusImage, this.autofocus = false, this.showRatingBadge = true, this.landscape = false});
 
   @override
   Widget build(BuildContext context) {
-    final poster = (item.poster ?? '').isNotEmpty ? item.poster! : (item.backdrop ?? '');
+    final poster = landscape
+        ? ((item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? ''))
+        : ((item.poster ?? '').isNotEmpty ? item.poster! : (item.backdrop ?? ''));
     final ambient = (item.backdrop ?? '').isNotEmpty ? item.backdrop! : poster;
     return TvFocusable(
       onTap: onTap,
@@ -355,7 +358,7 @@ class TvPosterCard extends StatelessWidget {
                         VinCachedImage(
                           url: poster,
                           fit: BoxFit.cover,
-                          cacheWidth: 256,
+                          cacheWidth: landscape ? 420 : 256,
                           placeholder: ColoredBox(color: _tvCardBg),
                           errorBuilder: (_, __, ___) => Container(
                             decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF26303C), Color(0xFF171C25)])),
@@ -683,12 +686,12 @@ class _TvHomeTabState extends State<_TvHomeTab> {
             child: _TvSectionTitle(
               row.name,
               actionLabel: row.items.length > 14 ? '查看全部 ›' : null,
-              onAction: row.items.length > 14 ? () => _openBrowse(context, row.name, row.items, prefs.showRatingBadge) : null,
+              onAction: row.items.length > 14 ? () => _openBrowse(context, row.name, row.items, prefs.showRatingBadge, landscape: prefs.isLandscapePoster) : null,
             ),
           ),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 256,
+              height: prefs.isLandscapePoster ? 186 : 256,
               child: ListView.separated(
                 clipBehavior: Clip.none,
                 cacheExtent: 260,
@@ -698,15 +701,16 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                 itemCount: (row.items.length > 14 ? 14 : row.items.length) + (row.items.length > 14 ? 1 : 0),
                 separatorBuilder: (_, __) => const SizedBox(width: 16),
                 itemBuilder: (context, i) {
+                  final isLand = prefs.isLandscapePoster;
                   final cap = row.items.length > 14 ? 14 : row.items.length;
                   if (i >= cap) {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       child: _TvSeeAllTile(
                         count: row.items.length,
-                        width: 128,
-                        height: 192,
-                        onTap: () => _openBrowse(context, row.name, row.items, prefs.showRatingBadge),
+                        width: isLand ? 206 : 128,
+                        height: isLand ? 116 : 192,
+                        onTap: () => _openBrowse(context, row.name, row.items, prefs.showRatingBadge, landscape: isLand),
                       ),
                     );
                   }
@@ -715,8 +719,8 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: SizedBox(
-                      width: 128,
-                      child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge),
+                      width: isLand ? 206 : 128,
+                      child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge, landscape: isLand),
                     ),
                   );
                 },
@@ -737,14 +741,14 @@ class _TvHomeTabState extends State<_TvHomeTab> {
             child: _TvSectionTitle(
               '全部影片',
               actionLabel: deduped.length > 14 ? '查看全部 ›' : null,
-              onAction: deduped.length > 14 ? () => _openBrowse(context, '全部影片', deduped, prefs.showRatingBadge) : null,
+              onAction: deduped.length > 14 ? () => _openBrowse(context, '全部影片', deduped, prefs.showRatingBadge, landscape: prefs.isLandscapePoster) : null,
             ),
           ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 36),
               child: SizedBox(
-                height: 256,
+                height: prefs.isLandscapePoster ? 186 : 256,
                 child: ListView.separated(
                   clipBehavior: Clip.none,
                   cacheExtent: 260,
@@ -754,15 +758,16 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                   itemCount: (deduped.length > 14 ? 14 : deduped.length) + (deduped.length > 14 ? 1 : 0),
                   separatorBuilder: (_, __) => const SizedBox(width: 16),
                   itemBuilder: (context, i) {
+                    final isLand = prefs.isLandscapePoster;
                     final cap = deduped.length > 14 ? 14 : deduped.length;
                     if (i >= cap) {
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         child: _TvSeeAllTile(
                           count: deduped.length,
-                          width: 128,
-                          height: 192,
-                          onTap: () => _openBrowse(context, '全部影片', deduped, prefs.showRatingBadge),
+                          width: isLand ? 206 : 128,
+                          height: isLand ? 116 : 192,
+                          onTap: () => _openBrowse(context, '全部影片', deduped, prefs.showRatingBadge, landscape: isLand),
                         ),
                       );
                     }
@@ -770,8 +775,8 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       child: SizedBox(
-                        width: 128,
-                        child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge),
+                        width: isLand ? 206 : 128,
+                        child: TvPosterCard(item: it, onTap: () => onOpenDetail(it), onFocusImage: onAmbient, showRatingBadge: prefs.showRatingBadge, landscape: isLand),
                       ),
                     );
                   },
@@ -784,12 +789,13 @@ class _TvHomeTabState extends State<_TvHomeTab> {
     );
   }
 
-  void _openBrowse(BuildContext context, String title, List<LibraryItem> list, bool showRatingBadge) {
+  void _openBrowse(BuildContext context, String title, List<LibraryItem> list, bool showRatingBadge, {bool landscape = false}) {
     Navigator.of(context).push(_fade(_TvCategoryBrowseScreen(
       title: title,
       items: list,
       onOpenDetail: onOpenDetail,
       showRatingBadge: showRatingBadge,
+      landscape: landscape,
     )));
   }
 }
@@ -1125,11 +1131,13 @@ class _TvCategoryBrowseScreen extends StatelessWidget {
   final List<LibraryItem> items;
   final ValueChanged<LibraryItem> onOpenDetail;
   final bool showRatingBadge;
+  final bool landscape;
   const _TvCategoryBrowseScreen({
     required this.title,
     required this.items,
     required this.onOpenDetail,
     required this.showRatingBadge,
+    this.landscape = false,
   });
 
   @override
@@ -1185,10 +1193,10 @@ class _TvCategoryBrowseScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(kTvPageX, 6, kTvPageX, 36),
                 physics: const BouncingScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: width >= 1300 ? 7 : 6,
+                  crossAxisCount: landscape ? (width >= 1300 ? 5 : 4) : (width >= 1300 ? 7 : 6),
                   mainAxisSpacing: 20,
                   crossAxisSpacing: 14,
-                  childAspectRatio: 0.53,
+                  childAspectRatio: landscape ? 1.24 : 0.53,
                 ),
                 itemCount: items.length,
                 itemBuilder: (context, i) => TvPosterCard(
@@ -1196,6 +1204,7 @@ class _TvCategoryBrowseScreen extends StatelessWidget {
                   onTap: () => onOpenDetail(items[i]),
                   onFocusImage: (_) {},
                   showRatingBadge: showRatingBadge,
+                  landscape: landscape,
                 ),
               ),
             ),
@@ -1315,9 +1324,19 @@ class _TvDiscoverTabState extends State<_TvDiscoverTab> {
               : GridView.builder(
                   physics: const BouncingScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(kTvPageX, 22, kTvPageX, 46),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 26, crossAxisSpacing: 20, childAspectRatio: 0.56),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: widget.state.cfg.preferences.isLandscapePoster ? (cols >= 6 ? 4 : 3) : cols,
+                    mainAxisSpacing: 26,
+                    crossAxisSpacing: 20,
+                    childAspectRatio: widget.state.cfg.preferences.isLandscapePoster ? 1.24 : 0.56,
+                  ),
                   itemCount: items.length,
-                  itemBuilder: (context, i) => TvPosterCard(item: items[i], onTap: () => widget.onOpenDetail(items[i]), onFocusImage: widget.onAmbient),
+                  itemBuilder: (context, i) => TvPosterCard(
+                    item: items[i],
+                    onTap: () => widget.onOpenDetail(items[i]),
+                    onFocusImage: widget.onAmbient,
+                    landscape: widget.state.cfg.preferences.isLandscapePoster,
+                  ),
                 ),
         ),
       ],

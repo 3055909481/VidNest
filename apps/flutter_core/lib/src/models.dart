@@ -497,7 +497,7 @@ class Preferences {
   String theme; // auto | light | dark
   double rate;
   bool autoSkipIntro;
-  String backgroundStyle;
+  String backgroundStyle; // auto（跟随主题：Cuvee 横版 / 经典竖版）| landscape | portrait
   int seekSeconds;
   bool hideSpoiler;
   bool mirrorLayout; // TV 左右镜像布局：导航右上、Hero 标题右下
@@ -524,7 +524,7 @@ class Preferences {
     this.theme = 'dark',
     this.rate = 1,
     this.autoSkipIntro = true,
-    this.backgroundStyle = 'landscape',
+    this.backgroundStyle = 'auto',
     this.seekSeconds = 10,
     this.hideSpoiler = false,
     this.mirrorLayout = false,
@@ -550,7 +550,7 @@ class Preferences {
         theme: ['auto', 'light', 'dark', 'cuvee'].contains(str(j['theme'])) ? str(j['theme']) : 'dark',
         rate: asDouble(j['rate']) ?? 1,
         autoSkipIntro: asBool(j['autoSkipIntro'], true),
-        backgroundStyle: str(j['backgroundStyle'], 'landscape'),
+        backgroundStyle: ['auto', 'landscape', 'portrait'].contains(str(j['backgroundStyle'])) ? str(j['backgroundStyle']) : 'auto',
         seekSeconds: asInt(j['seekSeconds'], 10),
         hideSpoiler: asBool(j['hideSpoiler']),
         mirrorLayout: asBool(j['mirrorLayout'], false),
@@ -571,6 +571,9 @@ class Preferences {
         srvActiveServer: str(j['srvActiveServer'], ''),
         lowMemoryMode: asBool(j['lowMemoryMode'], false),
       );
+
+  /// 封面图是否为横版（16:9）：跟随主题时 Cuvee 默认横版、经典默认竖版；显式选择横/竖版则以选择为准
+  bool get isLandscapePoster => backgroundStyle == 'landscape' || (backgroundStyle != 'portrait' && theme == 'cuvee');
 
   Map<String, dynamic> toJson() => {
         'theme': theme,

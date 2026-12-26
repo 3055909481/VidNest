@@ -502,6 +502,15 @@ class _TvSettingsPanelState extends State<_TvSettingsPanel> {
             ['经典深色（默认）', 'dark'],
             ['Cuvee 灵动（冰蓝光环与弹性动效）', 'cuvee'],
           ], (v) => _apply((p) => p.theme = v), currentValue: prefs.theme == 'cuvee' ? 'cuvee' : 'dark'),
+          _optionItem('backgroundStyle', '封面图样式', switch (prefs.backgroundStyle) {
+            'landscape' => '横版（16:9）',
+            'portrait' => '竖版（2:3）',
+            _ => '跟随主题（Cuvee 横版）',
+          }, [
+            ['跟随主题（Cuvee 横版 / 经典竖版）', 'auto'],
+            ['横版（16:9）', 'landscape'],
+            ['竖版（2:3）', 'portrait'],
+          ], (v) => _apply((p) => p.backgroundStyle = v), currentValue: ['auto', 'landscape', 'portrait'].contains(prefs.backgroundStyle) ? prefs.backgroundStyle : 'auto'),
           _switchItem('隐藏剧透', prefs.hideSpoiler, (p, v) => p.hideSpoiler = v, subtitle: '开启后详情页简介需按 OK 手动展开'),
           _switchItem('显示评分角标', prefs.showRatingBadge, (p, v) => p.showRatingBadge = v),
           _switchItem('搜索页显示推荐观看', prefs.searchShowRecommend, (p, v) => p.searchShowRecommend = v),

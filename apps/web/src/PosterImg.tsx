@@ -3,16 +3,19 @@ import { useEffect, useMemo, useState } from 'react'
 import type { LibraryItem } from './config'
 import { upgradePosterUrl, upgradeCardBackdropUrl } from './imageUrl'
 
-function posterCandidates(it: LibraryItem): string[] {
-  const list = [upgradePosterUrl(it.poster || it.backdrop), (it.backdrop || '').trim(), upgradePosterUrl(it.poster)]
+function posterCandidates(it: LibraryItem, landscape: boolean): string[] {
+  const list = landscape
+    ? [cardBackdropOf(it), (it.backdrop || '').trim(), upgradePosterUrl(it.poster || '')]
+    : [upgradePosterUrl(it.poster || it.backdrop), (it.backdrop || '').trim(), upgradePosterUrl(it.poster)]
   return [...new Set(list.filter(Boolean))]
 }
 
-export function PosterImg({ it, src, eager = false }: { it: LibraryItem; src?: string; eager?: boolean }) {
-  const key = `${it.id}|${src || ''}|${it.poster || ''}|${it.backdrop || ''}`
+export function PosterImg({ it, src, eager = false, landscape }: { it: LibraryItem; src?: string; eager?: boolean; landscape?: boolean }) {
+  const isLand = landscape ?? (typeof document !== 'undefined' && document.documentElement.dataset.posterStyle === 'landscape')
+  const key = `${it.id}|${isLand ? 'L' : 'P'}|${src || ''}|${it.poster || ''}|${it.backdrop || ''}`
   const srcs = useMemo(() => {
     if (src !== undefined) return [...new Set([src, (it.backdrop || '').trim()].filter(Boolean))]
-    return posterCandidates(it)
+    return posterCandidates(it, isLand)
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   const [idx, setIdx] = useState(0)
   useEffect(() => { setIdx(0) }, [srcs])

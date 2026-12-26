@@ -1211,6 +1211,7 @@ class PosterCard extends StatelessWidget {
   final bool showTitle;
   final String? badge;
   final bool focusable;
+  final bool landscape;
 
   const PosterCard({
     super.key,
@@ -1221,16 +1222,19 @@ class PosterCard extends StatelessWidget {
     this.showTitle = true,
     this.badge,
     this.focusable = false,
+    this.landscape = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = VidPalette.of(context);
-    final url = (item.poster ?? '').isNotEmpty ? item.poster! : (item.backdrop ?? '');
+    final url = landscape
+        ? ((item.backdrop ?? '').isNotEmpty ? item.backdrop! : (item.poster ?? ''))
+        : ((item.poster ?? '').isNotEmpty ? item.poster! : (item.backdrop ?? ''));
     Widget poster = ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(landscape ? 13 : 14),
       child: AspectRatio(
-        aspectRatio: 2 / 3,
+        aspectRatio: landscape ? 16 / 9 : 2 / 3,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1238,7 +1242,7 @@ class PosterCard extends StatelessWidget {
               VinCachedImage(
                 url: url,
                 fit: BoxFit.cover,
-                cacheWidth: 320,
+                cacheWidth: landscape ? 480 : 320,
                 placeholder: _posterFallback(p),
                 errorBuilder: (_, __, ___) => _posterFallback(p),
               )

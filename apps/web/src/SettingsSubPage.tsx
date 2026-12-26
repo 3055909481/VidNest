@@ -59,7 +59,7 @@ export default function SettingsSubPage(props: {
 
   if (name === '通用') {
     groups.push({ rows: [
-      { label: '封面图样式', value: p.backgroundStyle === 'portrait' ? '竖图' : '横图', onClick: pref((d) => { d.preferences.backgroundStyle = d.preferences.backgroundStyle === 'portrait' ? 'landscape' : 'portrait' }) },
+      { label: '封面图样式', value: p.backgroundStyle === 'portrait' ? '竖版（2:3）' : p.backgroundStyle === 'landscape' ? '横版（16:9）' : '跟随主题（Cuvee 横版）', onClick: pref((d) => { d.preferences.backgroundStyle = d.preferences.backgroundStyle === 'auto' ? 'landscape' : d.preferences.backgroundStyle === 'landscape' ? 'portrait' : 'auto' }) },
       { label: '显示轮播图', toggle: p.showHero !== false, onToggle: pref((d) => { d.preferences.showHero = d.preferences.showHero === false }) },
       { label: '隐藏剧透', toggle: p.hideSpoiler === true, onToggle: pref((d) => { d.preferences.hideSpoiler = !d.preferences.hideSpoiler }) },
       { label: '显示评分角标', toggle: p.showRatingBadge !== false, onToggle: pref((d) => { d.preferences.showRatingBadge = d.preferences.showRatingBadge === false }) },
