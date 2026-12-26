@@ -404,11 +404,13 @@ export default function DetailView(props: {
                     <span key={`${b.kind}-${b.label}`} className="cvd-badge">{b.label}</span>
                   ))}
                 </div>
-                {displayOverview && (
-                  <p className="cvd-overview" onClick={() => setFullOverview(true)} title="点击查看完整简介">
-                    {displayOverview}
-                  </p>
-                )}
+                <p
+                  className={`cvd-overview${displayOverview ? '' : ' is-empty'}`}
+                  onClick={displayOverview ? () => setFullOverview(true) : undefined}
+                  title={displayOverview ? '点击查看完整简介' : undefined}
+                >
+                  {displayOverview}
+                </p>
               </div>
 
               <div className="cvd-actions">
