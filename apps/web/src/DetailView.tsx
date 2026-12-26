@@ -23,6 +23,15 @@ function fmtBitrate(bps?: number): string {
   return `${Math.round(bps / 1000)} kbps`
 }
 
+function fmtDurationShort(ms?: number): string {
+  if (!ms || ms <= 0) return ''
+  const mins = Math.max(1, Math.round(ms / 60_000))
+  if (mins < 60) return `${mins}m`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return m > 0 ? `${h}h ${m}m` : `${h}h`
+}
+
 function backdropOf(it: LibraryItem): string {
   return upgradeBackdropUrl(it.backdrop || it.poster)
 }
@@ -62,14 +71,36 @@ export default function DetailView(props: {
   onMark?: (played: boolean) => void; notify?: (s: string) => void
 }) {
   const { item, items, playback, servers, onEnrichItem, onSeriesEpisodesLoaded, onClose, onPlayItem, onOpen, onFavorite, onMark, notify } = props
+  const isCuvee = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'cuvee'
   const [fullOverview, setFullOverview] = useState(false)
   const [more, setMore] = useState(false)
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false)
   const [allEpsOpen, setAllEpsOpen] = useState(false)
+  const [versionOpen, setVersionOpen] = useState(false)
+  const [mediaInfoOpen, setMediaInfoOpen] = useState(false)
+  const [mediaTab, setMediaTab] = useState<'video' | 'audio' | 'sub'>('video')
+  const [activeActor, setActiveActor] = useState<CastMember | null>(null)
+  const [previewEp, setPreviewEp] = useState<LibraryItem | null>(null)
+  const [cuveeScrolled, setCuveeScrolled] = useState(false)
+  const [cuveeTip, setCuveeTip] = useState<{ icon: string; text: string } | null>(null)
   const [enriched, setEnriched] = useState<Partial<LibraryItem> | null>(null)
   const [fetchedEps, setFetchedEps] = useState<LibraryItem[]>([])
   const [epsLoading, setEpsLoading] = useState(false)
   const epTrackRef = useRef<HTMLDivElement | null>(null)
+  const tipTimerRef = useRef<number | undefined>(undefined)
+  const showCuveeTip = (text: string, icon = '♡') => {
+    setCuveeTip({ icon, text })
+    if (tipTimerRef.current) window.clearTimeout(tipTimerRef.current)
+    tipTimerRef.current = window.setTimeout(() => setCuveeTip(null), 1800)
+  }
+  useEffect(() => () => { if (tipTimerRef.current) window.clearTimeout(tipTimerRef.current) }, [])
+  useEffect(() => {
+    setPreviewEp(null)
+    setVersionOpen(false)
+    setMediaInfoOpen(false)
+    setActiveActor(null)
+    setMore(false)
+  }, [item.id])
 
   const liveItem = useMemo<LibraryItem>(() => (enriched ? { ...item, ...enriched } : item), [item, enriched])
 
@@ -163,19 +194,24 @@ export default function DetailView(props: {
   const curRangeIdx = Math.min(rangeIdx, Math.max(0, ranges.length - 1))
   const shownEps = ranges.length > 1 ? (ranges[curRangeIdx]?.items || seasonEps) : seasonEps
 
-  // 弹层内 Esc 优先只关闭剧集网格或季菜单，不连带关掉整个详情页（捕获阶段拦截全局 Esc）
+  // 弹层内 Esc 优先只关闭二级浮层，不连带关掉整个详情页（捕获阶段拦截全局 Esc）
   useEffect(() => {
-    if (!allEpsOpen && !seasonMenuOpen) return
+    if (!allEpsOpen && !seasonMenuOpen && !fullOverview && !versionOpen && !mediaInfoOpen && !activeActor && !more) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
       e.preventDefault()
-      if (allEpsOpen) setAllEpsOpen(false)
+      if (fullOverview) setFullOverview(false)
+      else if (versionOpen) setVersionOpen(false)
+      else if (mediaInfoOpen) setMediaInfoOpen(false)
+      else if (activeActor) setActiveActor(null)
+      else if (more) setMore(false)
+      else if (allEpsOpen) setAllEpsOpen(false)
       else if (seasonMenuOpen) setSeasonMenuOpen(false)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [allEpsOpen, seasonMenuOpen])
+  }, [allEpsOpen, seasonMenuOpen, fullOverview, versionOpen, mediaInfoOpen, activeActor, more])
 
   const fav = playback[liveItem.id]?.favorite
   const played = playback[liveItem.id]?.played
@@ -239,6 +275,409 @@ export default function DetailView(props: {
 
   const mi = liveItem.mediaInfo
   const bitrateText = fmtBitrate(mi?.bitrate)
+  const defaultEp = useMemo<LibraryItem | null>(() => {
+    if (!isSeriesPlaceholder && liveItem.kind === 'episode') return liveItem
+    if (!episodes.length) return null
+    let latest: LibraryItem | null = null
+    let latestAt = 0
+    for (const ep of episodes) {
+      const p = playback[ep.id]
+      if (p?.updatedAt && p.updatedAt > latestAt) {
+        latestAt = p.updatedAt
+        latest = ep
+      }
+    }
+    if (latest) return latest
+    return seasonEps.find((ep) => !playback[ep.id]?.played) || seasonEps[0] || episodes[0]
+  }, [isSeriesPlaceholder, liveItem, episodes, seasonEps, playback])
+
+  const displayItem = previewEp || defaultEp || liveItem
+  const displayMi = displayItem.mediaInfo || liveItem.mediaInfo
+  const displayBitrate = fmtBitrate(displayMi?.bitrate)
+  const displayDuration = fmtDurationShort(displayMi?.durationMs || playback[displayItem.id]?.durationMs || liveItem.mediaInfo?.durationMs)
+  const displayYear = displayItem.year || liveItem.year
+  const displayYearDur = [displayYear ? String(displayYear) : '', displayDuration].filter(Boolean).join(' • ')
+  const displayRating = displayItem.rating || liveItem.rating
+  const displayGenres = (displayItem.genres?.length ? displayItem.genres : genres).slice(0, 4)
+  const displayBadges = useMemo(() => {
+    const b = mediaBadgesOf(displayItem)
+    return b.length ? b : specBadges
+  }, [displayItem, specBadges])
+  const displayTitle = displayItem.kind === 'episode' && !displayItem.path.startsWith('series:')
+    ? `${titleText} • S${episodeSeasonOf(displayItem)}:E${episodeNoOf(displayItem)}`
+    : titleText
+  const displayOverview = (displayItem.overview || overview || '').replace(/^「[^」]+·第\s*\d+\s*季·第\s*\d+\s*集」\s*/, '')
+  const displaySubtitles = displayItem.subtitles?.length ? displayItem.subtitles : liveItem.subtitles
+  const actorWorks = useMemo(() => {
+    if (!activeActor) return { movies: [] as LibraryItem[], shows: [] as LibraryItem[] }
+    const target = activeActor.name.trim().toLowerCase()
+    const matched = items.filter((it) =>
+      (it.cast || []).some((n) => n.trim().toLowerCase() === target)
+      || (it.castMembers || []).some((c) => c.name.trim().toLowerCase() === target),
+    )
+    const seenShow = new Set<string>()
+    const movies: LibraryItem[] = []
+    const shows: LibraryItem[] = []
+    for (const it of matched) {
+      if (it.kind === 'movie') movies.push(it)
+      else {
+        const k = seriesTitleOf(it)
+        if (seenShow.has(k)) continue
+        seenShow.add(k)
+        shows.push(it)
+      }
+    }
+    return { movies, shows }
+  }, [activeActor, items])
+
+  if (isCuvee) {
+    const primaryPlayTarget = displayItem.path.startsWith('series:') && episodes.length ? episodes[0] : displayItem
+    const pbPlay = playback[primaryPlayTarget.id]
+    const playResumeSec = pbPlay && !pbPlay.played && pbPlay.positionMs > 15_000
+      ? Math.floor(pbPlay.positionMs / 1000) : 0
+    const versionSummary = [displayMi?.resolution || qualityTagOf(displayItem).short || q.short, displayBitrate, displayMi?.videoCodec, displayMi?.videoRange, displayMi?.audioCodec].filter(Boolean).join(' · ')
+    const isShowItem = episodes.length > 0 || liveItem.kind === 'episode'
+    return (
+      <div className={`overlay detail-overlay vh-detail vd-root cvd-root${cuveeScrolled ? ' is-scrolled' : ''}`}>
+        <div className="cvd-backdrop" style={{ backgroundImage: `url(${backdropOf(liveItem)})` }} />
+        <div className="cvd-backdrop-scrim" aria-hidden="true" />
+        <header className="cvd-topbar">
+          <button type="button" className="cvd-back-btn" onClick={onClose} aria-label="返回" title="返回 (Esc)">‹</button>
+          <span className="cvd-top-title">{titleText}</span>
+          <span className="cvd-top-spacer" />
+        </header>
+
+        <div className="cvd-scroll" onScroll={(e) => setCuveeScrolled(e.currentTarget.scrollTop > 60)}>
+          <section className="cvd-stage">
+            <div className="cvd-hero-bar">
+              <div className="cvd-info">
+                <h1 className="cvd-title">{displayTitle}</h1>
+                <div className="cvd-meta">
+                  {displayRating ? <span className="cvd-rating">★ {Number(displayRating).toFixed(1)}</span> : null}
+                  {displayYearDur && <span>{displayYearDur}</span>}
+                  {displayGenres.length > 0 && <span className="cvd-genres">{displayGenres.join(', ')}</span>}
+                  {displayBadges.slice(0, 4).map((b) => (
+                    <span key={`${b.kind}-${b.label}`} className="cvd-badge">{b.label}</span>
+                  ))}
+                </div>
+                {displayOverview && (
+                  <p className="cvd-overview" onClick={() => setFullOverview(true)} title="点击查看完整简介">
+                    {displayOverview}
+                  </p>
+                )}
+              </div>
+
+              <div className="cvd-actions">
+                {cuveeTip && (
+                  <div className="cvd-tip-pill">
+                    <span className="cvd-tip-icon">{cuveeTip.icon}</span>
+                    <span>{cuveeTip.text}</span>
+                  </div>
+                )}
+                <div className="cvd-icon-row">
+                  <button type="button" className={`cvd-circle-btn${fav ? ' active' : ''}`} title={fav ? '取消收藏' : '加入收藏'} aria-label="收藏"
+                    onClick={() => { onFavorite(); showCuveeTip(fav ? '已取消收藏' : '已加入收藏', fav ? '♡' : '♥') }}>
+                    {fav ? '♥' : '♡'}
+                  </button>
+                  <button type="button" className={`cvd-circle-btn${played ? ' active' : ''}`} title={played ? '标记为未观看' : '标记为已观看'} aria-label="已观看"
+                    onClick={() => { onMark?.(!played); showCuveeTip(played ? '已标记为未观看' : '已标记为已观看', '✓') }}>
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </button>
+                  <button type="button" className="cvd-circle-btn" title="选择版本" aria-label="选择版本"
+                    onClick={() => setVersionOpen(true)}>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="4" y="4" width="11" height="11" rx="2.5" />
+                      <path d="M9 19h8.5A2.5 2.5 0 0 0 20 16.5V9" />
+                    </svg>
+                  </button>
+                  <div className="cvd-more-wrap">
+                    <button type="button" className={`cvd-circle-btn${more ? ' active' : ''}`} title="更多" aria-label="更多"
+                      onClick={() => setMore((v) => !v)}>
+                      ···
+                    </button>
+                    {more && <>
+                      <div className="vd-menu-catch" onClick={() => setMore(false)} />
+                      <div className="cvd-more-menu" role="menu">
+                        <button type="button" onClick={() => { setMore(false); onFavorite(); showCuveeTip(fav ? '已取消收藏' : '已加入收藏', fav ? '♡' : '♥') }}>
+                          <span>{fav ? '♥' : '♡'}</span><span>{fav ? '取消收藏' : (isShowItem ? '收藏本剧' : '收藏本片')}</span>
+                        </button>
+                        <button type="button" onClick={() => { setMore(false); onMark?.(!played); showCuveeTip(played ? '已标记为未观看' : '已标记为已观看', '✓') }}>
+                          <span>👁</span><span>{played ? (isShowItem ? '将本剧标记为未观看' : '标记为未观看') : (isShowItem ? '将本剧标记为已观看' : '标记为已观看')}</span>
+                        </button>
+                        <button type="button" onClick={() => { setMore(false); setMediaTab('video'); setMediaInfoOpen(true) }}>
+                          <span>ⓘ</span><span>查看媒体信息</span>
+                        </button>
+                        {episodes.length > 0 && (
+                          <button type="button" onClick={() => { setMore(false); setAllEpsOpen(true) }}>
+                            <span>▦</span><span>全部剧集</span>
+                          </button>
+                        )}
+                      </div>
+                    </>}
+                  </div>
+                </div>
+                <button type="button" className="cvd-play-pill" onClick={() => onPlayItem(primaryPlayTarget)}>
+                  <span className="cvd-play-tri">▶</span>
+                  {epsLoading && isSeriesPlaceholder ? <span>加载剧集中…</span> : (playResumeSec > 0 ? <span>继续播放 {fmtClock(playResumeSec * 1000)}</span> : null)}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div className="cvd-content">
+            {episodes.length > 0 && (
+              <section className="cvd-section">
+                {seasons.length > 0 && (
+                  <div className="cvd-seasons-block">
+                    <h3 className="cvd-sec-title">共{seasons.length}季</h3>
+                    <div className="cvd-season-pills">
+                      {seasons.map((s) => (
+                        <button type="button" key={s} className={`cvd-season-pill${s === season ? ' active' : ''}`}
+                          onClick={() => {
+                            setSeason(s)
+                            setRangeIdx(0)
+                            const nextSeasonEps = dedupSeasonEpisodes(episodesInSeason(episodes, s), liveItem.id)
+                            setPreviewEp(nextSeasonEps[0] || null)
+                            epTrackRef.current?.scrollTo({ left: 0 })
+                          }}>
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="cvd-sec-head">
+                  <h3 className="cvd-sec-title">共{seasonEps.length}集</h3>
+                  <button type="button" className="cvd-sec-more" onClick={() => setAllEpsOpen(true)}>全部</button>
+                </div>
+                <div className="cvd-ep-wrap">
+                  <button type="button" className="cvd-track-arrow prev" onClick={() => scrollEpTrack(-1)} aria-label="上一页剧集">‹</button>
+                  <div ref={epTrackRef} className="cvd-ep-track">
+                    {seasonEps.map((ep, idx) => {
+                      const isCur = ep.id === displayItem.id
+                      const p = playback[ep.id]
+                      const pct = p && p.durationMs > 0 ? Math.min(100, Math.max(0, (p.positionMs / p.durationMs) * 100)) : 0
+                      return (
+                        <button type="button" key={ep.id}
+                          className={`cvd-ep-card${isCur ? ' active' : ''}`}
+                          onMouseEnter={() => setPreviewEp(ep)}
+                          onFocus={() => setPreviewEp(ep)}
+                          onClick={() => { setPreviewEp(ep); setSeason(episodeSeasonOf(ep)); onOpen(ep); onPlayItem(ep) }}>
+                          <div className="cvd-ep-thumb">
+                            <EpisodeThumb ep={ep} />
+                            {p?.played && <span className="vd-ep-played-mark">✓</span>}
+                            {pct > 1 && pct < 97 && <span className="vd-ep-prog"><i style={{ width: `${pct}%` }} /></span>}
+                          </div>
+                          <div className="cvd-ep-cap">{episodeCaption(ep, idx)}</div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <button type="button" className="cvd-track-arrow next" onClick={() => scrollEpTrack(1)} aria-label="下一页剧集">›</button>
+                </div>
+              </section>
+            )}
+
+            {castMembers.length > 0 && (
+              <section className="cvd-section">
+                <div className="cvd-sec-head">
+                  <h3 className="cvd-sec-title">演员<span className="cvd-count-pill">{castMembers.length}</span></h3>
+                </div>
+                <div className="cvd-cast-track">
+                  {castMembers.map((c) => (
+                    <button type="button" className="cvd-cast-card" key={`${c.name}-${c.role || ''}`} onClick={() => setActiveActor(c)}>
+                      <CastAvatar member={c} />
+                      <span className="cvd-cast-name" title={c.name}>{c.name}</span>
+                      {c.role && <small className="cvd-cast-role" title={c.role}>{c.role}</small>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {related.length > 0 && (
+              <section className="cvd-section">
+                <div className="cvd-sec-head">
+                  <h3 className="cvd-sec-title">同类推荐<span className="cvd-count-pill">{related.length}</span></h3>
+                </div>
+                <div className="cvd-related-track">
+                  {related.map((it) => (
+                    <button type="button" className="cvd-rel-card" key={it.id} onClick={() => onOpen(it)}>
+                      <div className="cvd-rel-poster"><PosterImg it={it} landscape={false} /></div>
+                      <div className="cvd-rel-title">{it.title}</div>
+                      {it.year ? <div className="cvd-rel-year">{it.year}</div> : null}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        </div>
+
+        {fullOverview && (
+          <div className="cvd-blur-modal" role="dialog" aria-modal="true" onClick={() => setFullOverview(false)}>
+            <button type="button" className="cvd-modal-close" onClick={() => setFullOverview(false)} aria-label="关闭">✕</button>
+            <div className="cvd-overview-box" onClick={(e) => e.stopPropagation()}>
+              <h2>{displayTitle}</h2>
+              <p>{displayOverview}</p>
+            </div>
+          </div>
+        )}
+
+        {versionOpen && (
+          <div className="cvd-blur-modal" role="dialog" aria-modal="true" onClick={() => setVersionOpen(false)}>
+            <button type="button" className="cvd-modal-close" onClick={() => setVersionOpen(false)} aria-label="关闭">✕</button>
+            <div className="cvd-version-box" onClick={(e) => e.stopPropagation()}>
+              <h2>选择版本</h2>
+              <div className="cvd-version-list">
+                {variants.map((v) => {
+                  const vmi = v.mediaInfo
+                  const vq = qualityTagOf(v).short
+                  const mainLine = [vmi?.resolution || vq || '默认版本', fmtBitrate(vmi?.bitrate), vmi?.videoCodec, vmi?.videoRange, vmi?.audioCodec].filter(Boolean).join(' · ')
+                  const subParts = [vmi?.container?.toUpperCase(), fmtSize(v.size) !== '—' ? fmtSize(v.size) : '', v.name].filter(Boolean)
+                  const active = v.id === liveItem.id
+                  return (
+                    <button type="button" key={v.id} className={`cvd-version-item${active ? ' active' : ''}`}
+                      onClick={() => { setVersionOpen(false); if (!active) onOpen(v) }}>
+                      <div className="cvd-version-text">
+                        <strong>{mainLine}</strong>
+                        <small>{subParts.join(' · ')}</small>
+                      </div>
+                      {active && <span className="cvd-version-check">✓</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {mediaInfoOpen && (
+          <div className="cvd-mediainfo-page" role="dialog" aria-modal="true">
+            <header className="cvd-topbar">
+              <button type="button" className="cvd-back-btn" onClick={() => setMediaInfoOpen(false)} aria-label="返回">‹</button>
+              <span className="cvd-top-title">媒体信息</span>
+              <span className="cvd-top-spacer" />
+            </header>
+            <div className="cvd-mi-grid">
+              <div className="cvd-mi-left">
+                <div className="cvd-mi-poster"><PosterImg it={displayItem} landscape={false} /></div>
+                <div className="cvd-mi-cap">{versionSummary || displayItem.name}</div>
+                <div className="cvd-mi-sub">{fmtSize(displayItem.size || liveItem.size)}{displayMi?.container ? ` · ${displayMi.container.toUpperCase()}` : ''}</div>
+              </div>
+              <div className="cvd-mi-right">
+                <div className="cvd-mi-tabs">
+                  <button type="button" className={mediaTab === 'video' ? 'active' : ''} onClick={() => setMediaTab('video')}>视频</button>
+                  <button type="button" className={mediaTab === 'audio' ? 'active' : ''} onClick={() => setMediaTab('audio')}>音频</button>
+                  <button type="button" className={mediaTab === 'sub' ? 'active' : ''} onClick={() => setMediaTab('sub')}>字幕</button>
+                </div>
+                {mediaTab === 'video' && (
+                  <div className="cvd-mi-table">
+                    <div><span>容器</span><strong>{displayMi?.container || '—'}</strong></div>
+                    <div><span>编码</span><strong>{displayMi?.videoCodec || '—'}</strong></div>
+                    <div><span>分辨率</span><strong>{displayMi?.width && displayMi?.height ? `${displayMi.width} × ${displayMi.height}` : (displayMi?.resolution || '—')}</strong></div>
+                    <div><span>动态范围</span><strong>{displayMi?.videoRange || 'SDR'}</strong></div>
+                    <div><span>色深</span><strong>{displayMi?.bitDepth ? `${displayMi.bitDepth} bit` : '—'}</strong></div>
+                    <div><span>码率</span><strong>{displayBitrate || '—'}</strong></div>
+                    <div><span>时长</span><strong>{displayDuration || '—'}</strong></div>
+                    <div><span>文件大小</span><strong>{fmtSize(displayItem.size || liveItem.size)}</strong></div>
+                    <div><span>文件名</span><strong>{displayItem.name}</strong></div>
+                  </div>
+                )}
+                {mediaTab === 'audio' && (
+                  <div className="cvd-mi-table">
+                    <div><span>音频编码</span><strong>{displayMi?.audioCodec || '—'}</strong></div>
+                    <div><span>声道布局</span><strong>{displayMi?.audioChannels || '—'}</strong></div>
+                    <div><span>总码率</span><strong>{displayBitrate || '—'}</strong></div>
+                  </div>
+                )}
+                {mediaTab === 'sub' && (
+                  displaySubtitles?.length ? (
+                    <div className="cvd-mi-table">
+                      {displaySubtitles.map((s) => (
+                        <div key={s.index}><span>轨 #{s.index}</span><strong>{s.label || s.lang || '字幕'}{s.external ? ' (外挂)' : ''}</strong></div>
+                      ))}
+                    </div>
+                  ) : <div className="cvd-mi-empty">没有外挂/内封字幕信息</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeActor && (
+          <div className="cvd-actor-page" role="dialog" aria-modal="true">
+            <header className="cvd-topbar">
+              <button type="button" className="cvd-back-btn" onClick={() => setActiveActor(null)} aria-label="返回">‹</button>
+              <span className="cvd-top-title">{activeActor.name}</span>
+              <span className="cvd-top-spacer" />
+            </header>
+            <div className="cvd-actor-body">
+              <div className="cvd-actor-head">
+                <CastAvatar member={activeActor} />
+                <div>
+                  <h2>{activeActor.name}</h2>
+                  {activeActor.role && <p>饰 {activeActor.role}</p>}
+                </div>
+              </div>
+              {actorWorks.movies.length > 0 && (
+                <section className="cvd-section">
+                  <div className="cvd-sec-head"><h3 className="cvd-sec-title">电影<span className="cvd-count-pill">{actorWorks.movies.length}</span></h3></div>
+                  <div className="cvd-related-track">
+                    {actorWorks.movies.map((m) => (
+                      <button type="button" className="cvd-rel-card" key={m.id} onClick={() => { setActiveActor(null); onOpen(m) }}>
+                        <div className="cvd-rel-poster"><PosterImg it={m} landscape={false} /></div>
+                        <div className="cvd-rel-title">{m.title}</div>
+                        {m.year ? <div className="cvd-rel-year">{m.year}</div> : null}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {actorWorks.shows.length > 0 && (
+                <section className="cvd-section">
+                  <div className="cvd-sec-head"><h3 className="cvd-sec-title">剧集<span className="cvd-count-pill">{actorWorks.shows.length}</span></h3></div>
+                  <div className="cvd-related-track">
+                    {actorWorks.shows.map((s) => (
+                      <button type="button" className="cvd-rel-card" key={s.id} onClick={() => { setActiveActor(null); onOpen(s) }}>
+                        <div className="cvd-rel-poster"><PosterImg it={s} landscape={false} /></div>
+                        <div className="cvd-rel-title">{seriesTitleOf(s)}</div>
+                        {s.year ? <div className="cvd-rel-year">{s.year}</div> : null}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          </div>
+        )}
+
+        {allEpsOpen && (
+          <div className="vd-all-modal" role="dialog" aria-modal="true" aria-label={`${titleText} 剧集列表`}>
+            <div className="vd-all-head">
+              <button type="button" className="vd-top-btn" onClick={() => setAllEpsOpen(false)} aria-label="返回剧集列表">‹</button>
+              <h2>{titleText} {seasonLabel(season)}</h2>
+              <button type="button" className="vd-top-btn vd-all-close" onClick={() => setAllEpsOpen(false)} aria-label="关闭">✕</button>
+            </div>
+            {seasons.length > 1 && (
+              <div className="vd-all-seasons">
+                {seasons.map((s) => (
+                  <button type="button" key={s} className={s === season ? 'vd-all-season active' : 'vd-all-season'}
+                    onClick={() => setSeason(s)}>{seasonLabel(s)}</button>
+                ))}
+              </div>
+            )}
+            <div className="vd-all-grid">
+              {seasonEps.map((ep, i) => renderEpCard(ep, i, true))}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="overlay detail-overlay vh-detail vd-root">
