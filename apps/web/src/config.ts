@@ -30,6 +30,8 @@ export interface MediaServer {
   password?: string
   /** API 密钥 / X-Plex-Token：免账号密码登录，Plex 必填 */
   token?: string
+  /** Emby/Jellyfin 登录后返回的用户 ID，用于 /Users/{userId}/Views 与 /Users/{userId}/Items */
+  userId?: string
   auth_mode?: 'password' | 'token'
   path?: string
   sync_enabled: boolean

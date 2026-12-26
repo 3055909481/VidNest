@@ -64,6 +64,7 @@ export default function ServersPage(props: {
   const [cardMenu, setCardMenu] = useState<MediaServer | null>(null)
   const [icon, setIcon] = useState('')
   const [iconPickOpen, setIconPickOpen] = useState(false)
+  const [showPwd, setShowPwd] = useState(false)
 
   const spec = serverSpecOf(kind)
   const auth = authChoiceOf(spec, form)
@@ -75,6 +76,7 @@ export default function ServersPage(props: {
     setEditingId(existing?.id ?? null)
     setIcon(existing?.icon || '')
     setIconPickOpen(false)
+    setShowPwd(false)
     if (existing) {
       setForm(serverFormFrom(existing))
       setAdvOpen(k === 'custom' || !!existing.path || existing.scheme !== sp.defaultScheme || String(existing.port) !== sp.defaultPort)
@@ -125,12 +127,15 @@ export default function ServersPage(props: {
     setBusy(true); setError(''); setOk('')
     try {
       const r = await serverTest({ ...serverFormDraft(kind, form), id: 'test', addedAt: Date.now() })
-      setOk(`连接成功：识别到 ${r.folders} 个媒体库 · ${r.protocolInfo}`)
+      if (r.detected) {
+        setForm((f) => ({ ...f, scheme: r.detected.scheme, port: String(r.detected.port), path: r.detected.path }))
+      }
+      setOk(`连接成功（${r.detected.url}）：识别到 ${r.folders} 个媒体库 · ${r.protocolInfo}`)
     } catch (e) { setError(`连接失败：${String(e)}`) }
     finally { setBusy(false) }
   }
 
-  const closeFlow = () => { setView('list'); setError(''); setOk('') }
+  const closeFlow = () => { setView('list'); setError(''); setOk(''); setShowPwd(false) }
 
   const cardOpts: MenuItem[] = cardMenu ? [
     ...(onSetActiveSource ? [{ label: sourceFilter === `server:${cardMenu.id}` ? '当前启用的服务器' : '设为当前启用服务器', icon: '●', onClick: () => onSetActiveSource(cardMenu.id) }] : []),
@@ -242,7 +247,7 @@ export default function ServersPage(props: {
                     onChange={(e) => set('token', e.target.value)} />
                   <div className="srv-help">{kind === 'plex'
                     ? 'Plex 使用 X-Plex-Token：登录 plex.tv/web 打开任意影片「查看 XML」，URL 里的 X-Plex-Token= 即为令牌。'
-                    : 'Emby / Jellyfin 后台 → 高级 → API 密钥，生成后直接粘贴；比账号密码更稳定，不受两步验证影响。'}</div>
+                    : 'Jellyfin 后台 → 高级 → API 密钥，生成后直接粘贴；比账号密码更稳定，不受两步验证影响。'}</div>
                 </>
               ) : (
                 <div className="srv-two">
@@ -253,8 +258,26 @@ export default function ServersPage(props: {
                   </label>
                   <label className="srv-field">
                     <span className="srv-label">密码</span>
-                    <input className="srv-input" type="password" value={form.password || ''} autoComplete="current-password"
-                      placeholder="选填 / 用户密码" onChange={(e) => set('password', e.target.value)} />
+                    <div className="srv-pwd-wrap">
+                      <input className="srv-input" type={showPwd ? 'text' : 'password'} value={form.password || ''} autoComplete="current-password"
+                        placeholder="选填 / 用户密码" onChange={(e) => set('password', e.target.value)} />
+                      <button type="button" className="srv-pwd-eye" aria-label={showPwd ? '隐藏密码' : '显示密码'} title={showPwd ? '隐藏密码' : '显示密码'}
+                        onClick={() => setShowPwd((v) => !v)}>
+                        {showPwd ? (
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                            <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                            <line x1="1" y1="1" x2="23" y2="23" />
+                          </svg>
+                        ) : (
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
                   </label>
                 </div>
               )}

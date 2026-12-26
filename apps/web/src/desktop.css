@@ -3098,11 +3098,62 @@
 }
 
 /* ==========================================================================
+   媒体库磁贴动图轮播层（普通非 Cuvee Emby 服务器悬停/聚焦时平滑切换库内多图）
+   ========================================================================== */
+@keyframes vh-cat-kenburns {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.11) translate3d(-1.5%, -1%, 0); }
+}
+.vh-cat-cover .vh-cat-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity .52s cubic-bezier(.22, 1, .36, 1), transform .42s cubic-bezier(.32, .72, 0, 1);
+  will-change: opacity, transform;
+}
+.vh-cat-cover .vh-cat-layer.is-active {
+  opacity: 1;
+}
+.vh-cat-cover .vh-cat-layer.is-motion {
+  animation: vh-cat-kenburns 2.2s ease-out forwards;
+}
+.vh-cat-dots {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  z-index: 2;
+  display: flex;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 99px;
+  background: rgba(8, 12, 20, .48);
+  backdrop-filter: blur(8px);
+}
+.vh-cat-dots i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .36);
+  transition: width .24s cubic-bezier(.22, 1, .36, 1), background .24s ease;
+}
+.vh-cat-dots i.is-on {
+  width: 12px;
+  background: #fff;
+}
+
+/* ==========================================================================
    Cuvee 灵动主题（仅在 data-theme="cuvee" 时生效）：
-   - 标志性冰蓝/白光双层焦点光环 + 弹簧物理微放大；
+   - 标志性深海蓝底色 + 冰蓝/白光双层焦点光环 + 弹簧物理微放大；
    - 详情页电影感缩放淡入 + 弹窗毛玻璃弹性展开 + 页签切换轻盈上浮淡入。
    ========================================================================== */
 :root[data-platform="desktop"][data-theme="cuvee"] {
+  --bg: #090e17;
+  --surface: #131c2b;
+  --accent: #5caeff;
   --cuvee-ease: cubic-bezier(.22, 1, .36, 1);
   --cuvee-spring: cubic-bezier(.34, 1.56, .64, 1);
   --cuvee-halo: 0 0 0 1.5px rgba(255, 255, 255, .88), 0 0 18px rgba(96, 184, 255, .48), 0 10px 28px rgba(0, 0, 0, .42);
@@ -3161,10 +3212,10 @@
   transform: scale(.97);
 }
 
-/* 海报卡片、继续观看、分类磁贴、剧集卡片与服务器卡片：弹簧抬升 + 冰蓝白光双层光环 */
+/* 海报卡片、继续观看、媒体库磁贴、剧集卡片与服务器卡片：弹簧抬升 + 冰蓝白光双层光环 */
 :root[data-platform="desktop"][data-theme="cuvee"] .poster-card,
-:root[data-platform="desktop"][data-theme="cuvee"] .continue-card,
-:root[data-platform="desktop"][data-theme="cuvee"] .cat-tile,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile .vh-cat-cover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card,
 :root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card {
   transition: transform .26s var(--cuvee-spring), box-shadow .24s var(--cuvee-ease), border-color .22s ease;
@@ -3172,10 +3223,10 @@
 }
 :root[data-platform="desktop"][data-theme="cuvee"] .poster-card:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .poster-card:focus-visible,
-:root[data-platform="desktop"][data-theme="cuvee"] .continue-card:hover,
-:root[data-platform="desktop"][data-theme="cuvee"] .continue-card:focus-visible,
-:root[data-platform="desktop"][data-theme="cuvee"] .cat-tile:hover,
-:root[data-platform="desktop"][data-theme="cuvee"] .cat-tile:focus-visible,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:hover,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-continue:focus-visible,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile:hover .vh-cat-cover,
+:root[data-platform="desktop"][data-theme="cuvee"] .vh-cat-tile:focus-visible .vh-cat-cover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:hover,
 :root[data-platform="desktop"][data-theme="cuvee"] .vd-ep-card:focus-visible,
 :root[data-platform="desktop"][data-theme="cuvee"] .vh-server-card:hover,

@@ -57,17 +57,27 @@ export function serverBaseCandidates(ms: MediaServer): ServerCandidate[] {
   }
   const origPort = Number(ms.port) || 0
   const origScheme: 'http' | 'https' = ms.scheme === 'https' ? 'https' : 'http'
-  if (origPort) push(make(origScheme, origPort), true)
+  const isDomain = host.includes('.') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host) && !host.endsWith('.local') && host !== 'localhost'
+  // 仅填裸域名且保持默认 http:8096 时，优先尝试 https:443（公网 Emby 反代最常见），减少探测等待
+  if (isDomain && origScheme === 'http' && origPort === 8096 && !path) {
+    push(make('https', 443), true)
+    push(make(origScheme, origPort))
+  } else if (origPort) {
+    push(make(origScheme, origPort), true)
+  }
   // 域名型站点最常见：https 默认 443；内网常见：http 8096 / https 8920
   push(make('https', 443))
   push(make('http', 8096))
   push(make('https', 8920))
   push(make('http', 80))
   if (ms.kind === 'plex') push(make('http', 32400))
-  // 反代可能带子路径，也可能是根路径；两种都试
+  // 反代可能带子路径（如 /emby），也可能是根路径；两种都试
   if (path) {
     push(make(origScheme, origPort || 443, ''))
     push(make('https', 443, ''))
+  } else if (ms.kind === 'emby' || ms.kind === 'other') {
+    push(make('https', 443, 'emby'))
+    push(make('http', 8096, 'emby'))
   }
   return list
 }

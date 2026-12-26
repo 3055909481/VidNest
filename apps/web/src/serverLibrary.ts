@@ -1,7 +1,7 @@
 // 影视服务器 → 统一媒体库：登录后读取服务器自带媒体库，转成 LibraryItem 汇入主页海报墙。
 // 对齐 VidHub / 网易爆米花：服务器页只负责添加/配置/选择，观看一律从主页媒体库进入。
 import type { LibraryItem, MediaServer } from './config'
-import { fetchServerName, probeServer, serverFolders, serverItems, serverLogin, type VideoFile } from './connectors'
+import { fetchServerName, getEmbyUserId, probeServer, serverFolders, serverItems, serverLogin, type VideoFile } from './connectors'
 import { candidateConfig, cleanHost, mapLimit, readSyncMeta } from './serverProbe'
 import { protocolLabel } from './serverProtocol'
 import { makeItem, parseName, type MetaResult } from './scraper'
@@ -60,6 +60,7 @@ export function serverItemToLibraryItem(ms: MediaServer, v: VideoFile): LibraryI
 
 export interface ServerImportResult {
   token: string
+  userId?: string
   folders: number
   items: LibraryItem[]
   /** 探测到的地址与原配置不同时，回写这些字段（scheme/port/path） */
@@ -72,6 +73,7 @@ export interface ServerImportResult {
 
 export interface ImportReady {
   token: string
+  userId?: string
   base: string
   fixed?: Partial<MediaServer>
   folders: number
@@ -123,8 +125,9 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
   if (!folders.length && probe.protocol !== 'plex' && probe.protocol !== 'custom') {
     folders = [{ id: '', name: serverName || '媒体库' }]
   }
+  const userId = getEmbyUserId(token, active) || undefined
   const patch = probe.candidate.primary ? undefined : { ...fixed, host: cleanHost(ms.host) }
-  events.onReady?.({ token, base: probe.candidate.url, fixed: patch, folders: folders.length, serverName })
+  events.onReady?.({ token, userId, base: probe.candidate.url, fixed: patch, folders: folders.length, serverName })
   const protocolInfo = probe.protocol === 'custom'
     ? '自定义适配器'
     : probe.protocol
@@ -158,7 +161,7 @@ export async function importServerLibrary(ms: MediaServer, events: ImportEvents 
   if (folders.length && !byPath.size && errors.length) throw new Error(`所有媒体库读取失败：${errors[0]}`)
   step(`完成：导入 ${byPath.size} 部影片`)
   return {
-    token, folders: folders.length, base: probe.candidate.url, errors, protocolInfo,
+    token, userId, folders: folders.length, base: probe.candidate.url, errors, protocolInfo,
     items: [...byPath.values()].map((v) => serverItemToLibraryItem(active, v)),
     ...(patch ? { fixed: patch } : {}),
   }

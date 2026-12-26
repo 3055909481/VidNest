@@ -27,12 +27,14 @@ class _TvSidePanelShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final panelBg = _tvCuveeTheme ? VidColors.cuveeCard : backgroundColor;
     final panel = Container(
       width: _tvPanelWidth(context),
       height: MediaQuery.sizeOf(context).height,
       decoration: BoxDecoration(
-        color: backgroundColor,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 44, offset: const Offset(18, 0))],
+        color: panelBg,
+        border: _tvCuveeTheme ? Border(right: BorderSide(color: VidColors.cuveeAccent.withValues(alpha: 0.24), width: 1)) : null,
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 44, offset: const Offset(18, 0))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

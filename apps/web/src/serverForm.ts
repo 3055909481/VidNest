@@ -25,6 +25,12 @@ export function authChoiceOf(spec: ServerSpec, form: ServerFormValues): ServerAu
 
 /** 编辑已有服务器时的表单回填 */
 export function serverFormFrom(ms: MediaServer): ServerFormValues {
+  const spec = serverSpecOf(ms.kind)
+  const auth: ServerAuthChoice = spec.authMode === 'password'
+    ? 'password'
+    : spec.authMode === 'token'
+      ? 'token'
+      : (ms.token || (ms.auth_mode === 'token' && ms.token) ? 'token' : 'password')
   return {
     name: cleanServerName(ms.name),
     host: ms.host,
@@ -35,7 +41,7 @@ export function serverFormFrom(ms: MediaServer): ServerFormValues {
     password: ms.password || '',
     token: ms.token || '',
     sync: ms.sync_enabled === false ? 'false' : 'true',
-    auth: ms.token || (ms.auth_mode === 'token' && ms.token) ? 'token' : 'password',
+    auth,
     adapter: ms.adapter ? JSON.stringify(ms.adapter, null, 2) : '',
   }
 }

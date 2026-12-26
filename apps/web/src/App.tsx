@@ -14,15 +14,17 @@ import {
   mergeServerItemsDelta, partitionFilesDelta, assembleFileItems, readServerFp, writeServerFp, deleteServerFp,
 } from './deltaSync'
 import { enqueueDownload } from './downloads'
+import { fetchServerSeriesEpisodes } from './connectors'
 import { makeItem, parseName, tmdbSearch } from './scraper'
-import { importServerLibrary, isServerItem, serverIdOf } from './serverLibrary'
+import { importServerLibrary, isServerItem, serverIdOf, serverItemToLibraryItem } from './serverLibrary'
 import { appendDiag, clearDiag, formatDiag, mapLimit, readDiag, syncIsFresh, writeSyncMeta, type DiagEntry } from './serverProbe'
 import { applyServerName, serverDisplayName, serverNameApplied } from './storageCatalog'
+import { matchServerIcon, refreshMergedIconPack } from './iconPacks'
 import { matchesGenreSection } from './genres'
 import BrandLogo from './BrandLogo'
 import { buildCategoryRows, buildCategoryTiles, categoryBrowseItems, dedupeBrowseItems, homeRowItems, pickHeroes } from './homeMix'
 import { upgradeBackdropUrl } from './imageUrl'
-import { PosterImg, CardCoverImg, cardBackdropOf } from './PosterImg'
+import { PosterImg, AnimatedCategoryCover, cardBackdropOf } from './PosterImg'
 import { applyAmbient, buildPalette, extractAmbient, mixPalette, paletteFromHex, peekAmbient, type AmbientPalette } from './ambientColor'
 import AddStorageWizard from './AddStorageWizard'
 import Login from './Login'
@@ -465,7 +467,23 @@ export default function App() {
         const ms = curCfg.media_servers.find((m) => m.id === serverIdOf(it))
         if (!ms) { notify('找不到该影片对应的影视服务器'); return }
         const token = ms.token || await serverLogin(ms)
-        setPlayer({ url: serverPlayUrl(ms, token, it.path), title: it.title, itemId: it.id, startMs })
+        let target = it
+        if (it.path.startsWith('series:')) {
+          const rawSid = it.path.slice('series:'.length)
+          const fetched = await fetchServerSeriesEpisodes(ms, token, rawSid)
+          if (!fetched.length) { notify('该剧集暂未读取到可播放分集'); return }
+          const eps = fetched.map((v) => {
+            if (!v.libraryName && it.libraryName) { v.libraryName = it.libraryName; v.libraryOrder = it.libraryOrder }
+            return serverItemToLibraryItem(ms, v)
+          })
+          update((d) => {
+            const byId = new Map(d.library_index.filter((x) => x.id !== it.id).map((x) => [x.id, x]))
+            for (const ep of eps) byId.set(ep.id, ep)
+            d.library_index = [...byId.values()]
+          }, [])
+          target = eps[0]
+        }
+        setPlayer({ url: serverPlayUrl(ms, token, target.path), title: target.title, itemId: target.id, startMs })
         return
       }
       const src = curCfg.file_sources.find((s) => s.id === it.sourceId)
@@ -626,10 +644,15 @@ export default function App() {
             const x = d.media_servers.find((m) => m.id === ms.id)
             if (x) {
               x.token = info.token
+              if (info.userId) x.userId = info.userId
               if (x.enabled === undefined) x.enabled = true
               if (info.fixed) Object.assign(x, info.fixed)
               // 记录服务器真实名称（含 emoji / 特殊字符）：未命名 / 旧自动名 / 旧缓存名 / 仅表情大小写差异 → 更新 name
               if (info.serverName) applyServerName(x, info.serverName)
+              if (x.kind === 'emby' && !x.icon) {
+                const matched = matchServerIcon([x.serverName, x.name, x.host])
+                if (matched) x.icon = matched
+              }
             }
           }, ['media_servers'])
           if (trackCard) {
@@ -759,17 +782,45 @@ export default function App() {
           const probe = { ...cur }
           const nameChanged = latest ? applyServerName(probe, latest) : false
           const tokenChanged = !!res.token && res.token !== (cur.token || '')
-          if (!nameChanged && !tokenChanged) return
+          const autoIcon = cur.kind === 'emby' && !cur.icon ? matchServerIcon([probe.serverName, probe.name, probe.host]) : undefined
+          if (!nameChanged && !tokenChanged && !autoIcon) return
           update((d) => {
             const x = d.media_servers.find((m) => m.id === ms.id)
             if (!x) return
             if (res.token) x.token = res.token
             if (latest) applyServerName(x, latest)
+            if (x.kind === 'emby' && !x.icon && autoIcon) x.icon = autoIcon
           }, ['media_servers'])
         } catch { /* 离线或接口受限：保留现有名称 */ }
       })()
     }
   }, [cfg.media_servers, update, cacheBooted])
+
+  // 每次启动自动拉取并合并去重内置图标库（离歌优先），并为未设置图标的 Emby 服务器按名称自动匹配图标
+  useEffect(() => {
+    if (!cacheBooted) return
+    let alive = true
+    void refreshMergedIconPack()
+      .then((pack) => {
+        if (!alive || !pack.icons.length) return
+        const targets = cfgRef.current.media_servers.filter((m) => m.kind === 'emby' && !m.icon)
+        if (!targets.length) return
+        const matched = new Map<string, string>()
+        for (const m of targets) {
+          const url = matchServerIcon([m.serverName, m.name, m.host], pack.icons)
+          if (url) matched.set(m.id, url)
+        }
+        if (!matched.size) return
+        update((d) => {
+          for (const x of d.media_servers) {
+            const url = matched.get(x.id)
+            if (url && !x.icon) x.icon = url
+          }
+        }, ['media_servers'])
+      })
+      .catch(() => { /* 离线时忽略，保留本地缓存 */ })
+    return () => { alive = false }
+  }, [cacheBooted, update])
 
   // 启动时：完整缓存直接上屏；无缓存 / 过期 / 旧结构缓存（缺 libraryName·backdrop）才在首屏后依次静默刷新。
   // 结构版本只在完整成功后才写入，刷新失败下次启动会自动重试（不再被“已迁移”标记永久卡住）。
@@ -1289,9 +1340,12 @@ export default function App() {
             }, ['media_servers'])}
             onSave={(draft, id) => {
               const old = id ? cfg.media_servers.find((m) => m.id === id) : undefined
+              const autoIcon = draft.kind === 'emby' && !draft.icon
+                ? matchServerIcon([old?.serverName, draft.name, draft.host])
+                : undefined
               const ms: MediaServer = old
-                ? { ...old, ...draft, enabled: old.enabled !== false }
-                : { ...draft, id: `ms-${Date.now()}`, addedAt: Date.now(), enabled: true }
+                ? { ...old, ...draft, icon: draft.icon || autoIcon, enabled: old.enabled !== false }
+                : { ...draft, icon: draft.icon || autoIcon, id: `ms-${Date.now()}`, addedAt: Date.now(), enabled: true }
               update((d) => {
                 if (old) d.media_servers = d.media_servers.map((m) => m.id === old.id ? ms : m)
                 else d.media_servers = [...d.media_servers, ms]
@@ -1368,6 +1422,16 @@ export default function App() {
 
       {detail && (
         <DetailView item={detail} items={cfg.library_index} playback={playback} servers={cfg.media_servers}
+          onSeriesEpisodesLoaded={(placeholderId, eps) => {
+            setCfg((prev) => {
+              const byId = new Map(prev.library_index.filter((x) => x.id !== placeholderId).map((x) => [x.id, x]))
+              for (const ep of eps) byId.set(ep.id, ep)
+              const next = { ...prev, library_index: [...byId.values()] }
+              cfgRef.current = next
+              return next
+            })
+            setDetail((cur) => (cur && cur.id === placeholderId && eps.length ? eps[0] : cur))
+          }}
           onEnrichItem={(id, patch) => {
             setCfg((prev) => {
               const idx = prev.library_index.findIndex((x) => x.id === id)
@@ -1795,19 +1859,14 @@ const HomePage = memo(function HomePage(props: {
             <span className="vh-row-note">点击分类卡片，快速查看该分类的全部影片</span>
           </div>
           <ScrollRow className="vh-cat-tiles">
-            {categoryTiles.map((row) => {
-              const cover = row.items.find((i) => cardBackdropOf(i)) || row.items[0]
-              return (
-                <button type="button" className="vh-cat-tile" key={`tile-${row.source}-${row.name}`}
-                  title={`${row.name} · ${row.items.length} 部`}
-                  onClick={() => onSection(`cat:${row.source}:${row.name}`)}>
-                  <span className="vh-cat-cover">
-                    {cover ? <CardCoverImg it={cover} /> : null}
-                    <span className="vh-cat-label"><strong>{row.name}</strong><small>{row.items.length} 部</small></span>
-                  </span>
-                </button>
-              )
-            })}
+            {categoryTiles.map((row) => (
+              <CategoryTile
+                key={`tile-${row.source}-${row.name}`}
+                name={row.name}
+                items={row.items}
+                onClick={() => onSection(`cat:${row.source}:${row.name}`)}
+              />
+            ))}
           </ScrollRow>
         </section>
       )}
@@ -1830,6 +1889,31 @@ const HomePage = memo(function HomePage(props: {
   )
 }, homePropsEqual)
 
+/** 媒体库磁贴（独立悬停/聚焦状态，避免鼠标划过单个分类时重绘整个首页） */
+const CategoryTile = memo(function CategoryTile({ name, items, onClick }: {
+  name: string
+  items: LibraryItem[]
+  onClick: () => void
+}) {
+  const [active, setActive] = useState(false)
+  return (
+    <button
+      type="button"
+      className="vh-cat-tile"
+      title={`${name} · ${items.length} 部`}
+      onMouseEnter={() => setActive(true)}
+      onMouseLeave={() => setActive(false)}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
+      onClick={onClick}
+    >
+      <span className="vh-cat-cover">
+        <AnimatedCategoryCover items={items} active={active} />
+        <span className="vh-cat-label"><strong>{name}</strong><small>{items.length} 部</small></span>
+      </span>
+    </button>
+  )
+})
 
 // ---------- 详情页 ----------
 

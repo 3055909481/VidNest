@@ -77,6 +77,10 @@ class ServerProbeInfo {
   final String serverName;
   final int folders;
   final String protocolInfo;
+  final String? scheme;
+  final int? port;
+  final String? path;
+  final String? url;
   const ServerProbeInfo({
     required this.protocol,
     required this.product,
@@ -84,6 +88,10 @@ class ServerProbeInfo {
     required this.serverName,
     required this.folders,
     required this.protocolInfo,
+    this.scheme,
+    this.port,
+    this.path,
+    this.url,
   });
 }
 
@@ -128,6 +136,7 @@ abstract class MediaServerGateway {
   Future<LibraryImport> importLibrary(MediaServer ms);
   Future<StreamTicket> streamTicket(MediaServer ms, LibraryItem item);
   Future<EmbyItemDetail?> fetchItemDetail(MediaServer ms, LibraryItem item) async => null;
+  Future<List<LibraryItem>> fetchSeriesEpisodes(MediaServer ms, String seriesId, {String? libraryName, int? libraryOrder}) async => const [];
 }
 
 /// 纯函数 URL/请求头构造（方便单测）
@@ -196,18 +205,24 @@ class MediaServerUrls {
     return '$root/Videos/$id/stream?Static=true&api_key=${Uri.encodeQueryComponent(token)}$mediaSource';
   }
 
-  /// Emby/Jellyfin 条目分页查询地址
-  static String itemsPath({String? parentId, int start = 0, int limit = 500}) {
+  /// Emby/Jellyfin 条目分页查询地址（优先用户作用域 /Users/{userId}/Items，兼容 Cuvee / 公益服反代）
+  static String itemsPath({
+    String? userId,
+    String? parentId,
+    int start = 0,
+    int limit = 500,
+    String includeItemTypes = 'Movie,Series',
+  }) {
     final q = <String, String>{
       'Recursive': 'true',
-      'IncludeItemTypes': 'Movie,Episode',
-      // 列表页不带 Chapters（约占总页体积 1/4），降低大库分页超时/503 概率；字幕与播放地址仍由 MediaSources 保留
-      'Fields': 'Path,MediaSources,Overview,Genres,Tags,ProductionYear',
+      'IncludeItemTypes': includeItemTypes,
+      'Fields': 'Path,MediaSources,Overview,Genres,Tags,ProductionYear,ImageTags',
       'Limit': '$limit',
       'StartIndex': '$start',
       if (parentId != null && parentId.isNotEmpty) 'ParentId': parentId,
     };
-    return '/Items?${q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
+    final prefix = (userId != null && userId.isNotEmpty) ? '/Users/${Uri.encodeComponent(userId)}/Items' : '/Items';
+    return '$prefix?${q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
   }
 
   static String? _normVideoCodec(String raw) {
@@ -355,10 +370,13 @@ class MediaServerUrls {
     final id = str(x['Id'] ?? x['id']);
     if (id.isEmpty) return null;
     final type = str(x['Type'] ?? x['type']);
+    if (type.isNotEmpty && type != 'Movie' && type != 'Series' && type != 'Episode') return null;
+    final isSeries = type == 'Series';
     final isEpisode = type == 'Episode';
+    final isShow = isSeries || isEpisode;
     final name = str(x['Name'] ?? x['name']);
-    final seriesName = str(x['SeriesName'] ?? x['seriesName']);
-    final seriesId = str(x['SeriesId'] ?? x['seriesId']);
+    final seriesName = isSeries ? name : str(x['SeriesName'] ?? x['seriesName']);
+    final seriesId = isSeries ? id : str(x['SeriesId'] ?? x['seriesId']);
     final seriesTag = str(x['SeriesPrimaryImageTag'] ?? x['seriesPrimaryImageTag']);
     final episodeNo = isEpisode ? asInt(x['IndexNumber']) : 0;
     final int? seasonNo = isEpisode && x['ParentIndexNumber'] != null ? asInt(x['ParentIndexNumber']) : null;
@@ -408,25 +426,25 @@ class MediaServerUrls {
       if (seriesGenres != null) ...seriesGenres.map((e) => e.trim()).where((e) => e.isNotEmpty),
     }.toList();
     final tags = _normalizeTagList(x['Tags'] ?? x['tags']);
-    final title = isEpisode && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
-    final kind = isEpisode ? 'episode' : 'movie';
+    final title = isShow && seriesName.isNotEmpty ? seriesName : (name.isNotEmpty ? name : seriesName);
+    final kind = isShow ? 'episode' : 'movie';
     final rawPathName = str(x['Path'] ?? x['path']).split(RegExp(r'[/\\]')).last;
     final parsed = parseVideoName(rawPathName.isNotEmpty ? rawPathName : (name.isEmpty ? title : name));
     final showKey = seriesId.isNotEmpty ? seriesId : seriesName;
     return LibraryItem(
       id: 'server:${ms.id}:$id',
       sourceId: 'server:${ms.id}',
-      path: id,
-      name: rawPathName.isNotEmpty ? rawPathName : (name.isEmpty ? title : name),
+      path: isSeries ? 'series:$id' : id,
+      name: isSeries ? (name.isNotEmpty ? name : id) : (rawPathName.isNotEmpty ? rawPathName : (name.isEmpty ? title : name)),
       size: fileSize,
       kind: kind,
       title: title.isNotEmpty ? title : parsed.title,
       year: x['ProductionYear'] == null ? null : asInt(x['ProductionYear']),
-      season: kind == 'episode' ? (seasonNo ?? parsed.season ?? 1) : null,
-      episode: kind == 'episode' ? (episodeNo > 0 ? episodeNo : parsed.episode) : null,
-      seriesTitle: isEpisode && seriesName.isNotEmpty ? seriesName : null,
+      season: isEpisode ? (seasonNo ?? parsed.season ?? 1) : (isSeries ? 1 : null),
+      episode: isEpisode ? (episodeNo > 0 ? episodeNo : parsed.episode) : (isSeries ? 0 : null),
+      seriesTitle: isShow && seriesName.isNotEmpty ? seriesName : null,
       episodeTitle: isEpisode && name.isNotEmpty ? name : null,
-      showId: kind == 'episode' && showKey.isNotEmpty ? 'server:${ms.id}:$showKey' : null,
+      showId: isShow && showKey.isNotEmpty ? 'server:${ms.id}:$showKey' : null,
       poster: poster,
       backdrop: backdrop,
       overview: overview.isEmpty ? null : overview,
@@ -572,7 +590,8 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
         return null;
       }
 
-      final raw = await fetchOne(item.path);
+      final realPathId = item.path.startsWith('series:') ? item.path.substring('series:'.length) : item.path;
+      final raw = await fetchOne(realPathId);
       if (raw == null) return null;
       var castMembers = MediaServerUrls.embyCastMembers(raw['People'], root, token);
       final rawSeriesId = str(raw['SeriesId']).trim().isNotEmpty
@@ -580,7 +599,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
           : ((item.showId ?? '').startsWith('${item.sourceId}:')
               ? item.showId!.substring(item.sourceId.length + 1)
               : '');
-      if (castMembers.isEmpty && rawSeriesId.isNotEmpty && rawSeriesId != item.path) {
+      if (castMembers.isEmpty && rawSeriesId.isNotEmpty && rawSeriesId != realPathId) {
         final parent = await fetchOne(rawSeriesId);
         if (parent != null) {
           castMembers = MediaServerUrls.embyCastMembers(parent['People'], root, token);
@@ -607,6 +626,54 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
   }
 
   @override
+  Future<List<LibraryItem>> fetchSeriesEpisodes(
+    MediaServer ms,
+    String seriesId, {
+    String? libraryName,
+    int? libraryOrder,
+  }) async {
+    if (ms.kind == ServerKind.plex || ms.kind == ServerKind.custom) return const [];
+    final cleanId = seriesId.startsWith('series:') ? seriesId.substring('series:'.length).trim() : seriesId.trim();
+    final token = (ms.token ?? '').trim();
+    if (cleanId.isEmpty || token.isEmpty) return const [];
+    final root = MediaServerUrls.base(ms);
+    final headers = MediaServerUrls.headers(ms, token: token, deviceId: deviceId);
+    final uid = (ms.userId ?? '').trim();
+    const fields = 'Path,MediaSources,Overview,Genres,Tags,ProductionYear,ImageTags';
+    final urls = <String>[
+      '$root/Shows/${Uri.encodeComponent(cleanId)}/Episodes?${uid.isNotEmpty ? 'UserId=${Uri.encodeComponent(uid)}&' : ''}Fields=$fields',
+      if (uid.isNotEmpty)
+        '$root/Users/${Uri.encodeComponent(uid)}/Items?ParentId=${Uri.encodeComponent(cleanId)}&Recursive=true&IncludeItemTypes=Episode&Fields=$fields&Limit=500',
+      '$root/Items?ParentId=${Uri.encodeComponent(cleanId)}&Recursive=true&IncludeItemTypes=Episode&Fields=$fields&Limit=500',
+    ];
+    for (final url in urls) {
+      try {
+        final r = await _send(url, headers: headers, timeout: const Duration(seconds: 25));
+        if (r.statusCode < 200 || r.statusCode >= 300) continue;
+        final j = await _json(r, '读取剧集分集');
+        final list = j['Items'];
+        if (list is! List || list.isEmpty) continue;
+        final out = <LibraryItem>[];
+        for (final e in list.whereType<Map>()) {
+          final map = Map<String, dynamic>.from(e);
+          map['Type'] = 'Episode';
+          if (str(map['SeriesId'] ?? map['seriesId']).isEmpty) map['SeriesId'] = cleanId;
+          final it = MediaServerUrls.embyItemToLibraryItem(ms, token, map);
+          if (it != null) {
+            if (libraryName != null && libraryName.isNotEmpty) it.libraryName = libraryName;
+            if (libraryOrder != null) it.libraryOrder = libraryOrder;
+            out.add(it);
+          }
+        }
+        if (out.isNotEmpty) return out;
+      } catch (_) {
+        continue;
+      }
+    }
+    return const [];
+  }
+
+  @override
   Future<ServerProbeInfo> test(MediaServer ms) async {
     final ctx = await _prepare(ms);
     return ServerProbeInfo(
@@ -616,6 +683,10 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
       serverName: ctx.serverName,
       folders: ctx.folders.length,
       protocolInfo: '${ctx.product}${ctx.version.isNotEmpty ? ' ${ctx.version}' : ''}'.trim(),
+      scheme: ctx.server.scheme,
+      port: ctx.server.port,
+      path: ctx.server.path ?? '',
+      url: MediaServerUrls.base(ctx.server),
     );
   }
 
@@ -839,36 +910,98 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     }
   }
 
+  /// 生成 Emby/Jellyfin 候选地址列表：仅填域名时自动探测 HTTPS 443 / HTTP 8096 / HTTPS 8920 / HTTP 80 与 /emby 反代路径
+  List<MediaServer> _embyCandidates(MediaServer ms) {
+    final cleanHost = ms.host
+        .trim()
+        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
+        .split('/')
+        .first
+        .replaceFirst(RegExp(r':\d+$'), '')
+        .trim();
+    if (cleanHost.isEmpty) return [ms];
+    final cleanPath = (ms.path ?? '').replaceAll(RegExp(r'^/+|/+$'), '');
+    final list = <MediaServer>[];
+    final seen = <String>{};
+    void push(String scheme, int port, String path) {
+      final cand = ms.copyWith(host: cleanHost, scheme: scheme, port: port, path: path);
+      final u = MediaServerUrls.base(cand);
+      if (seen.add(u)) list.add(cand);
+    }
+    final origScheme = ms.scheme == 'https' ? 'https' : 'http';
+    final origPort = ms.port > 0 ? ms.port : (origScheme == 'https' ? 443 : 8096);
+    final isDomain = cleanHost.contains('.') &&
+        !RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(cleanHost) &&
+        !cleanHost.endsWith('.local') &&
+        cleanHost != 'localhost';
+    if (isDomain && origScheme == 'http' && origPort == 8096 && cleanPath.isEmpty) {
+      push('https', 443, '');
+      push(origScheme, origPort, cleanPath);
+    } else {
+      push(origScheme, origPort, cleanPath);
+    }
+    push('https', 443, cleanPath);
+    push('http', 8096, cleanPath);
+    push('https', 8920, cleanPath);
+    push('http', 80, cleanPath);
+    if (cleanPath.isNotEmpty) {
+      push(origScheme, origPort, '');
+      push('https', 443, '');
+    } else if (ms.kind == ServerKind.emby || ms.kind == ServerKind.other) {
+      push('https', 443, 'emby');
+      push('http', 8096, 'emby');
+    }
+    return list;
+  }
+
   Future<_Ctx> _prepareEmby(MediaServer ms) async {
-    final base = MediaServerUrls.base(ms);
     final kindJellyfin = ms.kind == ServerKind.jellyfin;
     String product = kindJellyfin ? 'Jellyfin Server' : 'Emby Server';
     String version = '';
     String serverName = '';
 
-    // 免鉴权探测（可识别 Jellyfin / Emby 与服务器名）
-    try {
-      final r = await _send('$base/System/Info/Public', headers: MediaServerUrls.headers(ms, deviceId: deviceId));
-      if (r.statusCode >= 200 && r.statusCode < 300) {
-        final j = await _json(r, '探测服务器');
+    // 并发免鉴权自动探测：识别可用协议（HTTP/HTTPS）、端口与反代路径，同时读取 ProductName / ServerName
+    final candidates = _embyCandidates(ms);
+    MediaServer activeMs = candidates.first;
+    final probeHeaders = MediaServerUrls.headers(ms, deviceId: deviceId);
+    final probeResults = await Future.wait<({MediaServer cand, Map<String, dynamic>? info})>(
+      candidates.map((cand) async {
+        try {
+          final candBase = MediaServerUrls.base(cand);
+          final r = await _send('$candBase/System/Info/Public', headers: probeHeaders, timeout: const Duration(seconds: 5));
+          if (r.statusCode >= 200 && r.statusCode < 300) {
+            final j = await _json(r, '探测服务器');
+            if (j.containsKey('ServerName') || j.containsKey('ProductName') || j.containsKey('Version') || j.containsKey('Id')) {
+              return (cand: cand, info: j);
+            }
+          }
+        } catch (_) {}
+        return (cand: cand, info: null);
+      }),
+    );
+    for (final hit in probeResults) {
+      if (hit.info != null) {
+        activeMs = hit.cand;
+        final j = hit.info!;
         product = str(j['ProductName'], product);
         version = str(j['Version'], version);
         serverName = decodeXmlEntities(str(j['ServerName'], serverName)).trim();
+        break;
       }
-    } catch (_) {
-      // 部分私有兼容层没有 Public 接口，继续用登录结果判断
     }
+
+    final base = MediaServerUrls.base(activeMs);
     final isJellyfin = kindJellyfin || product.toLowerCase().contains('jellyfin');
 
-    String token = (ms.token ?? '').trim();
-    String userId = (ms.userId ?? '').trim();
+    String token = (activeMs.token ?? '').trim();
+    String userId = (activeMs.userId ?? '').trim();
     if (token.isEmpty) {
-      final username = (ms.username ?? '').trim();
-      final password = ms.password ?? '';
+      final username = (activeMs.username ?? '').trim();
+      final password = activeMs.password ?? '';
       if (username.isEmpty && password.isEmpty) {
-        throw const ServerException('请填写用户名与密码，或改用 API 密钥');
+        throw const ServerException('请填写用户名与密码');
       }
-      final headers = {...MediaServerUrls.headers(ms, deviceId: deviceId), 'Content-Type': 'application/json'};
+      final headers = {...MediaServerUrls.headers(activeMs, deviceId: deviceId), 'Content-Type': 'application/json'};
       final r = await _send('$base/Users/AuthenticateByName', method: 'POST', headers: headers,
           body: {'Username': username, 'Pw': password});
       if (r.statusCode < 200 || r.statusCode >= 300) _fail(r, '登录失败');
@@ -882,7 +1015,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     // 用令牌读取系统信息，确认令牌有效并补全服务器名称（Info 的友好名称优先于 Public）
     var infoName = '';
     try {
-      final r = await _send('$base/System/Info', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
+      final r = await _send('$base/System/Info', headers: MediaServerUrls.headers(activeMs, token: token, deviceId: deviceId));
       if (r.statusCode >= 200 && r.statusCode < 300) {
         final j = await _json(r, '读取服务器信息');
         infoName = str(j['ServerName'], str(j['FriendlyName'])).trim();
@@ -896,7 +1029,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     }
     var configName = '';
     try {
-      final r = await _send('$base/System/Configuration', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
+      final r = await _send('$base/System/Configuration', headers: MediaServerUrls.headers(activeMs, token: token, deviceId: deviceId));
       if (r.statusCode >= 200 && r.statusCode < 300) {
         final j = await _json(r, '读取服务器配置');
         configName = str(j['ServerName']);
@@ -906,7 +1039,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
 
     if (userId.isEmpty) {
       try {
-        final r = await _send('$base/Users', headers: MediaServerUrls.headers(ms, token: token, deviceId: deviceId));
+        final r = await _send('$base/Users', headers: MediaServerUrls.headers(activeMs, token: token, deviceId: deviceId));
         if (r.statusCode >= 200 && r.statusCode < 300) {
           final j = await _json(r, '读取用户列表');
           final list = j['Items'] ?? j;
@@ -918,12 +1051,12 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     }
 
     final folders = <MediaFolder>[];
-    final auth = MediaServerUrls.headers(ms, token: token, deviceId: deviceId);
+    final auth = MediaServerUrls.headers(activeMs, token: token, deviceId: deviceId);
     // 优先用用户实际可见的 /UserViews（与 VidHub 及用户看到的媒体库列表一致），再回退物理 /Library/MediaFolders
     final folderUrls = <String>[
+      if (userId.isNotEmpty) '$base/Users/${Uri.encodeComponent(userId)}/Views',
       if (userId.isNotEmpty) '$base/UserViews?userId=${Uri.encodeQueryComponent(userId)}',
       '$base/UserViews',
-      if (userId.isNotEmpty) '$base/Users/$userId/Views',
       '$base/Library/MediaFolders',
     ];
     for (final url in folderUrls) {
@@ -948,7 +1081,7 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     }
 
     return _Ctx(
-      ms,
+      activeMs,
       token,
       userId,
       isJellyfin ? 'jellyfin' : 'emby',
@@ -1017,15 +1150,26 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
     final ms = ctx.server;
     final base = MediaServerUrls.base(ms);
     final headers = MediaServerUrls.headers(ms, token: ctx.token, deviceId: deviceId);
-    final rawItems = <Map<String, dynamic>>[];
-    // 与 Web 对齐：单页 500 条（不带 Chapters 控制单页体积）+ 30s 分页超时 + 3 次退避重试（401/403/429 立即抛出不重试），
-    // 保证大媒体库能稳定拉满所有分页，而不是超时后整库缺失
+    // 优先用户作用域 /Users/{userId}/Items + Movie,Series 按部拉取（兼容 Cuvee / 公益服反代）；
+    // 若 /Users/{uid}/Items 返回 404/405 则自动回退 /Items；若 Movie,Series 返回空再回退 Movie,Episode。
     const pageSize = 500;
-    Future<Map<String, dynamic>> fetchPage(String path) async {
+    var activeUid = ctx.userId;
+    Future<Map<String, dynamic>> fetchPage(String includeTypes, int start) async {
       Object? lastErr;
       for (var attempt = 1; attempt <= 3; attempt++) {
+        final path = MediaServerUrls.itemsPath(
+          userId: activeUid,
+          parentId: folder.id,
+          start: start,
+          limit: pageSize,
+          includeItemTypes: includeTypes,
+        );
         try {
           final r = await _send('$base$path', headers: headers, timeout: const Duration(seconds: 30));
+          if ((r.statusCode == 404 || r.statusCode == 405) && activeUid.isNotEmpty) {
+            activeUid = '';
+            continue;
+          }
           if (r.statusCode == 401 || r.statusCode == 403) _fail(r, '读取影片列表');
           return await _json(r, '读取影片列表');
         } catch (e) {
@@ -1040,19 +1184,27 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
       throw lastErr ?? const ServerException('分页读取失败');
     }
 
-    var start = 0;
-    for (var page = 0; page < 1000; page++) {
-      final path = MediaServerUrls.itemsPath(parentId: folder.id, start: start, limit: pageSize);
-      final j = await fetchPage(path);
-      final items = j['Items'];
-      if (items is! List || items.isEmpty) break;
-      for (final e in items.whereType<Map>()) {
-        rawItems.add(Map<String, dynamic>.from(e));
+    Future<List<Map<String, dynamic>>> fetchAll(String includeTypes) async {
+      final collected = <Map<String, dynamic>>[];
+      var start = 0;
+      for (var page = 0; page < 1000; page++) {
+        final j = await fetchPage(includeTypes, start);
+        final items = j['Items'];
+        if (items is! List || items.isEmpty) break;
+        for (final e in items.whereType<Map>()) {
+          collected.add(Map<String, dynamic>.from(e));
+        }
+        start += items.length;
+        final total = j['TotalRecordCount'] == null ? 0 : asInt(j['TotalRecordCount'], 0);
+        onPage?.call(collected.length, total);
+        if (total > 0 ? start >= total : items.length < pageSize) break;
       }
-      start += items.length;
-      final total = j['TotalRecordCount'] == null ? 0 : asInt(j['TotalRecordCount'], 0);
-      onPage?.call(rawItems.length, total);
-      if (total > 0 ? start >= total : items.length < pageSize) break;
+      return collected;
+    }
+
+    var rawItems = await fetchAll('Movie,Series');
+    if (rawItems.isEmpty) {
+      rawItems = await fetchAll('Movie,Episode');
     }
     // Emby 的 Episode 往往不带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填
     final seriesGenres = <String, List<String>>{};

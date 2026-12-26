@@ -59,14 +59,17 @@ void main() {
     });
 
     test('登录方式：强制类型覆盖，either 跟随切换', () {
+      final jellyfin = serverSpecOf(ServerKind.jellyfin);
       expect(authChoiceOf(plex, {'auth': 'password'}), 'token');
       expect(authChoiceOf(fnos, {'auth': 'token'}), 'password');
-      expect(authChoiceOf(emby, {'auth': 'token'}), 'token');
+      expect(authChoiceOf(emby, {'auth': 'token'}), 'password');
       expect(authChoiceOf(emby, const {}), 'password');
+      expect(authChoiceOf(jellyfin, {'auth': 'token'}), 'token');
+      expect(authChoiceOf(jellyfin, const {}), 'password');
     });
 
     test('草稿：仅保留当前登录方式的凭据', () {
-      final t = serverFormDraft(ServerKind.emby, {
+      final t = serverFormDraft(ServerKind.jellyfin, {
         'host': '192.168.1.10', 'port': '8096', 'scheme': 'http', 'auth': 'token',
         'token': 'tk-1', 'username': 'old', 'password': 'old', 'sync': 'true',
       });
@@ -74,9 +77,9 @@ void main() {
       expect(t.token, 'tk-1');
       expect(t.username, '');
       expect(t.password, '');
-      expect(t.name, 'Emby · 192.168.1.10');
+      expect(t.name, 'Jellyfin · 192.168.1.10');
       final p = serverFormDraft(ServerKind.emby, {
-        'host': 'emby.home', 'port': '8920', 'scheme': 'https', 'path': '/emby', 'auth': 'password',
+        'host': 'emby.home', 'port': '8920', 'scheme': 'https', 'path': '/emby', 'auth': 'token',
         'username': 'u', 'password': 'p', 'token': 'stale', 'name': '客厅', 'sync': 'false',
       });
       expect(p.authMode, 'password');
@@ -104,10 +107,12 @@ void main() {
     });
 
     test('校验：必填、令牌模式、端口、自定义适配器', () {
+      final jellyfin = serverSpecOf(ServerKind.jellyfin);
       expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': ''}), contains('服务器地址'));
       expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '192.168.1.10'}), isNull);
-      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'auth': 'token', 'token': ''}), contains('API 密钥'));
-      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'auth': 'token', 'token': 'tk'}), isNull);
+      expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'auth': 'token', 'token': ''}), isNull);
+      expect(validateServerForm(ServerKind.jellyfin, {...initialServerForm(jellyfin), 'host': '1.2.3.4', 'auth': 'token', 'token': ''}), contains('API 密钥'));
+      expect(validateServerForm(ServerKind.jellyfin, {...initialServerForm(jellyfin), 'host': '1.2.3.4', 'auth': 'token', 'token': 'tk'}), isNull);
       expect(validateServerForm(ServerKind.plex, {...initialServerForm(plex), 'host': '1.2.3.4'}), contains('X-Plex-Token'));
       expect(validateServerForm(ServerKind.plex, {...initialServerForm(plex), 'host': '1.2.3.4', 'token': 'pt'}), isNull);
       expect(validateServerForm(ServerKind.emby, {...initialServerForm(emby), 'host': '1.2.3.4', 'port': '70000'}), contains('端口'));

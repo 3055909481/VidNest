@@ -87,6 +87,8 @@ class _AddServerPageState extends State<AddServerPage> {
     _ctl.clear();
   }
 
+  bool _showPassword = false;
+
   void _startForm(ServerKind kind) {
     final sp = serverSpecOf(kind);
     _qcTimer?.cancel();
@@ -95,6 +97,7 @@ class _AddServerPageState extends State<AddServerPage> {
     _qcError = null;
     _qcStatus = null;
     _qcBusy = false;
+    _showPassword = false;
     _resetControllers();
     _form
       ..clear()
@@ -181,8 +184,16 @@ class _AddServerPageState extends State<AddServerPage> {
     try {
       final probe = await widget.state.probeServer(_buildDraft());
       if (!mounted) return;
+      if (probe.scheme != null && probe.port != null) {
+        _form['scheme'] = probe.scheme!;
+        _form['port'] = '${probe.port}';
+        _form['path'] = probe.path ?? '';
+        _syncController('port');
+        _syncController('path');
+      }
+      final detected = (probe.url != null && probe.url!.isNotEmpty) ? '（${probe.url}）' : '';
       setState(() {
-        _ok = '连接成功：识别到 ${probe.folders} 个媒体库 · ${probe.protocolInfo}'
+        _ok = '连接成功$detected：识别到 ${probe.folders} 个媒体库 · ${probe.protocolInfo}'
             '${probe.serverName.isNotEmpty ? '（${probe.serverName}）' : ''}';
       });
     } catch (e) {
@@ -531,7 +542,7 @@ class _AddServerPageState extends State<AddServerPage> {
                       onChanged: (v) => _setField('token', v),
                       helper: _kind == ServerKind.plex
                           ? '登录 plex.tv/web 打开任意影片「查看 XML」，URL 里的 X-Plex-Token= 即为令牌。'
-                          : 'Emby / Jellyfin 后台 → 高级 → API 密钥，生成后直接粘贴；比账号密码更稳定。',
+                          : 'Jellyfin 后台 → 高级 → API 密钥，生成后直接粘贴；比账号密码更稳定。',
                     ),
                   ] else ...[
                     VinField(
@@ -545,8 +556,19 @@ class _AddServerPageState extends State<AddServerPage> {
                       label: '密码',
                       controller: _controller('password'),
                       placeholder: '选填 / 用户密码',
-                      obscure: true,
+                      obscure: !_showPassword,
                       onChanged: (v) => _setField('password', v),
+                      suffix: IconButton(
+                        icon: Icon(
+                          _showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          size: 20,
+                          color: p.muted,
+                        ),
+                        tooltip: _showPassword ? '隐藏密码' : '显示密码',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        onPressed: () => setState(() => _showPassword = !_showPassword),
+                      ),
                     ),
                   ],
                   if ((_kind == ServerKind.emby || _kind == ServerKind.jellyfin) && auth != 'token') ...[

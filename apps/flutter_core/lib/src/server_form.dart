@@ -50,20 +50,28 @@ String authChoiceOf(ServerSpec spec, Map<String, String> form) {
   return form['auth'] == 'token' ? 'token' : 'password';
 }
 
-Map<String, String> serverFormFrom(MediaServer ms) => {
-      'name': ms.name,
-      'host': ms.host,
-      'port': '${ms.port}',
-      'scheme': ms.scheme,
-      'path': ms.path ?? '',
-      'username': ms.username ?? '',
-      'password': ms.password ?? '',
-      'token': ms.token ?? '',
-      'userId': ms.userId ?? '',
-      'sync': ms.syncEnabled ? 'true' : 'false',
-      'auth': (ms.token != null && ms.token!.isNotEmpty) ? 'token' : 'password',
-      if (ms.adapter != null) 'adapter': const JsonEncoder.withIndent('  ').convert(ms.adapter),
-    };
+Map<String, String> serverFormFrom(MediaServer ms) {
+  final spec = serverSpecOf(ms.kind);
+  final auth = spec.authMode == ServerAuthMode.password
+      ? 'password'
+      : spec.authMode == ServerAuthMode.token
+          ? 'token'
+          : ((ms.token != null && ms.token!.isNotEmpty) ? 'token' : 'password');
+  return {
+    'name': ms.name,
+    'host': ms.host,
+    'port': '${ms.port}',
+    'scheme': ms.scheme,
+    'path': ms.path ?? '',
+    'username': ms.username ?? '',
+    'password': ms.password ?? '',
+    'token': ms.token ?? '',
+    'userId': ms.userId ?? '',
+    'sync': ms.syncEnabled ? 'true' : 'false',
+    'auth': auth,
+    if (ms.adapter != null) 'adapter': const JsonEncoder.withIndent('  ').convert(ms.adapter),
+  };
+}
 
 /// 表单 → 服务器草稿（登录方式之外的凭据自动置空，避免残留旧字段）
 MediaServer serverFormDraft(ServerKind kind, Map<String, String> form) {

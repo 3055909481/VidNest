@@ -61,20 +61,26 @@ const _smoothCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 /// 是否启用「Cuvee 灵动」主题（由偏好设置 theme == 'cuvee' 同步驱动）
 bool _tvCuveeTheme = false;
 
-/// TV 端焦点光环：Cuvee 主题使用冰蓝+白光双层光环；经典主题使用翡翠绿外光晕
+Color get _tvBg => _tvCuveeTheme ? VidColors.cuveeBg : kTvPageBg;
+Color get _tvCardBg => _tvCuveeTheme ? VidColors.cuveeCard : const Color(0xFF151A22);
+Color get _tvAccentBright => _tvCuveeTheme ? VidColors.cuveeAccentBright : kTvBrandBright;
+Color get _tvPillBg => _tvCuveeTheme ? const Color(0xFF2364AA) : kTvPill;
+Color get _tvPillFocusBg => _tvCuveeTheme ? const Color(0xFF3B8BE8) : kTvPillFocus;
+
+/// TV 端焦点光环：Cuvee 主题使用纯净冰蓝+柔白双层光环；经典主题使用翡翠绿外光晕
 List<BoxShadow> tvFocusGlow({bool strong = false}) => _tvCuveeTheme
     ? [
         BoxShadow(
-          color: const Color(0xFF60B8FF).withValues(alpha: strong ? 0.52 : 0.42),
-          blurRadius: strong ? 22 : 16,
-          spreadRadius: strong ? 1.2 : 0.6,
+          color: VidColors.cuveeAccent.withValues(alpha: strong ? 0.58 : 0.46),
+          blurRadius: strong ? 24 : 17,
+          spreadRadius: strong ? 1.4 : 0.8,
         ),
         BoxShadow(
-          color: kTvBrandBright.withValues(alpha: strong ? 0.34 : 0.24),
-          blurRadius: strong ? 12 : 9,
+          color: VidColors.cuveeAccentBright.withValues(alpha: strong ? 0.36 : 0.26),
+          blurRadius: strong ? 12 : 8,
         ),
         BoxShadow(
-          color: Colors.white.withValues(alpha: strong ? 0.44 : 0.34),
+          color: Colors.white.withValues(alpha: strong ? 0.50 : 0.38),
           blurRadius: 5,
         ),
       ]
@@ -263,14 +269,14 @@ class VidNestTvApp extends StatefulWidget {
 }
 
 class _VidNestTvAppState extends State<VidNestTvApp> {
-  late final ThemeData _tvTheme;
+  late ThemeData _tvTheme;
   bool _ready = false;
+  bool _isCuvee = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final base = buildVidTheme(Brightness.dark);
-    _tvTheme = base.copyWith(
+  ThemeData _makeTvTheme(bool cuvee) {
+    final base = buildVidTheme(Brightness.dark, cuvee: cuvee);
+    if (cuvee) return base;
+    return base.copyWith(
       scaffoldBackgroundColor: kTvPageBg,
       colorScheme: base.colorScheme.copyWith(
         primary: kTvBrand,
@@ -279,27 +285,42 @@ class _VidNestTvAppState extends State<VidNestTvApp> {
         surface: kTvPageBg,
       ),
     );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _isCuvee = widget.state.cfg.preferences.theme == 'cuvee';
+    _tvCuveeTheme = _isCuvee;
+    _tvTheme = _makeTvTheme(_isCuvee);
     _ready = widget.state.ready;
-    if (!_ready) widget.state.addListener(_onReadyCheck);
+    widget.state.addListener(_onStateCheck);
     widget.state.init();
   }
 
-  void _onReadyCheck() {
-    if (widget.state.ready && !_ready) {
-      widget.state.removeListener(_onReadyCheck);
-      if (mounted) setState(() => _ready = true);
+  void _onStateCheck() {
+    final nextReady = widget.state.ready;
+    final nextCuvee = widget.state.cfg.preferences.theme == 'cuvee';
+    if ((nextReady && !_ready) || nextCuvee != _isCuvee) {
+      _ready = nextReady;
+      if (nextCuvee != _isCuvee) {
+        _isCuvee = nextCuvee;
+        _tvCuveeTheme = nextCuvee;
+        _tvTheme = _makeTvTheme(nextCuvee);
+      }
+      if (mounted) setState(() {});
     }
   }
 
   @override
   void dispose() {
-    widget.state.removeListener(_onReadyCheck);
+    widget.state.removeListener(_onStateCheck);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // 仅在 ready 从 false 变 true 时切换首页，绝不在每次 notifyListeners() 时重建整棵 MaterialApp 与 ThemeData
+    // 仅在 ready 或 theme 切换时重建 MaterialApp 与 ThemeData
     return MaterialApp(
       title: 'VidRidge TV',
       debugShowCheckedModeBanner: false,
@@ -898,9 +919,9 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 13),
                 decoration: BoxDecoration(
-                  color: const Color(0xE61C222D),
+                  color: _tvCuveeTheme ? const Color(0xEB131C2B) : const Color(0xE61C222D),
                   borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                  border: Border.all(color: _tvCuveeTheme ? VidColors.cuveeAccent.withValues(alpha: 0.35) : Colors.white.withValues(alpha: 0.1)),
                 ),
                 child: Text(msg, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, decoration: TextDecoration.none)),
               ),
@@ -940,16 +961,16 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
             _handleSystemBack();
           },
           child: Scaffold(
-          backgroundColor: bodyTab == 0 ? kTvPageBg : Colors.black,
+          backgroundColor: bodyTab == 0 ? _tvBg : (_tvCuveeTheme ? VidColors.cuveeBg : Colors.black),
           body: Stack(
             fit: StackFit.expand,
             children: [
-              // 媒体库底色跟随当前海报取色 base；非媒体库页统一纯黑底（与 Windows 端一致）
+              // 媒体库底色跟随当前海报取色 base；Cuvee 主题统一深海蓝底，经典主题非媒体库页为纯黑底
               Positioned.fill(
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 700),
                   curve: Curves.easeOut,
-                  color: bodyTab == 0 ? (_ambientBase ?? kTvPageBg) : Colors.black,
+                  color: bodyTab == 0 ? (_ambientBase ?? _tvBg) : (_tvCuveeTheme ? VidColors.cuveeBg : Colors.black),
                 ),
               ),
               // 内容区在顶栏之下：包独立 FocusScope 记忆内容焦点，上键到顶行/Hero 时回到顶栏作用域
@@ -1067,14 +1088,14 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
 
     const easeTb = Cubic(0.32, 0.72, 0, 1);
 
-    // Windows .tv-icon 同步：默认纯图标透明底，聚焦时平滑展开「图标 + 文字」胶囊并附带亮白边框与品牌绿光圈
+    // Windows .tv-icon 同步：默认纯图标透明底，聚焦时平滑展开「图标 + 文字」胶囊并附带亮白边框与光圈；Cuvee 为深蓝玻璃胶囊
     Widget iconBtn(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
         child: TvFocusable(
           onTap: onTap,
           builder: (context, focused) => AnimatedScale(
-            scale: focused ? 1.07 : 1.0,
+            scale: focused ? (_tvCuveeTheme ? 1.08 : 1.07) : 1.0,
             duration: const Duration(milliseconds: 200),
             curve: _smoothCurve,
             child: AnimatedContainer(
@@ -1082,14 +1103,17 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
               curve: easeTb,
               height: 36,
               padding: EdgeInsets.symmetric(horizontal: focused ? 12 : 8),
-              transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+              transform: Matrix4.translationValues(0, focused ? (_tvCuveeTheme ? -2.0 : -1.5) : 0, 0),
               transformAlignment: Alignment.center,
               decoration: BoxDecoration(
                 color: active
-                    ? (focused ? kTvPillFocus : kTvPill)
-                    : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2.0 : 1.0),
+                    ? (focused ? _tvPillFocusBg : _tvPillBg)
+                    : (focused ? (_tvCuveeTheme ? const Color(0x40264266) : const Color(0x36FFFFFF)) : (_tvCuveeTheme ? const Color(0x1C1B283C) : Colors.transparent)),
+                borderRadius: BorderRadius.circular(_tvCuveeTheme ? 99 : 10),
+                border: Border.all(
+                  color: focused ? Colors.white : (_tvCuveeTheme ? Colors.white.withValues(alpha: 0.12) : Colors.transparent),
+                  width: focused ? 2.0 : 1.0,
+                ),
                 boxShadow: focused ? tvFocusGlow() : null,
               ),
               child: AnimatedSize(
@@ -1112,12 +1136,12 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
       );
     }
 
-    // Windows .tv-qbtn 同步：「设置」常显 图标+文字，透明底；聚焦亮白描边 + 绿光圈 + 轻缩放抬升
+    // Windows .tv-qbtn 同步：「设置」常显 图标+文字，透明底；Cuvee 为深蓝玻璃胶囊
     Widget quickBtn(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
       return TvFocusable(
         onTap: onTap,
         builder: (context, focused) => AnimatedScale(
-          scale: focused ? 1.06 : 1.0,
+          scale: focused ? (_tvCuveeTheme ? 1.07 : 1.06) : 1.0,
           duration: const Duration(milliseconds: 200),
           curve: _smoothCurve,
           child: AnimatedContainer(
@@ -1125,14 +1149,17 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
             curve: easeTb,
             height: 34,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+            transform: Matrix4.translationValues(0, focused ? (_tvCuveeTheme ? -2.0 : -1.5) : 0, 0),
             transformAlignment: Alignment.center,
             decoration: BoxDecoration(
               color: active
-                  ? (focused ? kTvPillFocus : kTvPill)
-                  : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2.0 : 1.0),
+                  ? (focused ? _tvPillFocusBg : _tvPillBg)
+                  : (focused ? (_tvCuveeTheme ? const Color(0x40264266) : const Color(0x36FFFFFF)) : (_tvCuveeTheme ? const Color(0x201B283C) : Colors.transparent)),
+              borderRadius: BorderRadius.circular(_tvCuveeTheme ? 99 : 9),
+              border: Border.all(
+                color: focused ? Colors.white : (_tvCuveeTheme ? Colors.white.withValues(alpha: 0.14) : Colors.transparent),
+                width: focused ? 2.0 : 1.0,
+              ),
               boxShadow: focused ? tvFocusGlow() : null,
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1150,7 +1177,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
       );
     }
 
-    // Windows .tv-tab 同步：32dp 高、圆角 8、透明底 + 柔和文字色；选中态绿胶囊，聚焦态统一亮白光圈 + 缩放抬升
+    // Windows .tv-tab 同步：Cuvee 主题采用全圆角玻璃胶囊 + 冰蓝激活态
     Widget tabBtn(String label, int tab) {
       final active = _tab == tab;
       return Padding(
@@ -1164,7 +1191,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
             _ambientBase = null;
           }),
           builder: (context, focused) => AnimatedScale(
-            scale: focused ? 1.06 : 1.0,
+            scale: focused ? (_tvCuveeTheme ? 1.07 : 1.06) : 1.0,
             duration: const Duration(milliseconds: 200),
             curve: _smoothCurve,
             child: AnimatedContainer(
@@ -1172,15 +1199,18 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
               curve: easeTb,
               height: 32,
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+              transform: Matrix4.translationValues(0, focused ? (_tvCuveeTheme ? -2.0 : -1.5) : 0, 0),
               transformAlignment: Alignment.center,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: active
-                    ? (focused ? kTvPillFocus : kTvPill)
-                    : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2.0 : 1.0),
+                    ? (focused ? _tvPillFocusBg : _tvPillBg)
+                    : (focused ? (_tvCuveeTheme ? const Color(0x40264266) : const Color(0x36FFFFFF)) : (_tvCuveeTheme ? const Color(0x1A1B283C) : Colors.transparent)),
+                borderRadius: BorderRadius.circular(_tvCuveeTheme ? 99 : 8),
+                border: Border.all(
+                  color: focused ? Colors.white : (_tvCuveeTheme && active ? VidColors.cuveeAccentBright.withValues(alpha: 0.45) : Colors.transparent),
+                  width: focused ? 2.0 : 1.0,
+                ),
                 boxShadow: focused ? tvFocusGlow(strong: active) : null,
               ),
               child: Text(label,
@@ -1216,16 +1246,16 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
               height: 34,
               constraints: const BoxConstraints(maxWidth: 224),
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              transform: Matrix4.translationValues(0, focused ? -1.5 : 0, 0),
+              transform: Matrix4.translationValues(0, focused ? (_tvCuveeTheme ? -2.0 : -1.5) : 0, 0),
               transformAlignment: Alignment.center,
               decoration: BoxDecoration(
-                color: focused ? const Color(0x36FFFFFF) : const Color(0x17FFFFFF),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.08), width: focused ? 2.0 : 1.0),
+                color: focused ? (_tvCuveeTheme ? const Color(0x40264266) : const Color(0x36FFFFFF)) : (_tvCuveeTheme ? const Color(0x281B283C) : const Color(0x17FFFFFF)),
+                borderRadius: BorderRadius.circular(_tvCuveeTheme ? 99 : 10),
+                border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: _tvCuveeTheme ? 0.14 : 0.08), width: focused ? 2.0 : 1.0),
                 boxShadow: focused ? tvFocusGlow() : null,
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.swap_vert_rounded, size: 18, color: kTvBrandBright),
+                Icon(Icons.swap_vert_rounded, size: 18, color: _tvAccentBright),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(sourceName, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -1246,9 +1276,9 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
                   if (st == null || st.status != 'loading') return const <Widget>[];
                   return <Widget>[
                     const SizedBox(width: 8),
-                    const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: kTvBrandBright)),
+                    SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: _tvAccentBright)),
                     const SizedBox(width: 5),
-                    Text('${st.progress}%', style: const TextStyle(color: kTvBrandBright, fontSize: 12, fontWeight: FontWeight.w700)),
+                    Text('${st.progress}%', style: TextStyle(color: _tvAccentBright, fontSize: 12, fontWeight: FontWeight.w700)),
                   ];
                 }(),
               ]),
@@ -1287,7 +1317,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
         Text(clock, style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 16, fontWeight: FontWeight.w500)),
         const SizedBox(width: 14),
         Image.asset('assets/brand_play.png', height: 30, fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => const Icon(Icons.play_arrow_rounded, color: kTvBrandBright, size: 26)),
+            errorBuilder: (_, __, ___) => Icon(Icons.play_arrow_rounded, color: _tvAccentBright, size: 26)),
         const SizedBox(width: 8),
         const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1301,7 +1331,7 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
       ]),
     );
 
-    // Windows .tv-subtab 同步：「首页」激活为纯白粗体无底色，「收藏」激活为绿底白字胶囊；聚焦软半透明胶囊
+    // Windows .tv-subtab 同步：「首页」激活为纯白粗体无底色，「收藏」激活为胶囊；聚焦软半透明胶囊
     final subTabs = _tab == 0
         ? Directionality(
             textDirection: mirror ? TextDirection.rtl : TextDirection.ltr,
@@ -1328,9 +1358,9 @@ class _TvShellState extends State<TvShell> with WidgetsBindingObserver {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: greenActive
-                              ? (focused ? kTvPillFocus : kTvPill)
-                              : (focused ? const Color(0x36FFFFFF) : Colors.transparent),
-                          borderRadius: BorderRadius.circular(8),
+                              ? (focused ? _tvPillFocusBg : _tvPillBg)
+                              : (focused ? (_tvCuveeTheme ? const Color(0x40264266) : const Color(0x36FFFFFF)) : Colors.transparent),
+                          borderRadius: BorderRadius.circular(_tvCuveeTheme ? 99 : 8),
                           border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 1.8 : 1.0),
                           boxShadow: focused ? tvFocusGlow(strong: greenActive) : null,
                         ),

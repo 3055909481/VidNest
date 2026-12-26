@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CastMember, ClientConfig, LibraryItem, MediaServer } from './config'
-import { fetchServerItemDetail } from './connectors'
+import { fetchServerItemDetail, fetchServerSeriesEpisodes } from './connectors'
 import { upgradeBackdropUrl } from './imageUrl'
 import { PosterImg } from './PosterImg'
 import PopupMenu from './PopupMenu'
 import { fmtClock } from './playerControl'
-import { isServerItem, serverIdOf } from './serverLibrary'
+import { isServerItem, serverIdOf, serverItemToLibraryItem } from './serverLibrary'
 import {
   chunkEpisodeRanges, collectSeriesEpisodes, dedupSeasonEpisodes, episodeCaption, episodeNoOf, episodeSeasonOf,
   episodesInSeason, isSameSeries, mediaBadgesOf, playlistItemLabel, qualityTagOf, relatedItemsOf, seasonLabel, seasonListOf, seriesTitleOf,
@@ -56,16 +56,19 @@ export default function DetailView(props: {
   item: LibraryItem; items: LibraryItem[]; playback: ClientConfig['playback']
   servers?: MediaServer[]
   onEnrichItem?: (id: string, patch: Partial<LibraryItem>) => void
+  onSeriesEpisodesLoaded?: (placeholderId: string, episodes: LibraryItem[]) => void
   onClose: () => void; onPlay: () => void; onPlayItem: (it: LibraryItem) => void
   onOpen: (i: LibraryItem) => void; onFavorite: () => void
   onMark?: (played: boolean) => void; notify?: (s: string) => void
 }) {
-  const { item, items, playback, servers, onEnrichItem, onClose, onPlayItem, onOpen, onFavorite, onMark, notify } = props
+  const { item, items, playback, servers, onEnrichItem, onSeriesEpisodesLoaded, onClose, onPlayItem, onOpen, onFavorite, onMark, notify } = props
   const [fullOverview, setFullOverview] = useState(false)
   const [more, setMore] = useState(false)
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false)
   const [allEpsOpen, setAllEpsOpen] = useState(false)
   const [enriched, setEnriched] = useState<Partial<LibraryItem> | null>(null)
+  const [fetchedEps, setFetchedEps] = useState<LibraryItem[]>([])
+  const [epsLoading, setEpsLoading] = useState(false)
   const epTrackRef = useRef<HTMLDivElement | null>(null)
 
   const liveItem = useMemo<LibraryItem>(() => (enriched ? { ...item, ...enriched } : item), [item, enriched])
@@ -103,7 +106,43 @@ export default function DetailView(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id])
 
-  const episodes = useMemo(() => collectSeriesEpisodes(items, liveItem), [items, liveItem])
+  const isSeriesPlaceholder = liveItem.path.startsWith('series:')
+  // Movie,Series 模式下，剧集在首页以 series:<id> 占位展示；打开详情页时按需拉取全部分集
+  useEffect(() => {
+    setFetchedEps([])
+    setEpsLoading(false)
+    if (!isServerItem(item) || !item.path.startsWith('series:') || !servers?.length) return
+    const sid = serverIdOf(item)
+    const ms = servers.find((m) => m.id === sid)
+    if (!ms?.token) return
+    const rawSeriesId = item.path.slice('series:'.length)
+    if (!rawSeriesId) return
+    let cancelled = false
+    setEpsLoading(true)
+    void fetchServerSeriesEpisodes(ms, ms.token, rawSeriesId)
+      .then((list) => {
+        if (cancelled) return
+        const converted = list.map((v) => {
+          if (!v.libraryName && item.libraryName) {
+            v.libraryName = item.libraryName
+            v.libraryOrder = item.libraryOrder
+          }
+          return serverItemToLibraryItem(ms, v)
+        })
+        setFetchedEps(converted)
+        if (converted.length) onSeriesEpisodesLoaded?.(item.id, converted)
+      })
+      .catch(() => { /* 拉取失败保留当前状态 */ })
+      .finally(() => { if (!cancelled) setEpsLoading(false) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id])
+
+  const episodes = useMemo(() => {
+    const base = collectSeriesEpisodes(items, liveItem).filter((e) => !e.path.startsWith('series:'))
+    if (base.length) return base
+    return fetchedEps
+  }, [items, liveItem, fetchedEps])
   const seasons = useMemo(() => seasonListOf(episodes), [episodes])
   const [season, setSeason] = useState(episodeSeasonOf(liveItem))
   const [rangeIdx, setRangeIdx] = useState(0)
@@ -157,7 +196,7 @@ export default function DetailView(props: {
   const q = qualityTagOf(liveItem)
   const specBadges = useMemo(() => mediaBadgesOf(liveItem), [liveItem])
   const titleText = seriesTitleOf(liveItem)
-  const epTag = liveItem.kind === 'episode'
+  const epTag = liveItem.kind === 'episode' && !isSeriesPlaceholder
     ? `「${titleText}·${seasonLabel(episodeSeasonOf(liveItem))}·第${episodeNoOf(liveItem)}集」`
     : ''
   const overview = (liveItem.overview || '').replace(/^「[^」]+·第\s*\d+\s*季·第\s*\d+\s*集」\s*/, '')
@@ -215,9 +254,9 @@ export default function DetailView(props: {
           <div className="vd-hero-grid">
             <div className="vd-left">
               <h1>{titleText}</h1>
-              <button type="button" className="vh-play-big vd-play-pill" onClick={() => onPlayItem(liveItem)}>
+              <button type="button" className="vh-play-big vd-play-pill" onClick={() => onPlayItem(isSeriesPlaceholder && episodes.length ? episodes[0] : liveItem)}>
                 <span className="vd-play-tri">▶</span>
-                <span>{resumeSec > 0 ? `继续播放 ${fmtClock(resumeSec * 1000)}` : '播放'}</span>
+                <span>{epsLoading && isSeriesPlaceholder ? '加载剧集中…' : (resumeSec > 0 ? `继续播放 ${fmtClock(resumeSec * 1000)}` : '播放')}</span>
               </button>
               <div className="vd-sub-pills">
                 <button type="button" onClick={onFavorite} className={fav ? 'fav-on' : ''} title={fav ? '取消收藏' : '收藏'} aria-label="收藏">
@@ -236,7 +275,7 @@ export default function DetailView(props: {
                 {genres.length > 0 && <span className="vd-genres">{genres.join(',')}</span>}
               </div>
               <div className="vd-meta-sub">
-                {episodes.length > 0 ? `共${Math.max(1, seasons.length)}季` : liveItem.kind === 'episode' ? '单集' : '电影'}
+                {episodes.length > 0 ? `共${Math.max(1, seasons.length)}季` : isSeriesPlaceholder ? (epsLoading ? '剧集加载中…' : '剧集') : liveItem.kind === 'episode' ? '单集' : '电影'}
                 {` · ${fmtSize(liveItem.size)}`}
                 {bitrateText ? ` · ${bitrateText}` : ''}
                 {!specBadges.length && q.short ? ` · ${q.short}` : ''}

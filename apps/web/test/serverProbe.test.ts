@@ -31,20 +31,25 @@ test('清洗历史配置里残留的整串地址', () => {
   assert.equal(cleanHost(''), '')
 })
 
-test('候选地址以原配置优先且不重复', () => {
+test('候选地址：内网 IP 原配置优先，公网裸域名优先探测 https:443 且不重复', () => {
+  const lan = serverBaseCandidates(ms({ host: '192.168.1.10' }))
+  assert.equal(lan[0].url, 'http://192.168.1.10:8096')
+  assert.equal(lan[0].primary, true)
+
   const list = serverBaseCandidates(ms())
-  assert.equal(list[0].url, 'http://eb.example.com:8096')
+  assert.equal(list[0].url, 'https://eb.example.com:443')
   assert.equal(list[0].primary, true)
   assert.equal(new Set(list.map((x) => x.url)).size, list.length)
-  assert.ok(list.some((x) => x.url === 'https://eb.example.com:443'))
+  assert.ok(list.some((x) => x.url === 'http://eb.example.com:8096'))
   assert.ok(list.some((x) => x.url === 'https://eb.example.com:8920'))
   assert.ok(list.some((x) => x.url === 'http://eb.example.com:80'))
+  assert.ok(list.some((x) => x.url === 'https://eb.example.com:443/emby'))
 })
 
-test('历史错配配置（https 站点存成 http:8096）仍会尝试 https:443', () => {
+test('历史错配配置（https 站点存成 http:8096）自动优先尝试 https:443', () => {
   const list = serverBaseCandidates(ms({ host: 'https://eb.example.com', port: 8096, scheme: 'http' }))
-  assert.equal(list[0].url, 'http://eb.example.com:8096')
-  assert.ok(list.some((x) => x.scheme === 'https' && x.port === 443))
+  assert.equal(list[0].url, 'https://eb.example.com:443')
+  assert.ok(list.some((x) => x.url === 'http://eb.example.com:8096'))
 })
 
 test('反代路径会额外尝试根路径，Plex 会尝试 32400', () => {

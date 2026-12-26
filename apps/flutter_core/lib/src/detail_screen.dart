@@ -48,11 +48,13 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<void> _openPlayer(BuildContext context, LibraryItem target) async {
+    final resolved = await state.resolvePlayableItem(target);
+    if (resolved == null || !context.mounted) return;
     await Navigator.of(context).push(
       PageRouteBuilder(
         opaque: true,
         transitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, __, ___) => PlayerScreen(state: state, item: target, tvMode: tvMode),
+        pageBuilder: (_, __, ___) => PlayerScreen(state: state, item: resolved, tvMode: tvMode),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );

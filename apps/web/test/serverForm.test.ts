@@ -8,6 +8,7 @@ import { serverSpecOf } from '../src/storageCatalog.ts'
 import type { MediaServer } from '../src/config.ts'
 
 const emby = serverSpecOf('emby')
+const jellyfin = serverSpecOf('jellyfin')
 const plex = serverSpecOf('plex')
 const fnos = serverSpecOf('fnos')
 const custom = serverSpecOf('custom')
@@ -20,15 +21,17 @@ test('初始表单按认证方式选择登录区', () => {
   assert.equal(initialServerForm(fnos).auth, 'password')
 })
 
-test('登录方式：强制类型覆盖表单值，either 跟随切换', () => {
+test('登录方式：强制类型覆盖表单值（Emby 仅用户名密码），either 跟随切换', () => {
   assert.equal(authChoiceOf(plex, { auth: 'password' }), 'token')
   assert.equal(authChoiceOf(fnos, { auth: 'token' }), 'password')
-  assert.equal(authChoiceOf(emby, { auth: 'token' }), 'token')
+  assert.equal(authChoiceOf(emby, { auth: 'token' }), 'password')
   assert.equal(authChoiceOf(emby, {}), 'password')
+  assert.equal(authChoiceOf(jellyfin, { auth: 'token' }), 'token')
+  assert.equal(authChoiceOf(jellyfin, {}), 'password')
 })
 
 test('草稿：登录方式之外的凭据不残留', () => {
-  const tokenDraft = serverFormDraft('emby', {
+  const tokenDraft = serverFormDraft('jellyfin', {
     host: '192.168.1.10', port: '8096', scheme: 'http', auth: 'token', token: 'tk-1', username: 'old', password: 'old', sync: 'true',
   })
   assert.equal(tokenDraft.auth_mode, 'token')
@@ -37,10 +40,10 @@ test('草稿：登录方式之外的凭据不残留', () => {
   assert.equal(tokenDraft.password, '')
   assert.equal(tokenDraft.host, '192.168.1.10')
   assert.equal(tokenDraft.port, 8096)
-  assert.equal(tokenDraft.name, '') // 不再自动拼「Emby · host」，留空由服务器真实名称回填
+  assert.equal(tokenDraft.name, '') // 不再自动拼「Jellyfin · host」，留空由服务器真实名称回填
   // 旧版自动名（带 URL）保存时自动清理
   const legacy = serverFormDraft('emby', {
-    host: 'https://eb.zzm.li', name: 'Emby · https://eb.zzm.li', auth: 'token', token: 'tk', scheme: 'https', port: '443',
+    host: 'https://eb.zzm.li', name: 'Emby · https://eb.zzm.li', username: 'u', password: 'p', scheme: 'https', port: '443',
   })
   assert.equal(legacy.name, 'Emby')
 
@@ -74,8 +77,8 @@ test('粘贴完整地址后草稿解析主机/端口/协议/路径', () => {
 test('校验：必填项、令牌模式、端口范围与自定义适配器', () => {
   assert.match(validateServerForm('emby', { ...initialServerForm(emby), host: '' }) || '', /服务器地址/)
   assert.equal(validateServerForm('emby', { ...initialServerForm(emby), host: '192.168.1.10' }), null)
-  assert.match(validateServerForm('emby', { ...initialServerForm(emby), host: '1.2.3.4', auth: 'token', token: '' }) || '', /API 密钥/)
-  assert.equal(validateServerForm('emby', { ...initialServerForm(emby), host: '1.2.3.4', auth: 'token', token: 'tk' }), null)
+  assert.match(validateServerForm('jellyfin', { ...initialServerForm(jellyfin), host: '1.2.3.4', auth: 'token', token: '' }) || '', /API 密钥/)
+  assert.equal(validateServerForm('jellyfin', { ...initialServerForm(jellyfin), host: '1.2.3.4', auth: 'token', token: 'tk' }), null)
   assert.match(validateServerForm('plex', { ...initialServerForm(plex), host: '1.2.3.4' }) || '', /X-Plex-Token/)
   assert.equal(validateServerForm('plex', { ...initialServerForm(plex), host: '1.2.3.4', token: 'pt' }), null)
   assert.match(validateServerForm('emby', { ...initialServerForm(emby), host: '1.2.3.4', port: '70000' }) || '', /端口/)

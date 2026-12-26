@@ -1,5 +1,6 @@
 // 应用状态：本地配置 + 直连服务器/存储 + 可选登录与跨设备同步（ChangeNotifier，供移动端与 TV 端共用）
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -8,6 +9,7 @@ import 'app_storage.dart';
 import 'catalog.dart';
 import 'config_logic.dart';
 import 'home_sections.dart';
+import 'icon_packs.dart';
 import 'image_cache.dart';
 import 'media_utils.dart';
 import 'models.dart';
@@ -45,6 +47,7 @@ class VidNestAppState extends ChangeNotifier {
   bool syncing = false;
   bool importing = false;
   String? importStep;
+  List<IconPackEntry> mergedIcons = const [];
   final Map<String, ServerRefreshStatus> serverRefreshMap = {};
   final Map<String, Timer> _refreshClearTimers = {};
   Timer? _saveTimer;
@@ -78,7 +81,9 @@ class VidNestAppState extends ChangeNotifier {
       if (it.kind == 'episode') {
         final sk = (it.showId ?? '').trim().isNotEmpty ? it.showId!.trim() : it.title.trim();
         final mapKey = '${it.sourceId}\u0000$sk';
-        epsByShow.putIfAbsent(mapKey, () => []).add(it);
+        if (!it.path.startsWith('series:')) {
+          epsByShow.putIfAbsent(mapKey, () => []).add(it);
+        }
         showKeysBySrc.putIfAbsent(it.sourceId, () => <String>{}).add(browseKeyOf(it));
       } else if (it.kind == 'movie') {
         movieKeysBySrc.putIfAbsent(it.sourceId, () => <String>{}).add(browseKeyOf(it));
@@ -152,6 +157,8 @@ class VidNestAppState extends ChangeNotifier {
       unawaited(_hydrateFullLibrary(_libraryMutationEpoch));
     }
     if (tokens != null) unawaited(_restoreSessionQuietly());
+    // 每次启动自动拉取并合并去重内置图标库（离歌优先），并为未设图标的 Emby 服务器自动匹配图标
+    unawaited(_refreshIconPacksQuietly());
     // 直接后台异步执行（不额外创建长延迟 Timer，避免阻塞测试假时钟；内部 HTTP 均异步不阻塞首帧）
     unawaited(_refreshServerNamesQuietly());
     // 启动后台检查更新（开发版自动跳过；发现新版本由确认弹窗等待用户确认或取消）
@@ -248,7 +255,14 @@ class VidNestAppState extends ChangeNotifier {
           cur.serverName = latest;
         }
         if (res.token.isNotEmpty && cur.kind != ServerKind.plex) cur.token = res.token;
-        if (cur.name != beforeName || cur.serverName != beforeServer || cur.token != beforeToken) changed = true;
+        final beforeIcon = cur.icon;
+        if (cur.kind == ServerKind.emby && (cur.icon ?? '').trim().isEmpty) {
+          final matched = _autoMatchEmbyIcon(cur);
+          if (matched != null) cur.icon = matched;
+        }
+        if (cur.name != beforeName || cur.serverName != beforeServer || cur.token != beforeToken || cur.icon != beforeIcon) {
+          changed = true;
+        }
       } catch (_) {
         // 离线 / 接口受限：保留现有名称
       }
@@ -259,6 +273,72 @@ class VidNestAppState extends ChangeNotifier {
       unawaited(_syncQuietly(['media_servers']));
     }
     await _refreshLegacyCategoriesQuietly();
+  }
+
+  static const _mergedIconsCacheKey = 'vidnest-merged-icons-v1';
+
+  String? _autoMatchEmbyIcon(MediaServer ms) {
+    if (ms.kind != ServerKind.emby) return null;
+    if ((ms.icon ?? '').trim().isNotEmpty) return ms.icon;
+    return matchServerIcon([ms.serverName, ms.name, ms.host], mergedIcons);
+  }
+
+  Future<void> _applyAutoIconsToEmbyServers() async {
+    if (_disposed || mergedIcons.isEmpty) return;
+    var changed = false;
+    for (final cur in cfg.mediaServers) {
+      if (cur.kind != ServerKind.emby) continue;
+      if ((cur.icon ?? '').trim().isNotEmpty) continue;
+      final matched = _autoMatchEmbyIcon(cur);
+      if (matched != null) {
+        cur.icon = matched;
+        changed = true;
+      }
+    }
+    if (changed && !_disposed) {
+      await _persist();
+      notifyListeners();
+      unawaited(_syncQuietly(['media_servers']));
+    }
+  }
+
+  /// 每次启动加载缓存并拉取三套内置图标库（离歌 > 白糖 > Gikerwan）合并去重，自动补齐 Emby 图标
+  Future<void> _refreshIconPacksQuietly() async {
+    try {
+      final cachedRaw = storage.kv.getString(_mergedIconsCacheKey);
+      if (cachedRaw != null && cachedRaw.trim().isNotEmpty) {
+        final decoded = jsonDecode(cachedRaw);
+        final list = decoded is Map ? decoded['icons'] : decoded;
+        if (list is List) {
+          final parsed = <IconPackEntry>[];
+          for (final e in list) {
+            final item = IconPackEntry.fromJson(e);
+            if (item != null) parsed.add(item);
+          }
+          if (parsed.isNotEmpty) {
+            mergedIcons = parsed;
+            await _applyAutoIconsToEmbyServers();
+          }
+        }
+      }
+    } catch (_) {
+      // 忽略缓存损坏
+    }
+    if (!VinImageCache.enabled || _disposed) return;
+    try {
+      final pack = await refreshMergedIconPack();
+      if (_disposed || pack.icons.isEmpty) return;
+      mergedIcons = pack.icons;
+      try {
+        await storage.kv.setString(
+          _mergedIconsCacheKey,
+          jsonEncode({'updatedAt': DateTime.now().millisecondsSinceEpoch, 'icons': pack.icons.map((e) => e.toJson()).toList()}),
+        );
+      } catch (_) {}
+      await _applyAutoIconsToEmbyServers();
+    } catch (_) {
+      // 离线或拉取失败：沿用本地缓存
+    }
   }
 
   static const _libMetaMigratedKey = 'vidnest-libmeta-migrated';
@@ -528,8 +608,13 @@ class VidNestAppState extends ChangeNotifier {
       importStep = '正在登录并读取媒体库…';
       notifyListeners();
       final imported = await servers.importLibrary(withId);
+      final resolvedName = _nameIfAuto(imported.server, previous: withId);
+      final autoIcon = imported.server.kind == ServerKind.emby && (imported.server.icon ?? '').trim().isEmpty
+          ? matchServerIcon([imported.server.serverName, resolvedName, imported.server.host], mergedIcons)
+          : null;
       final saved = imported.server.copyWith(
-        name: _nameIfAuto(imported.server, previous: withId),
+        name: resolvedName,
+        icon: autoIcon ?? imported.server.icon,
         enabled: cfg.mediaServers.any((m) => m.id == id)
             ? cfg.mediaServers.firstWhere((m) => m.id == id).enabled
             : true,
@@ -622,7 +707,14 @@ class VidNestAppState extends ChangeNotifier {
       } else {
         imported = await servers.importLibrary(ms);
       }
-      final updated = imported.server.copyWith(name: _nameIfAuto(imported.server, previous: ms));
+      final resolvedName = _nameIfAuto(imported.server, previous: ms);
+      final autoIcon = imported.server.kind == ServerKind.emby && (imported.server.icon ?? '').trim().isEmpty
+          ? matchServerIcon([imported.server.serverName, resolvedName, imported.server.host], mergedIcons)
+          : null;
+      final updated = imported.server.copyWith(
+        name: resolvedName,
+        icon: autoIcon ?? imported.server.icon,
+      );
       final idx = cfg.mediaServers.indexWhere((m) => m.id == ms.id);
       if (idx >= 0) cfg.mediaServers[idx] = updated;
       cfg.libraryIndex = _mergeServerLibraryItems(ms.id, imported);
@@ -931,9 +1023,49 @@ class VidNestAppState extends ChangeNotifier {
     return _byIdCache[id];
   }
 
-  /// 打开影片详情页时按需补全 Emby/Jellyfin 演职人员与完整音视频流规格
+  /// 按需拉取 Emby/Jellyfin Series 占位条目的真实分集并合入媒体库缓存，返回分集列表
+  Future<List<LibraryItem>> loadSeriesEpisodes(LibraryItem item) async {
+    if (!item.sourceId.startsWith('server:') || !item.path.startsWith('series:')) return const [];
+    final sid = item.sourceId.substring('server:'.length);
+    MediaServer? ms;
+    for (final m in cfg.mediaServers) {
+      if (m.id == sid) { ms = m; break; }
+    }
+    if (ms == null) return const [];
+    final rawSeriesId = item.path.substring('series:'.length);
+    final eps = await servers.fetchSeriesEpisodes(
+      ms,
+      rawSeriesId,
+      libraryName: item.libraryName,
+      libraryOrder: item.libraryOrder,
+    );
+    if (eps.isEmpty || _disposed) return eps;
+    final byId = <String, LibraryItem>{};
+    for (final x in cfg.libraryIndex) {
+      if (x.id != item.id) byId[x.id] = x;
+    }
+    for (final ep in eps) {
+      byId[ep.id] = ep;
+    }
+    cfg.libraryIndex = byId.values.toList();
+    _cacheSig = null;
+    notifyListeners();
+    return eps;
+  }
+
+  /// 若播放目标是 Series 占位条目，先按需拉取并返回第一集可播放条目
+  Future<LibraryItem?> resolvePlayableItem(LibraryItem item) async {
+    if (!item.path.startsWith('series:')) return item;
+    final eps = await loadSeriesEpisodes(item);
+    return eps.isNotEmpty ? eps.first : null;
+  }
+
+  /// 打开影片详情页时按需补全 Emby/Jellyfin 剧集分集、演职人员与完整音视频流规格
   Future<void> enrichItemDetail(LibraryItem item) async {
     if (!item.sourceId.startsWith('server:')) return;
+    if (item.path.startsWith('series:')) {
+      unawaited(loadSeriesEpisodes(item));
+    }
     final needCast = item.castMembers == null || item.castMembers!.isEmpty;
     final needSpec = item.mediaInfo == null || item.size <= 0;
     if (!needCast && !needSpec) return;

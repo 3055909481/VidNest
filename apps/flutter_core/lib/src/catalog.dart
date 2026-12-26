@@ -326,9 +326,9 @@ class ServerSpec {
 const serverSpecs = <ServerSpec>[
   ServerSpec(
     kind: ServerKind.emby, label: 'Emby', defaultPort: '8096', defaultScheme: 'http',
-    authMode: ServerAuthMode.either, brandText: 'E', brandColor: 0xFF52B54B,
-    summary: 'Emby Server（局域网 8096 / HTTPS 8920）',
-    help: '地址填 Emby Server 的 IP 或域名，端口默认 8096（HTTP），HTTPS 一般是 8920；经反代有子路径时填「反代路径」。可用账号密码登录，也可直接填后台「API 密钥」。',
+    authMode: ServerAuthMode.password, brandText: 'E', brandColor: 0xFF52B54B,
+    summary: 'Emby Server（支持仅填域名自动探测协议与端口）',
+    help: '直接填 Emby 域名或 IP（可省略 http/https 与端口），测试连接或保存时会自动探测 HTTPS 443 / HTTP 8096 / HTTPS 8920 / HTTP 80 与 /emby 路径，直接输入用户名和密码登录即可。',
   ),
   ServerSpec(
     kind: ServerKind.jellyfin, label: 'Jellyfin', defaultPort: '8096', defaultScheme: 'http',

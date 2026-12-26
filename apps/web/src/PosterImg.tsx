@@ -8,9 +8,12 @@ function posterCandidates(it: LibraryItem): string[] {
   return [...new Set(list.filter(Boolean))]
 }
 
-export function PosterImg({ it, eager = false }: { it: LibraryItem; eager?: boolean }) {
-  const key = `${it.id}|${it.poster || ''}|${it.backdrop || ''}`
-  const srcs = useMemo(() => posterCandidates(it), [key]) // eslint-disable-line react-hooks/exhaustive-deps
+export function PosterImg({ it, src, eager = false }: { it: LibraryItem; src?: string; eager?: boolean }) {
+  const key = `${it.id}|${src || ''}|${it.poster || ''}|${it.backdrop || ''}`
+  const srcs = useMemo(() => {
+    if (src !== undefined) return [...new Set([src, (it.backdrop || '').trim()].filter(Boolean))]
+    return posterCandidates(it)
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   const [idx, setIdx] = useState(0)
   useEffect(() => { setIdx(0) }, [srcs])
   if (!srcs.length || idx >= srcs.length) {
@@ -50,5 +53,97 @@ export function CardCoverImg({ it, className }: { it: LibraryItem; className?: s
       decoding="async"
       onError={() => setIdx((i) => i + 1)}
     />
+  )
+}
+
+/**
+ * 媒体库磁贴动态封面（适配普通非 Cuvee 的 Emby 服务器）：
+ * 静置时显示首张剧照；鼠标悬停 / 键盘聚焦时在库内多部影片横图间平滑淡入淡出 + 轻推拉（Ken Burns），
+ * 呈现动图预览效果；移开后立刻复位至首图且零后台计时器开销。
+ */
+export function AnimatedCategoryCover({ items, active }: { items: LibraryItem[]; active: boolean }) {
+  const frames = useMemo(() => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const it of items) {
+      const u = cardBackdropOf(it)
+      if (!u || seen.has(u)) continue
+      seen.add(u)
+      out.push(u)
+      if (out.length >= 6) break
+    }
+    return out
+  }, [items])
+
+  const [frameIdx, setFrameIdx] = useState(0)
+  const [failed, setFailed] = useState<Set<string>>(() => new Set())
+
+  const validFrames = useMemo(
+    () => (failed.size ? frames.filter((u) => !failed.has(u)) : frames),
+    [frames, failed],
+  )
+
+  useEffect(() => {
+    if (!active || validFrames.length < 2) {
+      setFrameIdx(0)
+      return
+    }
+    // 悬停后 420ms 切到下一帧让动图反馈立刻可见，随后每 1500ms 轮播
+    let intervalId: number | undefined
+    const startId = window.setTimeout(() => {
+      setFrameIdx((i) => (i + 1) % validFrames.length)
+      intervalId = window.setInterval(() => {
+        setFrameIdx((i) => (i + 1) % validFrames.length)
+      }, 1500)
+    }, 420)
+    return () => {
+      window.clearTimeout(startId)
+      if (intervalId !== undefined) window.clearInterval(intervalId)
+    }
+  }, [active, validFrames.length])
+
+  // 悬停时提前预加载下一帧，避免切换闪烁
+  useEffect(() => {
+    if (!active || validFrames.length < 2) return
+    const nextUrl = validFrames[(frameIdx + 1) % validFrames.length]
+    if (!nextUrl) return
+    const pre = new Image()
+    pre.decoding = 'async'
+    pre.src = nextUrl
+  }, [active, frameIdx, validFrames])
+
+  if (!validFrames.length) return null
+  const safeIdx = frameIdx % validFrames.length
+  const visible = active && validFrames.length > 1 ? validFrames : [validFrames[0]]
+
+  return (
+    <>
+      {visible.map((url, i) => {
+        const isCurrent = active ? i === safeIdx : i === 0
+        return (
+          <img
+            key={url}
+            src={url}
+            className={`vh-cat-layer${isCurrent ? ' is-active' : ''}${active && isCurrent ? ' is-motion' : ''}`}
+            alt=""
+            loading={i === 0 ? 'lazy' : 'eager'}
+            decoding="async"
+            onError={() => setFailed((prev) => {
+              if (prev.has(url)) return prev
+              const next = new Set(prev)
+              next.add(url)
+              return next
+            })}
+          />
+        )
+      })}
+      {active && validFrames.length > 1 && (
+        <span className="vh-cat-dots" aria-hidden="true">
+          {validFrames.map((u, i) => (
+            <i key={u} className={i === safeIdx ? 'is-on' : undefined} />
+          ))}
+        </span>
+      )}
+    </>
   )
 }

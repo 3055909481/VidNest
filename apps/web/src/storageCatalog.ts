@@ -209,10 +209,9 @@ export interface ServerSpec {
 }
 
 export const SERVER_SPECS: ServerSpec[] = [
-  { kind: 'emby', label: 'Emby', defaultPort: '8096', defaultScheme: 'http', authMode: 'either',
-    summary: 'Emby Server（局域网 8096 / HTTPS 8920）',
-    help: '地址填 Emby Server 的 IP 或域名，端口默认 8096（HTTP），若开启 HTTPS 则 8920 并选 HTTPS；经反代有子路径时填「反代路径」。可用账号密码登录，也可直接填 Emby 后台「API 密钥」(X-Emby-Token)。客户端统一使用 VidHub 身份，避免共享库按陌生客户端风控封号。',
-    doc: 'Emby 后台 → 高级 → API 密钥' },
+  { kind: 'emby', label: 'Emby', defaultPort: '8096', defaultScheme: 'http', authMode: 'password',
+    summary: 'Emby Server（支持仅填域名自动探测协议与端口）',
+    help: '直接填 Emby 域名或 IP（可省略 http/https 与端口），测试连接或保存时会自动探测 HTTPS 443 / HTTP 8096 / HTTPS 8920 / HTTP 80 与 /emby 路径，直接输入用户名和密码登录即可。客户端统一使用 VidHub 身份，避免共享库风控。' },
   { kind: 'jellyfin', label: 'Jellyfin', defaultPort: '8096', defaultScheme: 'http', authMode: 'either',
     summary: 'Jellyfin Server（局域网 8096 / HTTPS 8920）',
     help: '端口默认 8096（HTTP），HTTPS 一般是 8920；账号密码为 Jellyfin 用户，或填后台「API 密钥」。反代子路径（如 /jellyfin）填在「反代路径」。已适配 Jellyfin 10.9+ 的 DeviceId 授权要求。',
@@ -335,7 +334,7 @@ export const SERVER_FIELDS: FieldSpec[] = [
   { key: 'path', label: '反代路径', placeholder: '/emby（可留空）', help: '仅当使用 Nginx 等反向代理的子路径时填写，例如 /emby；直连留空' },
   { key: 'username', label: '用户名', placeholder: 'Emby/Jellyfin 用户名' },
   { key: 'password', label: '密码', type: 'password' },
-  { key: 'token', label: 'API 密钥 / X-Plex-Token', type: 'password', placeholder: '可直接用令牌登录，免账号密码', help: 'Plex 必填 X-Plex-Token；Emby/Jellyfin 可用后台生成的 API 密钥代替账号密码' },
+  { key: 'token', label: 'API 密钥 / X-Plex-Token', type: 'password', placeholder: '可直接用令牌登录，免账号密码', help: 'Plex 必填 X-Plex-Token；Jellyfin 可用后台生成的 API 密钥代替账号密码' },
 ]
 
 export interface ParsedServerAddress {

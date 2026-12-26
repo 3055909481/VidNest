@@ -128,16 +128,26 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
           onArrowLeft: () => _step(-1),
           onArrowRight: () => _step(1),
           builder: (context, focused) => ColoredBox(
-            color: kTvPageBg,
+            color: _tvBg,
             child: ClipRect(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   Positioned.fill(
                     child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 680),
-                      switchInCurve: Curves.easeOut,
+                      duration: Duration(milliseconds: _tvCuveeTheme ? 740 : 680),
+                      switchInCurve: _tvCuveeTheme ? _smoothCurve : Curves.easeOut,
                       switchOutCurve: Curves.easeIn,
+                      transitionBuilder: (child, anim) {
+                        if (!_tvCuveeTheme) return FadeTransition(opacity: anim, child: child);
+                        return FadeTransition(
+                          opacity: anim,
+                          child: ScaleTransition(
+                            scale: Tween<double>(begin: 1.035, end: 1.0).animate(anim),
+                            child: child,
+                          ),
+                        );
+                      },
                       child: SizedBox.expand(
                         key: ValueKey(widget.items[_index].id),
                         child: _TvHeroBackdrop(item: widget.items[_index]),
@@ -147,14 +157,14 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                   Transform.scale(scaleX: widget.mirror ? -1 : 1, child: const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.leftShade))),
                   const DecoratedBox(decoration: BoxDecoration(gradient: VidAmbient.topShade)),
                   // AmbientScrim 必须在 leftShade/topShade 之上：确保底缘 alpha=1 的终点色与整页 ambientBase 完全一致，消除水平接缝线
-                  AmbientScrim(base: widget.ambientBase ?? kTvPageBg),
+                  AmbientScrim(base: widget.ambientBase ?? _tvBg),
                   if (focused)
                     Positioned(
                       left: kTvPageX, right: kTvPageX, bottom: 14,
                       child: Center(
                         child: Container(
                           width: 26, height: 3,
-                          decoration: BoxDecoration(color: kTvBrandBright, borderRadius: BorderRadius.circular(99)),
+                          decoration: BoxDecoration(color: _tvAccentBright, borderRadius: BorderRadius.circular(99)),
                         ),
                       ),
                     ),
@@ -172,6 +182,15 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                           children: [
                             AnimatedSwitcher(
                               duration: const Duration(milliseconds: 300),
+                              transitionBuilder: (child, anim) => _tvCuveeTheme
+                                  ? FadeTransition(
+                                      opacity: anim,
+                                      child: SlideTransition(
+                                        position: Tween<Offset>(begin: const Offset(0, 0.14), end: Offset.zero).animate(anim),
+                                        child: child,
+                                      ),
+                                    )
+                                  : FadeTransition(opacity: anim, child: child),
                               child: Text(
                                 widget.items[_index].title,
                                 key: ValueKey('title-${widget.items[_index].id}'),
@@ -217,10 +236,10 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.info_outline_rounded, color: focused ? kTvBrandBright : const Color(0xB3FFFFFF), size: 13),
+                                Icon(Icons.info_outline_rounded, color: focused ? _tvAccentBright : const Color(0xB3FFFFFF), size: 13),
                                 const SizedBox(width: 5),
                                 Text(focused ? '按 OK 进入详情播放' : '点击 / OK 查看详情',
-                                    style: TextStyle(color: focused ? kTvBrandBright : const Color(0xB3FFFFFF), fontSize: 11.5, fontWeight: FontWeight.w500)),
+                                    style: TextStyle(color: focused ? _tvAccentBright : const Color(0xB3FFFFFF), fontSize: 11.5, fontWeight: FontWeight.w500)),
                               ],
                             ),
                           ],
@@ -243,7 +262,7 @@ class _TvHeroCarouselState extends State<_TvHeroCarousel> {
                             width: active ? 20 : 6,
                             height: 4,
                             decoration: BoxDecoration(
-                              color: active ? Colors.white : Colors.white.withValues(alpha: 0.35),
+                              color: active ? (_tvCuveeTheme ? VidColors.cuveeAccentBright : Colors.white) : Colors.white.withValues(alpha: 0.35),
                               borderRadius: BorderRadius.circular(99),
                             ),
                           );
@@ -304,7 +323,7 @@ class TvPosterCard extends StatelessWidget {
       ensureVisibleOnFocus: true,
       onFocusChange: (f) => onFocusImage?.call(f ? ambient : null),
       builder: (context, focused) => AnimatedScale(
-        scale: focused ? 1.055 : 1.0,
+        scale: focused ? (_tvCuveeTheme ? 1.065 : 1.055) : 1.0,
         duration: const Duration(milliseconds: 220),
         curve: _smoothCurve,
         child: Column(
@@ -314,10 +333,10 @@ class TvPosterCard extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 220),
                 curve: _smoothCurve,
-                transform: Matrix4.translationValues(0, focused ? -4 : 0, 0),
+                transform: Matrix4.translationValues(0, focused ? (_tvCuveeTheme ? -4.5 : -4) : 0, 0),
                 transformAlignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF151A22),
+                  color: _tvCardBg,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.8),
                   boxShadow: focused
@@ -337,7 +356,7 @@ class TvPosterCard extends StatelessWidget {
                           url: poster,
                           fit: BoxFit.cover,
                           cacheWidth: 256,
-                          placeholder: const ColoredBox(color: Color(0xFF151A22)),
+                          placeholder: ColoredBox(color: _tvCardBg),
                           errorBuilder: (_, __, ___) => Container(
                             decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF26303C), Color(0xFF171C25)])),
                             alignment: Alignment.center,
@@ -357,7 +376,7 @@ class TvPosterCard extends StatelessWidget {
                           bottom: 0,
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: const BoxDecoration(color: kTvPill, borderRadius: BorderRadius.only(topLeft: Radius.circular(7))),
+                            decoration: BoxDecoration(color: _tvPillBg, borderRadius: const BorderRadius.only(topLeft: Radius.circular(7))),
                             child: Text(item.rating!.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.2)),
                           ),
                         ),
@@ -894,7 +913,7 @@ class _TvContinueCard extends StatelessWidget {
       ensureVisibleOnFocus: true,
       onFocusChange: (f) => onFocusImage(f ? url : null),
       builder: (context, focused) => AnimatedScale(
-        scale: focused ? 1.05 : 1.0,
+        scale: focused ? (_tvCuveeTheme ? 1.06 : 1.05) : 1.0,
         duration: const Duration(milliseconds: 220),
         curve: _smoothCurve,
         child: SizedBox(
@@ -906,9 +925,10 @@ class _TvContinueCard extends StatelessWidget {
                 duration: const Duration(milliseconds: 220),
                 curve: _smoothCurve,
                 height: 118,
-                transform: Matrix4.translationValues(0, focused ? -3 : 0, 0),
+                transform: Matrix4.translationValues(0, focused ? (_tvCuveeTheme ? -4 : -3) : 0, 0),
                 transformAlignment: Alignment.center,
                 decoration: BoxDecoration(
+                  color: _tvCardBg,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: focused ? Colors.white : Colors.transparent, width: 2.6),
                   boxShadow: focused
@@ -924,9 +944,9 @@ class _TvContinueCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       if (url.isNotEmpty)
-                        VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 456, placeholder: const ColoredBox(color: Color(0xFF171C27)))
+                        VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 456, placeholder: ColoredBox(color: _tvCardBg))
                       else
-                        const ColoredBox(color: Color(0xFF171C27)),
+                        ColoredBox(color: _tvCardBg),
                       DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: 0.72)]),
@@ -950,7 +970,7 @@ class _TvContinueCard extends StatelessWidget {
                           value: progress.clamp(0.02, 1.0),
                           minHeight: 3.2,
                           backgroundColor: Colors.white.withValues(alpha: 0.22),
-                          valueColor: const AlwaysStoppedAnimation(kTvBrandBright),
+                          valueColor: AlwaysStoppedAnimation(_tvAccentBright),
                         ),
                       ),
                       AnimatedOpacity(
@@ -974,33 +994,76 @@ class _TvContinueCard extends StatelessWidget {
   }
 }
 
-class _TvLibraryTileCard extends StatelessWidget {
+class _TvLibraryTileCard extends StatefulWidget {
   final GenreRow row;
   final VoidCallback onTap;
   final ValueChanged<String?> onFocusImage;
   const _TvLibraryTileCard({required this.row, required this.onTap, required this.onFocusImage});
 
   @override
+  State<_TvLibraryTileCard> createState() => _TvLibraryTileCardState();
+}
+
+class _TvLibraryTileCardState extends State<_TvLibraryTileCard> {
+  int _frameIdx = 0;
+  Timer? _previewTimer;
+
+  List<String> get _frames {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final it in widget.row.items) {
+      final u = (it.backdrop ?? '').isNotEmpty ? it.backdrop! : (it.poster ?? '');
+      if (u.isEmpty || !seen.add(u)) continue;
+      out.add(u);
+      if (out.length >= 5) break;
+    }
+    return out;
+  }
+
+  void _onFocusChanged(bool focused) {
+    final frames = _frames;
+    widget.onFocusImage(focused && frames.isNotEmpty ? frames[_frameIdx % frames.length] : null);
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    if (!focused) {
+      if (_frameIdx != 0 && mounted) setState(() => _frameIdx = 0);
+      return;
+    }
+    if (frames.length < 2) return;
+    _previewTimer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
+      if (!mounted) return;
+      setState(() => _frameIdx = (_frameIdx + 1) % frames.length);
+    });
+  }
+
+  @override
+  void dispose() {
+    _previewTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final rep = row.items.isNotEmpty ? row.items.first : null;
-    final url = (rep?.backdrop ?? '').isNotEmpty ? rep!.backdrop! : (rep?.poster ?? '');
+    final frames = _frames;
+    final url = frames.isNotEmpty ? frames[_frameIdx % frames.length] : '';
     return TvFocusable(
-      onTap: onTap,
+      onTap: widget.onTap,
       ensureVisibleOnFocus: true,
-      onFocusChange: (f) => onFocusImage(f ? url : null),
+      onFocusChange: _onFocusChanged,
       builder: (context, focused) => AnimatedScale(
-        scale: focused ? 1.055 : 1.0,
+        scale: focused ? (_tvCuveeTheme ? 1.065 : 1.055) : 1.0,
         duration: const Duration(milliseconds: 220),
         curve: _smoothCurve,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           curve: _smoothCurve,
           width: 158,
-          transform: Matrix4.translationValues(0, focused ? -3 : 0, 0),
+          transform: Matrix4.translationValues(0, focused ? (_tvCuveeTheme ? -4 : -3) : 0, 0),
           transformAlignment: Alignment.center,
           decoration: BoxDecoration(
+            color: _tvCardBg,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.08), width: focused ? 2.4 : 1),
+            border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: _tvCuveeTheme ? 0.14 : 0.08), width: focused ? 2.4 : 1),
             boxShadow: focused
                 ? [
                     ...tvFocusGlow(strong: true),
@@ -1014,9 +1077,17 @@ class _TvLibraryTileCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 if (url.isNotEmpty)
-                  VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 320, placeholder: const ColoredBox(color: Color(0xFF1A222D)))
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 480),
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    child: SizedBox.expand(
+                      key: ValueKey(url),
+                      child: VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 320, placeholder: ColoredBox(color: _tvCardBg)),
+                    ),
+                  )
                 else
-                  const ColoredBox(color: Color(0xFF1A222D)),
+                  ColoredBox(color: _tvCardBg),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -1034,9 +1105,9 @@ class _TvLibraryTileCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+                      Text(widget.row.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 2),
-                      Text('${row.items.length} 部', style: const TextStyle(color: Color(0xFFB7C2CF), fontSize: 11.5, fontWeight: FontWeight.w500)),
+                      Text('${widget.row.items.length} 部', style: const TextStyle(color: Color(0xFFB7C2CF), fontSize: 11.5, fontWeight: FontWeight.w500)),
                     ],
                   ),
                 ),

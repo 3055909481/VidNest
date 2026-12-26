@@ -13,6 +13,7 @@ import 'media_utils.dart';
 import 'models.dart';
 import 'player_screen.dart';
 import 'server_gateway.dart';
+import 'theme.dart';
 
 /// 清洗单集展示标题：优先服务器官方单集标题，否则去掉扩展名、分辨率/编码/音频参数与重复剧名前缀
 String _cleanEpisodeCaption(LibraryItem ep) {
@@ -191,16 +192,31 @@ class _TvFocusRingState extends State<_TvFocusRing> {
       child: GestureDetector(
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: _kEaseTv,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.borderRadius),
-            boxShadow: _focused
-                ? [BoxShadow(color: _kBrandGreen.withValues(alpha: 0.38), blurRadius: 18, spreadRadius: 1)]
-                : null,
-          ),
-          child: widget.builder(context, _focused),
+        child: Builder(
+          builder: (context) {
+            final isCuvee = Theme.of(context).colorScheme.primary == VidColors.cuveeAccent;
+            return AnimatedScale(
+              scale: _focused ? (isCuvee ? 1.04 : 1.0) : 1.0,
+              duration: const Duration(milliseconds: 180),
+              curve: _kEaseTv,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: _kEaseTv,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(widget.borderRadius),
+                  boxShadow: _focused
+                      ? (isCuvee
+                          ? [
+                              BoxShadow(color: VidColors.cuveeAccent.withValues(alpha: 0.52), blurRadius: 20, spreadRadius: 1.2),
+                              BoxShadow(color: Colors.white.withValues(alpha: 0.42), blurRadius: 5),
+                            ]
+                          : [BoxShadow(color: _kBrandGreen.withValues(alpha: 0.38), blurRadius: 18, spreadRadius: 1)])
+                      : null,
+                ),
+                child: widget.builder(context, _focused),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -299,13 +315,15 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
   }
 
   Future<void> _openPlayer(LibraryItem target) async {
+    final resolved = await state.resolvePlayableItem(target);
+    if (resolved == null || !mounted) return;
     state.saveNow();
     await Navigator.of(context).push(
       PageRouteBuilder(
         opaque: true,
         transitionDuration: const Duration(milliseconds: 220),
         reverseTransitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (_, __, ___) => PlayerScreen(state: state, item: target, tvMode: true),
+        pageBuilder: (_, __, ___) => PlayerScreen(state: state, item: resolved, tvMode: true),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut), child: child),
       ),
     );
@@ -518,11 +536,16 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
           bitDepth: mi?.bitDepth,
         );
         final hideSpoiler = state.cfg.preferences.hideSpoiler && !_spoilerRevealed;
+        final isCuvee = state.cfg.preferences.theme == 'cuvee';
+        final detailBg = isCuvee ? VidColors.cuveeBg : const Color(0xFF0B0D12);
+        final accentPrimary = isCuvee ? const Color(0xFF2364AA) : _kPillGreen;
+        final accentSecondary = isCuvee ? VidColors.cuveeAccent : _kBrandGreen;
+        final accentFocus = isCuvee ? VidColors.cuveeAccentBright : _kPillFocus;
         final castMembers = (live.castMembers != null && live.castMembers!.isNotEmpty)
             ? live.castMembers!.take(16).toList()
             : (live.cast ?? const <String>[]).where((c) => c.trim().isNotEmpty).take(16).map((c) => CastMember(name: c)).toList();
         return Scaffold(
-          backgroundColor: const Color(0xFF0B0D12),
+          backgroundColor: detailBg,
           body: Stack(
             fit: StackFit.expand,
             children: [
@@ -550,10 +573,10 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                       begin: Alignment.centerLeft,
                       end: Alignment.centerRight,
                       colors: [
-                        const Color(0xFF0B0D12).withValues(alpha: 0.94),
-                        const Color(0xFF0B0D12).withValues(alpha: 0.72),
-                        const Color(0xFF0B0D12).withValues(alpha: 0.28),
-                        const Color(0xFF0B0D12).withValues(alpha: 0.14),
+                        detailBg.withValues(alpha: 0.94),
+                        detailBg.withValues(alpha: 0.72),
+                        detailBg.withValues(alpha: 0.28),
+                        detailBg.withValues(alpha: 0.14),
                       ],
                       stops: const [0, 0.36, 0.68, 1],
                     ),
@@ -567,10 +590,10 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        const Color(0xFF0B0D12).withValues(alpha: 0.32),
-                        const Color(0xFF0B0D12).withValues(alpha: 0.16),
-                        const Color(0xFF0B0D12).withValues(alpha: 0.82),
-                        const Color(0xFF0B0D12),
+                        detailBg.withValues(alpha: 0.32),
+                        detailBg.withValues(alpha: 0.16),
+                        detailBg.withValues(alpha: 0.82),
+                        detailBg,
                       ],
                       stops: const [0, 0.25, 0.56, 0.74],
                     ),
@@ -594,8 +617,8 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                             height: 42,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: focused ? Colors.white.withValues(alpha: 0.24) : Colors.black.withValues(alpha: 0.42),
-                              border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: 0.16), width: focused ? 2 : 1),
+                              color: focused ? Colors.white.withValues(alpha: 0.24) : (isCuvee ? const Color(0x88131C2B) : Colors.black.withValues(alpha: 0.42)),
+                              border: Border.all(color: focused ? Colors.white : Colors.white.withValues(alpha: isCuvee ? 0.22 : 0.16), width: focused ? 2 : 1),
                             ),
                             child: const Icon(Icons.chevron_left_rounded, color: Colors.white, size: 26),
                           ),
@@ -640,7 +663,7 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                           ),
                                           child: Text(b.label, style: TextStyle(color: _tvBadgeFg(b.kind), fontSize: 11, fontWeight: FontWeight.w700)),
                                         ),
-                                      Text(sourceLabel, style: const TextStyle(color: _kPillFocus, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                                      Text(sourceLabel, style: TextStyle(color: accentFocus, fontSize: 13.5, fontWeight: FontWeight.w600)),
                                     ],
                                   ),
                                   const SizedBox(height: 14),
@@ -657,7 +680,11 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                           constraints: const BoxConstraints(minWidth: 176),
                                           padding: const EdgeInsets.symmetric(horizontal: 26),
                                           decoration: BoxDecoration(
-                                            gradient: LinearGradient(colors: focused ? [_kPillFocus, const Color(0xFF00B878)] : [_kPillGreen, _kBrandGreen]),
+                                            gradient: LinearGradient(
+                                              colors: focused
+                                                  ? [accentFocus, accentSecondary]
+                                                  : [accentPrimary, accentSecondary],
+                                            ),
                                             borderRadius: BorderRadius.circular(23),
                                             border: Border.all(color: focused ? Colors.white : Colors.transparent, width: focused ? 2 : 0),
                                           ),
@@ -1119,10 +1146,14 @@ class _EpisodeCardBodyState extends State<_EpisodeCardBody> {
                 children: [
                   Container(
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2A2C31),
+                      color: Theme.of(context).colorScheme.primary == VidColors.cuveeAccent ? VidColors.cuveeCard : const Color(0xFF2A2C31),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: focused ? Colors.white : (widget.current ? _kPillFocus : Colors.transparent),
+                        color: focused
+                            ? Colors.white
+                            : (widget.current
+                                ? (Theme.of(context).colorScheme.primary == VidColors.cuveeAccent ? VidColors.cuveeAccentBright : _kPillFocus)
+                                : Colors.transparent),
                         width: focused ? 2.6 : 2,
                       ),
                     ),
@@ -1151,7 +1182,14 @@ class _EpisodeCardBodyState extends State<_EpisodeCardBody> {
                       bottom: 3,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(value: widget.progress, minHeight: 3, backgroundColor: Colors.white.withValues(alpha: 0.22), valueColor: const AlwaysStoppedAnimation(_kPillFocus)),
+                        child: LinearProgressIndicator(
+                          value: widget.progress,
+                          minHeight: 3,
+                          backgroundColor: Colors.white.withValues(alpha: 0.22),
+                          valueColor: AlwaysStoppedAnimation(
+                            Theme.of(context).colorScheme.primary == VidColors.cuveeAccent ? VidColors.cuveeAccentBright : _kPillFocus,
+                          ),
+                        ),
                       ),
                     ),
                   if (widget.current)
@@ -1160,7 +1198,10 @@ class _EpisodeCardBodyState extends State<_EpisodeCardBody> {
                       top: 8,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: _kPillGreen, borderRadius: BorderRadius.circular(5)),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primary == VidColors.cuveeAccent ? const Color(0xFF2364AA) : _kPillGreen,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
                         child: const Text('当前', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
                       ),
                     ),

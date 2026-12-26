@@ -651,8 +651,7 @@ export async function fetchRemoteText(url: string): Promise<string> {
   return r.body || ''
 }
 
-/** 登录成功后按令牌记住用户 Id：精简 Emby（如 Cuvee 公益服）没有 /Library/MediaFolders、
- *  /UserViews，只能用 /Users/{userId}/Views 列媒体库 */
+/** 登录成功后按令牌记住用户 Id：精简 Emby（如 Cuvee 公益服）必须走 /Users/{userId}/Views 与 /Users/{userId}/Items */
 const embyUserByToken = new Map<string, string>()
 
 function rememberEmbyUser(token: unknown, data: unknown): void {
@@ -661,10 +660,32 @@ function rememberEmbyUser(token: unknown, data: unknown): void {
   if (t && id) embyUserByToken.set(t, id)
 }
 
+export function getEmbyUserId(token: string, ms?: MediaServer): string {
+  return (embyUserByToken.get(token) || ms?.userId || '').trim()
+}
+
+async function resolveEmbyUserId(ms: MediaServer, token: string): Promise<string> {
+  const cached = getEmbyUserId(token, ms)
+  if (cached) return cached
+  try {
+    const me = await serverCall(ms, '/Users/Me', token)
+    const id = String(me.json()?.Id || '').trim()
+    if (id) { embyUserByToken.set(token, id); return id }
+  } catch { /* Emby 标准接口无 /Users/Me 时继续回退 */ }
+  if (ms.username && ms.password) {
+    try {
+      const fresh = await freshEmbyLogin(ms)
+      const id = embyUserByToken.get(fresh) || ''
+      if (id) { embyUserByToken.set(token, id); return id }
+    } catch { /* 忽略重登失败 */ }
+  }
+  return ''
+}
+
 async function embyToken(ms: MediaServer): Promise<string> {
   if (ms.token) return ms.token
   if (ms.auth_mode === 'token') throw new Error('请选择 API 密钥 / 令牌并填写')
-  if (!ms.username || !ms.password) throw new Error('请填写 Emby/Jellyfin 用户名与密码，或改用 API 密钥')
+  if (!ms.username || !ms.password) throw new Error(ms.kind === 'emby' ? '请填写 Emby 用户名与密码' : '请填写 Jellyfin 用户名与密码，或改用 API 密钥')
   const r = await serverCall(ms, '/Users/AuthenticateByName', '', {
     method: 'POST', body: JSON.stringify({ Username: ms.username, Pw: ms.password }),
   })
@@ -709,7 +730,12 @@ export async function serverLogin(ms: MediaServer): Promise<string> {
   return token
 }
 
-export async function serverTest(ms: MediaServer): Promise<{ token: string; folders: number; protocolInfo: string }> {
+export async function serverTest(ms: MediaServer): Promise<{
+  token: string
+  folders: number
+  protocolInfo: string
+  detected: { scheme: 'http' | 'https'; port: number; path: string; url: string }
+}> {
   const probe = await probeServer(ms)
   const active: MediaServer = { ...ms, ...candidateConfig(probe.candidate) }
   const token = await serverLogin(active)
@@ -719,7 +745,17 @@ export async function serverTest(ms: MediaServer): Promise<{ token: string; fold
     : probe.protocol
       ? `${probe.product || protocolLabel(probe.protocol)}${probe.version ? ' ' + probe.version : ''}${probe.compat ? '（兼容模式）' : ''}`
       : '未识别协议'
-  return { token, folders: folders.length, protocolInfo }
+  return {
+    token,
+    folders: folders.length,
+    protocolInfo,
+    detected: {
+      scheme: probe.candidate.scheme,
+      port: probe.candidate.port,
+      path: probe.candidate.path,
+      url: probe.candidate.url,
+    },
+  }
 }
 
 export interface ServerNameProbe {
@@ -854,18 +890,12 @@ export async function serverFolders(ms: MediaServer, token: string): Promise<Ser
   const tryFolders = async (path: string, tk = token): Promise<ServerMediaFolder[]> => {
     try { return toFolders(await serverCall(ms, path, tk)) } catch { return [] }
   }
-  // 登录响应里的 User.Id 优先；API 密钥登录没有 User 时用 /Users/Me 探测一次
-  let uid = embyUserByToken.get(token) || ''
-  if (!uid) {
-    try {
-      const me = await serverCall(ms, '/Users/Me', token)
-      uid = String(me.json()?.Id || '')
-    } catch { /* 接口不可用时继续兜底 */ }
-  }
+  // 登录响应或持久化配置里的 User.Id 优先；缺失时自动补全
+  const uid = await resolveEmbyUserId(ms, token)
   let folders: ServerMediaFolder[] = []
-  if (uid) folders = await tryFolders(`/UserViews?userId=${encodeURIComponent(uid)}`)
+  if (uid) folders = await tryFolders(`/Users/${encodeURIComponent(uid)}/Views`)
+  if (!folders.length && uid) folders = await tryFolders(`/UserViews?userId=${encodeURIComponent(uid)}`)
   if (!folders.length) folders = await tryFolders('/UserViews')
-  if (!folders.length && uid) folders = await tryFolders(`/Users/${encodeURIComponent(uid)}/Views`)
   if (!folders.length && !uid) folders = await tryFolders('/Users/Me/Views')
   if (!folders.length) folders = await tryFolders('/Library/MediaFolders')
   return folders
@@ -931,73 +961,83 @@ export async function serverItems(
       }]
     })
   }
-  // 分页 + 长超时（30 秒）+ 单页失败退避重试（页大小 PAGE_SIZE 由下方统一设置）：
-  // 带 MediaSources/Chapters 的 1000 条大页在公益服上可达 12MB 以上，极易 9 秒超时或触发 503；小页约 1~2MB 秒回，
-  // 单页瞬时失败（超时/503/网关 5xx）最多重试 3 次再判失败，确保按 TotalRecordCount 把整库拉完而不中途丢库。
+  // 优先走标准 Emby / Cuvee 用户作用域路径 /Users/{userId}/Items，并采用 Movie,Series 按部拉取（对齐 VidHub / Cuvee）；
+  // 若服务端不认 /Users/{uid}/Items（404/405）则自动回退 /Items；若 Movie,Series 返回空则回退 Movie,Episode。
+  const uid = await resolveEmbyUserId(ms, token)
+  let itemsPath = uid ? `/Users/${encodeURIComponent(uid)}/Items` : '/Items'
   const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms))
   const fetchPage = async (q: URLSearchParams): Promise<{ Items?: EmbyItem[]; TotalRecordCount?: number }> => {
     let lastErr: unknown
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        // 单次请求在全局+单机信号量内执行；退避 sleep 在循环中不持有信号量许可，避免重试等待阻塞其他并发
-        const r = await withPagePermits(ms, () => serverCall(ms, '/Items?' + q.toString(), token, { timeoutMs: 30_000 }))
+        const r = await withPagePermits(ms, () => serverCall(ms, itemsPath + '?' + q.toString(), token, { timeoutMs: 30_000 }))
         return r.json() as { Items?: EmbyItem[]; TotalRecordCount?: number }
       } catch (e) {
         lastErr = e
         const msg = String(e)
-        // 429 限流/冷却或鉴权 401/403 错误立即抛出、绝不重试（限流重试只会硬打服务器并干扰冷却计时）
+        if (itemsPath !== '/Items' && /HTTP\s+40[45]\b/i.test(msg)) {
+          itemsPath = '/Items'
+          continue
+        }
+        // 429 限流/冷却或鉴权 401/403 错误立即抛出、绝不重试
         if (/429|限流|冷却|过于频繁/.test(msg) || /HTTP\s+40[13]|HTTP\s+40[13]\b/i.test(msg)) throw e
         if (attempt < 3) await sleepMs(attempt === 1 ? 1000 : 2200)
       }
     }
     throw lastErr
   }
-  // 兼顾速度与稳定：Limit=500（单页约 4MB / 1.6s，总页数比 150 减少 3.3 倍），
-  // Fields 保留 MediaSources（字幕轨/mediaSourceId）与 Chapters（embyChapters 章节/片头片尾标记，实测体积占比远小于 MediaSources）。
   const PAGE_SIZE = 500
-  const rawItems: EmbyItem[] = []
-  const makeQuery = (start: number) => {
-    const q = new URLSearchParams({
-      Recursive: 'true', IncludeItemTypes: 'Movie,Episode',
-      Fields: 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags', Limit: String(PAGE_SIZE), StartIndex: String(start),
-    })
-    if (folderId) q.set('ParentId', folderId)
-    return q
-  }
-  const firstData = await fetchPage(makeQuery(0))
-  const firstItems = firstData.Items ?? []
-  rawItems.push(...firstItems)
-  const totalCount = typeof firstData.TotalRecordCount === 'number' ? firstData.TotalRecordCount : undefined
-  onProgress?.({ loaded: rawItems.length, total: totalCount })
-  if (firstItems.length > 0 && (totalCount !== undefined ? firstItems.length < totalCount : firstItems.length >= PAGE_SIZE)) {
-    if (totalCount !== undefined && totalCount > firstItems.length) {
-      // 已知 TotalRecordCount 时并发拉取剩余分页（受 withPagePermits 全局<=6 / 单机<=4 信号量保护），大幅提速超大剧集库并实时回调页进度
-      const offsets: number[] = []
-      const maxTotal = Math.min(totalCount, PAGE_SIZE * 2000)
-      for (let s = firstItems.length; s < maxTotal; s += PAGE_SIZE) offsets.push(s)
-      let loaded = firstItems.length
-      const pages = new Array<EmbyItem[]>(offsets.length)
-      await mapLimit(offsets, 3, async (start, idx) => {
-        const data = await fetchPage(makeQuery(start))
-        const list = data.Items ?? []
-        pages[idx] = list
-        loaded += list.length
-        onProgress?.({ loaded, total: totalCount })
+  const fetchAllByTypes = async (includeTypes: string, fields: string): Promise<EmbyItem[]> => {
+    const collected: EmbyItem[] = []
+    const makeQuery = (start: number) => {
+      const q = new URLSearchParams({
+        Recursive: 'true', IncludeItemTypes: includeTypes,
+        Fields: fields, Limit: String(PAGE_SIZE), StartIndex: String(start),
       })
-      for (const p of pages) if (p?.length) rawItems.push(...p)
-    } else {
-      for (let page = 1, start = firstItems.length; page < 2000; page++) {
-        const data = await fetchPage(makeQuery(start))
-        const pageItems = data.Items ?? []
-        rawItems.push(...pageItems)
-        onProgress?.({ loaded: rawItems.length, total: typeof data.TotalRecordCount === 'number' ? data.TotalRecordCount : undefined })
-        if (!pageItems.length) break
-        start += pageItems.length
-        if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : pageItems.length < PAGE_SIZE) break
+      if (folderId) q.set('ParentId', folderId)
+      return q
+    }
+    const firstData = await fetchPage(makeQuery(0))
+    const firstItems = firstData.Items ?? []
+    collected.push(...firstItems)
+    const totalCount = typeof firstData.TotalRecordCount === 'number' ? firstData.TotalRecordCount : undefined
+    onProgress?.({ loaded: collected.length, total: totalCount })
+    if (firstItems.length > 0 && (totalCount !== undefined ? firstItems.length < totalCount : firstItems.length >= PAGE_SIZE)) {
+      if (totalCount !== undefined && totalCount > firstItems.length) {
+        const offsets: number[] = []
+        const maxTotal = Math.min(totalCount, PAGE_SIZE * 2000)
+        for (let s = firstItems.length; s < maxTotal; s += PAGE_SIZE) offsets.push(s)
+        let loaded = firstItems.length
+        const pages = new Array<EmbyItem[]>(offsets.length)
+        await mapLimit(offsets, 3, async (start, idx) => {
+          const data = await fetchPage(makeQuery(start))
+          const list = data.Items ?? []
+          pages[idx] = list
+          loaded += list.length
+          onProgress?.({ loaded, total: totalCount })
+        })
+        for (const p of pages) if (p?.length) collected.push(...p)
+      } else {
+        for (let page = 1, start = firstItems.length; page < 2000; page++) {
+          const data = await fetchPage(makeQuery(start))
+          const pageItems = data.Items ?? []
+          collected.push(...pageItems)
+          onProgress?.({ loaded: collected.length, total: typeof data.TotalRecordCount === 'number' ? data.TotalRecordCount : undefined })
+          if (!pageItems.length) break
+          start += pageItems.length
+          if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : pageItems.length < PAGE_SIZE) break
+        }
       }
     }
+    return collected
   }
-  // Emby 的 Episode 往往不自带 Genres：补读该媒体库的 Series 分类，按 SeriesId 回填
+
+  // 优先按 Movie,Series 拉取（大幅提速且兼容 Cuvee / 公益服反代）；若返回为空再回退 Movie,Episode
+  let rawItems = await fetchAllByTypes('Movie,Series', 'Path,MediaSources,Overview,Genres,Tags,ImageTags,ProductionYear')
+  if (!rawItems.length) {
+    rawItems = await fetchAllByTypes('Movie,Episode', 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags')
+  }
+  // Emby 的 Episode 往往不自带 Genres：仅当回退拉取了 Episode 时补读 Series 分类
   const needSeries = rawItems.some((x) => x.Type === 'Episode' && !embyGenres(x).length)
   const seriesGenres = new Map<string, string[]>()
   if (needSeries) {
@@ -1020,49 +1060,92 @@ export async function serverItems(
       }
     } catch { /* 分类补全失败不影响剧集导入 */ }
   }
-  // 过滤掉合集 BoxSet / 文件夹 Folder / 播放列表等非电影剧集实体（防止库级大拉取异常时把「合集」库的几条盒集当电影导入）
-  const mediaOnlyItems = rawItems.filter((x) => !x.Type || x.Type === 'Movie' || x.Type === 'Episode')
-  return mediaOnlyItems.map((x): VideoFile => {
-    const isEp = x.Type === 'Episode'
-    const seriesId = x.SeriesId || ''
-    const seriesName = x.SeriesName || ''
-    const inherited = isEp && seriesId ? (seriesGenres.get(seriesId) ?? []) : []
-    const genres = [...new Set([...embyGenres(x), ...inherited])]
-    const posterId = isEp && seriesId ? seriesId : x.Id
-    const tag = isEp && seriesId && x.SeriesPrimaryImageTag
-      ? `&tag=${encodeURIComponent(x.SeriesPrimaryImageTag)}` : ''
-    // 高清 Hero 图：优先条目自身 Backdrop，其次剧集父级 Backdrop；都没有则用高清竖版海报兜底（避免 440 小图放大发糊）
-    const ownBd = Array.isArray(x.BackdropImageTags) && x.BackdropImageTags.length > 0
-    const parentBd = Array.isArray(x.ParentBackdropImageTags) && x.ParentBackdropImageTags.length > 0
-    const backdropId = ownBd ? x.Id : (parentBd ? (x.ParentBackdropItemId || seriesId) : '')
-    const baseUrl = serverBase(ms)
-    const backdrop = backdropId
-      ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}`
-      : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90${tag}`
-    // 若服务端明确返回了 ImageTags 但没有 Primary 图（海报本身不存在），不再拼必 404 的 Images/Primary 地址，直接用宽图兜底
-    const explicitNoPoster = !!x.ImageTags && !x.ImageTags.Primary && !(isEp && x.SeriesPrimaryImageTag)
-    const primaryPoster = `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=780&quality=90${tag}`
-    return {
-      path: x.Id, name: (x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name,
-      size: x.MediaSources?.[0]?.Size ?? 0,
-      title: isEp && seriesName ? seriesName : x.Name, year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
-      genres,
-      tags: normalizeTags(x.Tags),
-      backdrop,
-      poster: explicitNoPoster ? backdrop : primaryPoster,
-      chapters: embyChapters(x),
-      subtitles: embySubtitles(x),
-      mediaSourceId: x.MediaSources?.[0]?.Id,
-      mediaInfo: embyMediaInfo(x),
-      kind: isEp ? 'episode' : 'movie',
-      seriesTitle: isEp ? (seriesName || undefined) : undefined,
-      episodeTitle: isEp ? (x.Name || undefined) : undefined,
-      thumb: isEp ? `${baseUrl}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=960&quality=90` : undefined,
-      showId: isEp ? (seriesId || seriesName || undefined) : undefined,
-      season: isEp ? (x.ParentIndexNumber ?? 1) : undefined,
-      episode: isEp ? (x.IndexNumber ?? undefined) : undefined,
-    }
+  // 保留 Movie / Series / Episode，过滤合集 BoxSet / 文件夹 Folder / 播放列表等非影视条目
+  const mediaOnlyItems = rawItems.filter((x) => !x.Type || x.Type === 'Movie' || x.Type === 'Series' || x.Type === 'Episode')
+  return mediaOnlyItems.map((x) => mapEmbyItemToVideoFile(ms, token, x, seriesGenres))
+}
+
+function mapEmbyItemToVideoFile(
+  ms: MediaServer,
+  token: string,
+  x: EmbyItem,
+  seriesGenres?: Map<string, string[]>,
+): VideoFile {
+  const isSeries = x.Type === 'Series'
+  const isEp = x.Type === 'Episode'
+  const isShow = isSeries || isEp
+  const seriesId = isSeries ? x.Id : (x.SeriesId || '')
+  const seriesName = isSeries ? (x.Name || '') : (x.SeriesName || '')
+  const inherited = isEp && seriesId && seriesGenres ? (seriesGenres.get(seriesId) ?? []) : []
+  const genres = [...new Set([...embyGenres(x), ...inherited])]
+  const posterId = isEp && seriesId ? seriesId : x.Id
+  const tag = isEp && seriesId && x.SeriesPrimaryImageTag
+    ? `&tag=${encodeURIComponent(x.SeriesPrimaryImageTag)}`
+    : (x.ImageTags?.Primary ? `&tag=${encodeURIComponent(x.ImageTags.Primary)}` : '')
+  const ownBd = Array.isArray(x.BackdropImageTags) && x.BackdropImageTags.length > 0
+  const parentBd = Array.isArray(x.ParentBackdropImageTags) && x.ParentBackdropImageTags.length > 0
+  const backdropId = ownBd ? x.Id : (parentBd ? (x.ParentBackdropItemId || seriesId) : '')
+  const baseUrl = serverBase(ms)
+  const backdrop = backdropId
+    ? `${baseUrl}/Items/${encodeURIComponent(backdropId)}/Images/Backdrop?api_key=${encodeURIComponent(token)}`
+    : `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=2560&quality=90${tag}`
+  const explicitNoPoster = !!x.ImageTags && !x.ImageTags.Primary && !(isEp && x.SeriesPrimaryImageTag)
+  const primaryPoster = `${baseUrl}/Items/${encodeURIComponent(posterId)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=780&quality=90${tag}`
+  return {
+    // Series 占位条目标记为 series:<id>，进入详情页或播放时按需拉取真实单集
+    path: isSeries ? `series:${x.Id}` : x.Id,
+    name: isSeries ? (x.Name || x.Id) : ((x.Path || x.Name || '').split(/[/\\]/).pop() || x.Name),
+    size: x.MediaSources?.[0]?.Size ?? 0,
+    title: isShow && seriesName ? seriesName : x.Name,
+    year: x.ProductionYear, rating: x.CommunityRating, overview: x.Overview,
+    genres,
+    tags: normalizeTags(x.Tags),
+    backdrop,
+    poster: explicitNoPoster ? backdrop : primaryPoster,
+    chapters: embyChapters(x),
+    subtitles: embySubtitles(x),
+    mediaSourceId: x.MediaSources?.[0]?.Id,
+    mediaInfo: embyMediaInfo(x),
+    kind: isShow ? 'episode' : 'movie',
+    seriesTitle: isShow ? (seriesName || undefined) : undefined,
+    episodeTitle: isEp ? (x.Name || undefined) : undefined,
+    thumb: isEp ? `${baseUrl}/Items/${encodeURIComponent(x.Id)}/Images/Primary?api_key=${encodeURIComponent(token)}&maxWidth=960&quality=90` : undefined,
+    showId: isShow ? (seriesId || seriesName || undefined) : undefined,
+    season: isEp ? (x.ParentIndexNumber ?? 1) : (isSeries ? 1 : undefined),
+    episode: isEp ? (x.IndexNumber ?? undefined) : (isSeries ? 0 : undefined),
+  }
+}
+
+/** 打开剧集详情或直接播放 Series 占位条目时，按需拉取该剧全部分集（兼容标准 Emby / Jellyfin / Cuvee 公益服） */
+export async function fetchServerSeriesEpisodes(
+  ms: MediaServer,
+  token: string,
+  seriesId: string,
+): Promise<VideoFile[]> {
+  const cleanId = seriesId.replace(/^series:/, '').trim()
+  if (!cleanId || !token || isPlex(ms) || isCustomAdapter(ms)) return []
+  const uid = await resolveEmbyUserId(ms, token)
+  const fields = 'Path,MediaSources,Overview,Genres,Tags,Chapters,ImageTags'
+  const candidates: string[] = []
+  const qShows = new URLSearchParams({ Fields: fields })
+  if (uid) qShows.set('UserId', uid)
+  candidates.push(`/Shows/${encodeURIComponent(cleanId)}/Episodes?${qShows.toString()}`)
+  const qItems = new URLSearchParams({
+    ParentId: cleanId, Recursive: 'true', IncludeItemTypes: 'Episode', Fields: fields, Limit: '500',
   })
+  if (uid) candidates.push(`/Users/${encodeURIComponent(uid)}/Items?${qItems.toString()}`)
+  candidates.push(`/Items?${qItems.toString()}`)
+  for (const path of candidates) {
+    try {
+      const r = await serverCall(ms, path, token, { timeoutMs: 25_000 })
+      const list = (r.json()?.Items ?? []) as EmbyItem[]
+      const eps = list.filter((x) => x && x.Id && (!x.Type || x.Type === 'Episode'))
+      if (eps.length) {
+        return eps.map((x) => mapEmbyItemToVideoFile(ms, token, { ...x, Type: 'Episode', SeriesId: x.SeriesId || cleanId }))
+      }
+    } catch { /* 尝试下一个兼容接口 */ }
+  }
+  return []
 }
 
 export interface ServerItemDetail {
@@ -1086,8 +1169,9 @@ export async function fetchServerItemDetail(
   const cached = serverDetailCache.get(cacheKey)
   if (cached) return cached
   try {
-    const uid = embyUserByToken.get(token) || ''
+    const uid = await resolveEmbyUserId(ms, token)
     const base = serverBase(ms)
+    const realId = itemId.replace(/^series:/, '')
     const fetchOne = async (id: string): Promise<EmbyItem | null> => {
       const q = 'Fields=People,MediaSources,Overview'
       try {
@@ -1104,7 +1188,7 @@ export async function fetchServerItemDetail(
         return (Array.isArray(j?.Items) ? j.Items[0] : null) as EmbyItem | null
       }
     }
-    const raw = await fetchOne(itemId)
+    const raw = await fetchOne(realId)
     if (!raw) return null
     let castMembers = embyCastMembers(raw.People, base, token)
     const sid = seriesId || raw.SeriesId || ''

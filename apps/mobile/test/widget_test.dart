@@ -28,8 +28,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('添加 Emby'), findsOneWidget);
     expect(find.text('服务器地址'), findsOneWidget);
-    expect(find.text('账号密码'), findsOneWidget);
-    expect(find.text('API 密钥'), findsOneWidget);
+    expect(find.text('用户名'), findsOneWidget);
+    expect(find.text('密码'), findsOneWidget);
+    expect(find.text('API 密钥'), findsNothing);
     expect(find.text('高级设置'), findsOneWidget);
     expect(find.text('保存并读取媒体库'), findsOneWidget);
   });
