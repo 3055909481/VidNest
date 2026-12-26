@@ -766,14 +766,12 @@ class _TvHomeTabState extends State<_TvHomeTab> {
   }
 
   void _openBrowse(BuildContext context, String title, List<LibraryItem> list, bool showRatingBadge) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => _TvCategoryBrowseScreen(
-        title: title,
-        items: list,
-        onOpenDetail: onOpenDetail,
-        showRatingBadge: showRatingBadge,
-      ),
-    ));
+    Navigator.of(context).push(_fade(_TvCategoryBrowseScreen(
+      title: title,
+      items: list,
+      onOpenDetail: onOpenDetail,
+      showRatingBadge: showRatingBadge,
+    )));
   }
 }
 
