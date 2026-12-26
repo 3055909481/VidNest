@@ -216,6 +216,7 @@ class MediaServerUrls {
     final q = <String, String>{
       'Recursive': 'true',
       'IncludeItemTypes': includeItemTypes,
+      'EnableTotalRecordCount': 'true',
       'Fields': 'Path,MediaSources,Overview,Genres,Tags,ProductionYear,ImageTags',
       'Limit': '$limit',
       'StartIndex': '$start',
@@ -1186,18 +1187,32 @@ class HttpMediaServerGateway implements MediaServerGateway, QuickConnectGateway 
 
     Future<List<Map<String, dynamic>>> fetchAll(String includeTypes) async {
       final collected = <Map<String, dynamic>>[];
+      final seenIds = <String>{};
       var start = 0;
-      for (var page = 0; page < 1000; page++) {
+      var effectiveStep = pageSize;
+      var fakeTotal = false;
+      for (var page = 0; page < 2000; page++) {
         final j = await fetchPage(includeTypes, start);
         final items = j['Items'];
         if (items is! List || items.isEmpty) break;
+        if (page == 0 && items.length < pageSize) effectiveStep = items.length;
+        var added = 0;
         for (final e in items.whereType<Map>()) {
-          collected.add(Map<String, dynamic>.from(e));
+          final m = Map<String, dynamic>.from(e);
+          final id = str(m['Id'] ?? m['id']);
+          if (id.isNotEmpty && !seenIds.add(id)) continue;
+          collected.add(m);
+          added++;
         }
+        if (added == 0) break;
         start += items.length;
         final total = j['TotalRecordCount'] == null ? 0 : asInt(j['TotalRecordCount'], 0);
-        onPage?.call(collected.length, total);
-        if (total > 0 ? start >= total : items.length < pageSize) break;
+        if (page == 1 && total > 0 && total < start) fakeTotal = true;
+        onPage?.call(collected.length, (!fakeTotal && total > collected.length) ? total : 0);
+        final looksCapped = page == 0 && total == items.length && items.length >= 50 && items.length % 50 == 0 && items.length < pageSize;
+        if (looksCapped) continue;
+        if (!fakeTotal && total > 0 && start >= total) break;
+        if ((fakeTotal || total <= 0) && items.length < effectiveStep) break;
       }
       return collected;
     }

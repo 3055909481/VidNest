@@ -989,9 +989,21 @@ export async function serverItems(
   const PAGE_SIZE = 500
   const fetchAllByTypes = async (includeTypes: string, fields: string): Promise<EmbyItem[]> => {
     const collected: EmbyItem[] = []
+    const seenIds = new Set<string>()
+    const addUnique = (list: EmbyItem[]): EmbyItem[] => {
+      const fresh: EmbyItem[] = []
+      for (const it of list) {
+        const key = it.Id ? String(it.Id) : ''
+        if (key && seenIds.has(key)) continue
+        if (key) seenIds.add(key)
+        fresh.push(it)
+      }
+      collected.push(...fresh)
+      return fresh
+    }
     const makeQuery = (start: number) => {
       const q = new URLSearchParams({
-        Recursive: 'true', IncludeItemTypes: includeTypes,
+        Recursive: 'true', IncludeItemTypes: includeTypes, EnableTotalRecordCount: 'true',
         Fields: fields, Limit: String(PAGE_SIZE), StartIndex: String(start),
       })
       if (folderId) q.set('ParentId', folderId)
@@ -999,34 +1011,59 @@ export async function serverItems(
     }
     const firstData = await fetchPage(makeQuery(0))
     const firstItems = firstData.Items ?? []
-    collected.push(...firstItems)
-    const totalCount = typeof firstData.TotalRecordCount === 'number' ? firstData.TotalRecordCount : undefined
+    addUnique(firstItems)
+    const rawTotal = typeof firstData.TotalRecordCount === 'number' ? firstData.TotalRecordCount : undefined
+    const totalCount = rawTotal !== undefined && rawTotal > 0 ? rawTotal : undefined
     onProgress?.({ loaded: collected.length, total: totalCount })
-    if (firstItems.length > 0 && (totalCount !== undefined ? firstItems.length < totalCount : firstItems.length >= PAGE_SIZE)) {
-      if (totalCount !== undefined && totalCount > firstItems.length) {
-        const offsets: number[] = []
-        const maxTotal = Math.min(totalCount, PAGE_SIZE * 2000)
-        for (let s = firstItems.length; s < maxTotal; s += PAGE_SIZE) offsets.push(s)
-        let loaded = firstItems.length
-        const pages = new Array<EmbyItem[]>(offsets.length)
-        await mapLimit(offsets, 3, async (start, idx) => {
+    if (!firstItems.length) return collected
+
+    // 部分 Emby 反代/公益服会把单页 Limit 截断为 100/200，步长必须以服务端实际单页返回数为准，不能硬按 500 跳页
+    const effectiveStep = Math.max(1, Math.min(PAGE_SIZE, firstItems.length))
+    // 若服务端返回真实总数且大于首屏：按实际步长并发拉齐
+    if (totalCount !== undefined && totalCount > firstItems.length) {
+      const offsets: number[] = []
+      const maxTotal = Math.min(totalCount, effectiveStep * 2000)
+      for (let s = firstItems.length; s < maxTotal; s += effectiveStep) offsets.push(s)
+      let loaded = firstItems.length
+      const pages = new Array<EmbyItem[]>(offsets.length)
+      await mapLimit(offsets, 2, async (start, idx) => {
+        try {
           const data = await fetchPage(makeQuery(start))
           const list = data.Items ?? []
           pages[idx] = list
           loaded += list.length
           onProgress?.({ loaded, total: totalCount })
-        })
-        for (const p of pages) if (p?.length) collected.push(...p)
-      } else {
-        for (let page = 1, start = firstItems.length; page < 2000; page++) {
-          const data = await fetchPage(makeQuery(start))
-          const pageItems = data.Items ?? []
-          collected.push(...pageItems)
-          onProgress?.({ loaded: collected.length, total: typeof data.TotalRecordCount === 'number' ? data.TotalRecordCount : undefined })
-          if (!pageItems.length) break
-          start += pageItems.length
-          if (typeof data.TotalRecordCount === 'number' ? start >= data.TotalRecordCount : pageItems.length < PAGE_SIZE) break
+        } catch (e) {
+          // 429 限流/鉴权错误停止整轮，其余单页异常保留已拉取的分页
+          if (/429|限流|冷却|过于频繁|HTTP\s+40[13]\b/i.test(String(e))) throw e
+          pages[idx] = []
         }
+      })
+      for (const p of pages) if (p?.length) addUnique(p)
+      return collected
+    }
+
+    // 服务端未返回 TotalRecordCount（或返回 0），或把 TotalRecordCount 写死为整百/整五十的页上限（如 100）：
+    // 主动试探下一页，有新条目则继续顺序翻页，直到空页、不足一页或全部重复（防服务端忽略 StartIndex 死循环）
+    const looksCapped = totalCount === undefined || (totalCount === firstItems.length && firstItems.length >= 50 && firstItems.length % 50 === 0 && firstItems.length < PAGE_SIZE)
+    if (looksCapped) {
+      for (let page = 1, start = firstItems.length; page < 2000; page++) {
+        let data: { Items?: EmbyItem[]; TotalRecordCount?: number }
+        try {
+          data = await fetchPage(makeQuery(start))
+        } catch (e) {
+          if (/429|限流|冷却|过于频繁|HTTP\s+40[13]\b/i.test(String(e))) throw e
+          break
+        }
+        const pageItems = data.Items ?? []
+        if (!pageItems.length) break
+        const fresh = addUnique(pageItems)
+        const nextTotal = typeof data.TotalRecordCount === 'number' && data.TotalRecordCount > collected.length ? data.TotalRecordCount : undefined
+        onProgress?.({ loaded: collected.length, total: nextTotal })
+        if (!fresh.length) break
+        start += pageItems.length
+        if (nextTotal !== undefined && start >= nextTotal) break
+        if (pageItems.length < effectiveStep) break
       }
     }
     return collected
