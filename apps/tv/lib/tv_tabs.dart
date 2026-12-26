@@ -270,24 +270,16 @@ class _TvHeroBackdrop extends StatelessWidget {
     );
     if (url.isEmpty) return placeholder;
     // 限制解码宽度到 1080p 屏幕物理宽（避免 4K 原图直接解码占用数十 MB 内存并卡住启动/轮播）
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        placeholder,
-        Image.network(
-          url,
-          width: double.infinity,
-          height: double.infinity,
-          fit: BoxFit.cover,
-          cacheWidth: 1280,
-          filterQuality: FilterQuality.medium,
-          alignment: const Alignment(0, -0.25),
-          frameBuilder: (ctx, child, frame, syncLoaded) => syncLoaded
-              ? child
-              : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 260), curve: Curves.easeOut, child: child),
-          errorBuilder: (_, __, ___) => placeholder,
-        ),
-      ],
+    return VinCachedImage(
+      url: url,
+      width: double.infinity,
+      height: double.infinity,
+      fit: BoxFit.cover,
+      cacheWidth: 1280,
+      filterQuality: FilterQuality.medium,
+      alignment: const Alignment(0, -0.25),
+      highPriority: true,
+      placeholder: placeholder,
     );
   }
 }
@@ -340,14 +332,17 @@ class TvPosterCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       if (poster.isNotEmpty)
-                        Image.network(poster,
-                            fit: BoxFit.cover,
-                            cacheWidth: 256,
-                            errorBuilder: (_, __, ___) => Container(
-                              decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF26303C), Color(0xFF171C25)])),
-                              alignment: Alignment.center,
-                              child: const Icon(Icons.movie_outlined, color: Color(0x59FFFFFF), size: 30),
-                            ))
+                        VinCachedImage(
+                          url: poster,
+                          fit: BoxFit.cover,
+                          cacheWidth: 256,
+                          placeholder: const ColoredBox(color: Color(0xFF151A22)),
+                          errorBuilder: (_, __, ___) => Container(
+                            decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF26303C), Color(0xFF171C25)])),
+                            alignment: Alignment.center,
+                            child: const Icon(Icons.movie_outlined, color: Color(0x59FFFFFF), size: 30),
+                          ),
+                        )
                       else
                         Container(
                           decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1E2A3B), Color(0xFF10141C)])),
@@ -572,7 +567,7 @@ class _TvHomeTabState extends State<_TvHomeTab> {
     }
 
     return CustomScrollView(
-      cacheExtent: 720,
+      cacheExtent: 360,
       physics: const ClampingScrollPhysics(),
       slivers: [
         if (heroItems.isNotEmpty && prefs.showHeroCarousel)
@@ -600,7 +595,7 @@ class _TvHomeTabState extends State<_TvHomeTab> {
               height: 176,
               child: ListView.separated(
                 clipBehavior: Clip.none,
-                cacheExtent: 500,
+                cacheExtent: 260,
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: kTvPageX),
                 physics: const ClampingScrollPhysics(),
@@ -641,7 +636,7 @@ class _TvHomeTabState extends State<_TvHomeTab> {
                 final tiles = libOnly.isNotEmpty ? libOnly : genreRows;
                 return ListView.separated(
                   clipBehavior: Clip.none,
-                  cacheExtent: 500,
+                  cacheExtent: 260,
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: kTvPageX),
                   physics: const ClampingScrollPhysics(),
@@ -670,7 +665,7 @@ class _TvHomeTabState extends State<_TvHomeTab> {
               height: 256,
               child: ListView.separated(
                 clipBehavior: Clip.none,
-                cacheExtent: 500,
+                cacheExtent: 260,
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: kTvPageX),
                 physics: const ClampingScrollPhysics(),
@@ -873,7 +868,7 @@ class _TvContinueCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       if (url.isNotEmpty)
-                        Image.network(url, fit: BoxFit.cover, cacheWidth: 456, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+                        VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 456, placeholder: const ColoredBox(color: Color(0xFF171C27)))
                       else
                         const ColoredBox(color: Color(0xFF171C27)),
                       DecoratedBox(
@@ -963,7 +958,7 @@ class _TvLibraryTileCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 if (url.isNotEmpty)
-                  Image.network(url, fit: BoxFit.cover, cacheWidth: 320, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF1A222D)))
+                  VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 320, placeholder: const ColoredBox(color: Color(0xFF1A222D)))
                 else
                   const ColoredBox(color: Color(0xFF1A222D)),
                 DecoratedBox(

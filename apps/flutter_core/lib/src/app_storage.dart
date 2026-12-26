@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config_logic.dart';
 import 'home_sections.dart';
+import 'image_cache.dart';
 import 'models.dart';
 
 const _kAuthUserKey = 'vidnest_auth_user';
@@ -423,7 +424,10 @@ Future<AppStorage> openAppStorage() async {
   Directory? dir;
   try {
     final p = await const MethodChannel('vidnest/updater').invokeMethod<String>('filesDir');
-    if (p != null && p.isNotEmpty) dir = Directory(p);
+    if (p != null && p.isNotEmpty) {
+      dir = Directory(p);
+      VinImageCache.configure(Directory('$p${Platform.pathSeparator}poster_cache'));
+    }
   } catch (_) {
     // 非 Android / 测试环境无原生通道：退回纯 SharedPreferences 存储
   }

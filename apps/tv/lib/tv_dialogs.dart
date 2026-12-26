@@ -325,7 +325,7 @@ class _TvSearchDialogState extends State<_TvSearchDialog> {
                                             child: SizedBox(
                                               width: 72, height: 44,
                                               child: poster.isNotEmpty
-                                                  ? Image.network(poster, fit: BoxFit.cover, cacheWidth: 160, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF26282C)))
+                                                  ? VinCachedImage(url: poster, fit: BoxFit.cover, cacheWidth: 160, placeholder: const ColoredBox(color: Color(0xFF26282C)))
                                                   : const ColoredBox(color: Color(0xFF26282C)),
                                             ),
                                           ),

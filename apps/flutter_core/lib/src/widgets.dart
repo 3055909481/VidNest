@@ -5,6 +5,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSwitch;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, MethodChannel, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
+import 'image_cache.dart';
 import 'models.dart';
 import 'theme.dart';
 
@@ -256,10 +257,12 @@ class VinBrandIcon extends StatelessWidget {
               : fallback;
           final custom = (iconUrl ?? '').trim();
           if (custom.isEmpty) return base;
-          return Image.network(
-            custom,
+          return VinCachedImage(
+            url: custom,
             fit: BoxFit.cover,
+            cacheWidth: 128,
             filterQuality: FilterQuality.medium,
+            placeholder: base,
             errorBuilder: (_, __, ___) => base,
           );
         }(),
@@ -1212,11 +1215,12 @@ class PosterCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (url.isNotEmpty)
-              Image.network(
-                url,
+              VinCachedImage(
+                url: url,
                 fit: BoxFit.cover,
+                cacheWidth: 320,
+                placeholder: _posterFallback(p),
                 errorBuilder: (_, __, ___) => _posterFallback(p),
-                loadingBuilder: (context, child, progress) => progress == null ? child : _posterFallback(p),
               )
             else
               _posterFallback(p),

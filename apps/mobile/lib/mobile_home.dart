@@ -753,7 +753,7 @@ class _HeroSlide extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (url.isNotEmpty)
-            Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+            VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 1080, highPriority: true, placeholder: const ColoredBox(color: Color(0xFF171C27)))
           else
             const DecoratedBox(
               decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF1B2333), Color(0xFF0E1118)])),
@@ -843,7 +843,7 @@ class _ContinueCard extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               if (url.isNotEmpty)
-                Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF171C27)))
+                VinCachedImage(url: url, fit: BoxFit.cover, cacheWidth: 464, placeholder: const ColoredBox(color: Color(0xFF171C27)))
               else
                 const ColoredBox(color: Color(0xFF171C27)),
               DecoratedBox(

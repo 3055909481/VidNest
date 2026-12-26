@@ -24,6 +24,10 @@ const kTvPageX = 34.0; // 逻辑页边距（1080p ratio=2 时物理 68px，防�
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 配合 cacheWidth 降采样：64MB 内存即可缓存约 10 张 720p 大图 + 75 张缩略海报，老旧 1-2GB 内存电视盒与 libmpv 共存也不会 OOM
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 220
+    ..maximumSizeBytes = 64 << 20;
   final storage = await openAppStorage();
   runApp(VidNestTvApp(state: VidNestAppState(storage: storage, isTv: true)));
   // libmpv 原生库体积大，加载耗时可达秒级：放到首帧渲染完成后再预热；用户若立即点开播放，播放器内部也会兜底初始化

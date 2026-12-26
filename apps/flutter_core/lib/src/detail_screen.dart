@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'catalog.dart';
+import 'image_cache.dart';
 import 'media_utils.dart';
 import 'models.dart';
 import 'player_screen.dart';
@@ -138,8 +139,8 @@ class _DetailScreenState extends State<DetailScreen> {
                   children: [
                     if (backdrop.isNotEmpty)
                       useHero
-                          ? Hero(tag: 'poster-${live.id}-grid', child: Image.network(backdrop, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: p.card)))
-                          : Image.network(backdrop, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: p.card))
+                          ? Hero(tag: 'poster-${live.id}-grid', child: VinCachedImage(url: backdrop, fit: BoxFit.cover, cacheWidth: 1080, highPriority: true, placeholder: ColoredBox(color: p.card)))
+                          : VinCachedImage(url: backdrop, fit: BoxFit.cover, cacheWidth: 1080, highPriority: true, placeholder: ColoredBox(color: p.card))
                     else
                       ColoredBox(color: p.card),
                     BackdropFilter(
@@ -355,11 +356,12 @@ class _DetailScreenState extends State<DetailScreen> {
                                                 ),
                                                 clipBehavior: Clip.antiAlias,
                                                 child: (c.image ?? '').isNotEmpty
-                                                    ? Image.network(
-                                                        c.image!,
+                                                    ? VinCachedImage(
+                                                        url: c.image!,
                                                         fit: BoxFit.cover,
                                                         alignment: const Alignment(0, -0.4),
-                                                        errorBuilder: (_, __, ___) => Center(
+                                                        cacheWidth: 160,
+                                                        placeholder: Center(
                                                           child: Text(c.name.substring(0, 1),
                                                               style: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
                                                         ),

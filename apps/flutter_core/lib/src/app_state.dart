@@ -8,6 +8,7 @@ import 'app_storage.dart';
 import 'catalog.dart';
 import 'config_logic.dart';
 import 'home_sections.dart';
+import 'image_cache.dart';
 import 'media_utils.dart';
 import 'models.dart';
 import 'server_gateway.dart';
@@ -156,13 +157,23 @@ class VidNestAppState extends ChangeNotifier {
 
   Future<void> _hydrateFullLibrary(int startEpoch) async {
     try {
+      // 真实设备上先让启动动画和首屏 Hero 海报完成渲染，再后台读入全量索引，避免刚进首页就卡顿
+      if (VinImageCache.enabled) {
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        if (_disposed || _libraryMutationEpoch != startEpoch) return;
+      }
       final full = await storage.loadFullLibraryAsync();
       if (_disposed || full == null) return;
       // 若加载期间用户主动刷新/清理/同步过媒体库，放弃旧盘面覆盖
       if (_libraryMutationEpoch != startEpoch) return;
+      final wasEmpty = cfg.libraryIndex.isEmpty;
       cfg.libraryIndex = full;
       _cacheSig = null;
-      notifyListeners();
+      // library_browse.json 已包含首页全部去重条目和继续观看项：非空时静默替换全量索引，
+      // 避免刚进入首页就触发整页重建并在主线程对十万条数据重新去重导致卡顿。
+      if (wasEmpty) {
+        notifyListeners();
+      }
     } catch (_) {
       // 忽略后台全量加载异常，保持预览可用
     } finally {

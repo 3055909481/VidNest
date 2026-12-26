@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'image_cache.dart';
 import 'media_utils.dart';
 import 'models.dart';
 import 'player_screen.dart';
@@ -532,13 +533,14 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                   left: 0,
                   right: 0,
                   height: MediaQuery.sizeOf(context).height * 0.72,
-                  child: Image.network(
-                    bgUrl,
+                  child: VinCachedImage(
+                    url: bgUrl,
                     fit: BoxFit.cover,
                     alignment: const Alignment(0.15, -0.22),
                     cacheWidth: 1280,
                     filterQuality: FilterQuality.medium,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    highPriority: true,
+                    placeholder: const SizedBox.shrink(),
                   ),
                 ),
               Positioned.fill(
@@ -876,7 +878,7 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                             ),
                                             clipBehavior: Clip.antiAlias,
                                             child: img.isNotEmpty
-                                                ? Image.network(img, fit: BoxFit.cover, cacheWidth: 256, errorBuilder: (_, __, ___) => const Icon(Icons.movie_outlined, color: Color(0x66FFFFFF)))
+                                                ? VinCachedImage(url: img, fit: BoxFit.cover, cacheWidth: 256, placeholder: const ColoredBox(color: Color(0xFF1D222B)), errorBuilder: (_, __, ___) => const Icon(Icons.movie_outlined, color: Color(0x66FFFFFF)))
                                                 : const Icon(Icons.movie_outlined, color: Color(0x66FFFFFF)),
                                           ),
                                         ),
@@ -929,12 +931,12 @@ class _TvDetailScreenState extends State<TvDetailScreen> {
                                             ),
                                             clipBehavior: Clip.antiAlias,
                                             child: (c.image ?? '').isNotEmpty
-                                                ? Image.network(
-                                                    c.image!,
+                                                ? VinCachedImage(
+                                                    url: c.image!,
                                                     fit: BoxFit.cover,
                                                     alignment: const Alignment(0, -0.4),
                                                     cacheWidth: 160,
-                                                    errorBuilder: (_, __, ___) => Center(
+                                                    placeholder: Center(
                                                       child: Text(c.name.substring(0, 1),
                                                           style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
                                                     ),
@@ -1126,8 +1128,7 @@ class _EpisodeCardBodyState extends State<_EpisodeCardBody> {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: widget.thumbUrl != null && widget.thumbUrl!.isNotEmpty
-                        ? Image.network(widget.thumbUrl!, fit: BoxFit.cover, cacheWidth: 480,
-                            errorBuilder: (_, __, ___) => const SizedBox.shrink())
+                        ? VinCachedImage(url: widget.thumbUrl!, fit: BoxFit.cover, cacheWidth: 480, placeholder: const SizedBox.shrink())
                         : const SizedBox.shrink(),
                   ),
                   if (ep.rating != null && ep.rating! > 0)

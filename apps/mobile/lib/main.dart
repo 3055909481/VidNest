@@ -12,6 +12,9 @@ part 'mobile_settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 260
+    ..maximumSizeBytes = 80 << 20;
   final storage = await openAppStorage();
   final state = VidNestAppState(storage: storage);
   runApp(VidNestApp(state: state));
