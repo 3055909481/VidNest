@@ -59,6 +59,24 @@ export function upgradeCardBackdropUrl(url: string | undefined | null): string {
   return u
 }
 
+/** 首页海量横版海报卡片（显示宽 ~220px）专用：限制最大 480px，内存占用仅为 960px 的 1/4，防止 WebView2 解码数百张横图时崩溃 */
+export function upgradeLandscapePosterUrl(url: string | undefined | null): string {
+  const u = (url || '').trim()
+  if (!u) return ''
+  const tm = u.match(TMDB_SIZE_RE)
+  if (tm) return `${tm[1]}w500${tm[2]}${tm[3] || ''}`
+  if (/^https?:\/\//i.test(u) && (u.includes('/Images/Backdrop') || u.includes('/Images/Primary') || u.includes('/Images/Thumb'))) {
+    try {
+      const x = new URL(u)
+      x.searchParams.delete('maxHeight')
+      x.searchParams.set('maxWidth', '480')
+      x.searchParams.set('quality', '80')
+      return x.toString()
+    } catch { return u }
+  }
+  return u
+}
+
 export function upgradeBackdropUrl(url: string | undefined | null): string {
   const u = (url || '').trim()
   if (!u) return ''

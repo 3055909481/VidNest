@@ -1,12 +1,12 @@
 // 统一海报图容错组件：Primary 海报 → 宽屏背景 → 干净渐变占位（绝不展示浏览器破图图标与 alt 文本）
 import { useEffect, useMemo, useState } from 'react'
 import type { LibraryItem } from './config'
-import { upgradePosterUrl, upgradeCardBackdropUrl } from './imageUrl'
+import { upgradePosterUrl, upgradeCardBackdropUrl, upgradeLandscapePosterUrl } from './imageUrl'
 
 function posterCandidates(it: LibraryItem, landscape: boolean): string[] {
   const list = landscape
-    ? [cardBackdropOf(it), (it.backdrop || '').trim(), upgradePosterUrl(it.poster || '')]
-    : [upgradePosterUrl(it.poster || it.backdrop), (it.backdrop || '').trim(), upgradePosterUrl(it.poster)]
+    ? [upgradeLandscapePosterUrl(it.backdrop || it.poster), upgradePosterUrl(it.poster || '')]
+    : [upgradePosterUrl(it.poster || it.backdrop), upgradeLandscapePosterUrl(it.backdrop), upgradePosterUrl(it.poster)]
   return [...new Set(list.filter(Boolean))]
 }
 
